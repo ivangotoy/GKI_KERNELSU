@@ -1,0 +1,30 @@
+{
+  "approving_actor": "ivangotoy",
+  "calibration_sha256": "1419952f907d85513383c9ffb10b72325ee016dd9872a0e1b42a927b6b1715c2",
+  "candidate_parent_commit": "f6b3449ec598e1b8638960875f6809c0d39eda65",
+  "candidate_repository_commit": "bfdcb68d2852fd5158334692314684cd8f8c35ed",
+  "refresh_plan_sha256": "916a18b4147545124d0d4ac5bd351b82286aeed599c33daf3a4a518ba57194f5",
+  "resolved_manifest": {
+    "path": ".github/config/manifests/android12-5.10.268-lts-head.xml",
+    "project_count": 11,
+    "sha256": "0fffbf6a95b019a9aad44ef81e6840802ea1e420170db5acf5706149472083a1"
+  },
+  "schema_version": 1,
+  "selected_source": {
+    "branch_ref": "refs/heads/android12-5.10-lts",
+    "kernel_version": "5.10.268",
+    "kmi_generation": 9,
+    "manifest_branch": "common-android12-5.10-lts",
+    "manifest_head": "f35a23f32bd0f831b07036b5d5e9ac11e715868e",
+    "patchlevel_baseline": {
+      "peeled_commit": "b14525331e0d5d335b037d6ed17d40424ed47b0a",
+      "tag": "android12-5.10-2026-07_r1",
+      "tag_object": "4a15a046faa686fdb28a2f85de422e670f8f85ff",
+      "tag_ref": "refs/tags/android12-5.10-2026-07_r1"
+    },
+    "selected_head_commit": "0f5ad2fa63ab5634b4f66a9b501ced6b7e501f92",
+    "source_mode": "pinned-live-lts-head"
+  },
+  "refresh_run_attempt": 1,
+  "refresh_run_id": 635
+}

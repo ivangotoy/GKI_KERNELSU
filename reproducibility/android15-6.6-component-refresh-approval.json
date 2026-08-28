@@ -1,0 +1,32 @@
+{
+  "approving_actor": "ivangotoy",
+  "calibration_sha256": "b4b6b4bc066a6b5c7f9eaeb7630e59dfe767272bd38f3abe0d6bb957feacb351",
+  "candidate_repository_commit": "c478b16a65e33bf250d29f11ea082f9641712495",
+  "refresh_plan_sha256": "e895a85778c8a79935357aac585b0e4dda80600026e96810d9a42130a1b10e75",
+  "schema_version": 1,
+  "selected_source": {
+    "branch_ref": "refs/heads/android15-6.6-lts",
+    "kernel_version": "6.6.142",
+    "manifest_branch": "common-android15-6.6-lts",
+    "manifest_head": "a669ea9178b4538fd7e701fee316c6531e5d6804",
+    "patchlevel_baseline": {
+      "peeled_commit": "1782065b5f3dad41d3785247e50820553c3473e6",
+      "tag": "android15-6.6.142_r00",
+      "tag_object": "28753897204dc59c4c79f00e7dfc3f3d5e2068d6",
+      "tag_ref": "refs/tags/android15-6.6.142_r00"
+    },
+    "selected_head_commit": "d8db4cf8c94dfd1f15b856d1ed22e355fddf1ce6",
+    "source_date_epoch": 1787585936,
+    "source_date_iso8601": "2026-08-24T15:38:56Z",
+    "source_mode": "pinned-live-lts-head"
+  },
+  "refresh_run_attempt": 1,
+  "refresh_run_id": 637,
+  "build_identity": {
+    "artifact_stem": "gki-6.6.142-android15-lts-head-d8db4cf-kmi8-4k-daily-wild-experimental-zyc-clang-18.0.0git-20240124-fulllto",
+    "kernel_release": "6.6.142-android15-Wild",
+    "label": "gki-android15-6.6-lts-daily",
+    "profile": "daily-driver",
+    "source_short": "d8db4cf"
+  }
+}

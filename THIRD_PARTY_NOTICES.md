@@ -1,0 +1,25 @@
+# Licensing and third-party provenance
+
+Copyright (C) 2026 Ivan Angelov
+
+Ivan Angelov's original modifications and newly authored material in this public snapshot are offered under **GPL-2.0-only**, whose full text is in [`LICENSE`](LICENSE).
+
+That grant does **not** relicense third-party material. Files copied from, derived from, or generated from third-party projects remain subject to their original copyright notices and license terms. SPDX identifiers and notices embedded in individual files take precedence. Project names and trademarks remain the property of their owners.
+
+## Principal upstream sources
+
+| Component | Source | Use in this snapshot |
+|---|---|---|
+| WildKernels GKI KernelSU SUSFS | https://github.com/WildKernels/GKI_KernelSU_SUSFS | Upstream baseline and build logic; no repository-wide license was declared upstream when this snapshot was prepared. |
+| Android Common Kernel | https://android.googlesource.com/kernel/common | GKI 5.10 and 6.6 kernel source selected by the pinned manifests. |
+| KernelSU-Next | https://github.com/KernelSU-Next/KernelSU-Next | Kernel root integration. |
+| SUSFS | https://gitlab.com/simonpunk/susfs4ksu | Kernel filesystem-hiding integration. |
+| NoMount | https://github.com/maxsteeel/nomount | Built-in NoMount v2 integration. |
+| AnyKernel3 | https://github.com/osm0sis/AnyKernel3 | Flashable package framework. |
+| Baseband Guard | https://github.com/vc-teahouse/Baseband-guard | Baseband protection integration. |
+| DroidSpaces | https://github.com/ravindu644/Droidspaces-OSS | Namespace and container feature integration. |
+| Android 12 FUSE-BPF reference | https://github.com/Anything-at-25-00/android_kernel_common_android12-5.10 | GKI 5.10 FUSE-BPF backport provenance. |
+
+Exact source commits, patch hashes, toolchain identities, and manifest revisions are recorded in the tracked build contracts and reproducibility metadata. Bundled patch files retain their own authorship headers where supplied.
+
+Because the WildKernels upstream baseline did not declare a repository-wide license, users must independently verify that they have the rights needed for any use beyond reading, reviewing, or exercising rights granted by the licenses of individual components. This notice makes no representation that Ivan Angelov can grant rights in third-party material.

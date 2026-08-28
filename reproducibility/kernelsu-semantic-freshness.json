@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "repository": "https://github.com/pershoot/KernelSU-Next.git",
+  "retained_calibrated_tuple": {
+    "integration": "1ce76ef55805697fcfa56aa18fb8dacd06b0dafb",
+    "base": "234f6e040fcbca18b16d2398e1aa225712ec99ad",
+    "version": 33239,
+    "targets": [
+      "android12-5.10",
+      "android15-6.6"
+    ]
+  },
+  "audited_live_tuple": {
+    "resolution": "git-ls-remote--refs-exact-fully-qualified-branch",
+    "integration_ref": "refs/heads/dev-susfs",
+    "integration": "af413bf5877ae72f5ced59c54e20d894f8b878d0",
+    "integration_parent": "3dcb4b635241dc89893ac2a28026be9b871347c6",
+    "integration_tree": "f2ae2221a3ba6b598e57acbb41b577ae7c1e72fc",
+    "base_ref": "refs/heads/dev",
+    "base": "234f6e040fcbca18b16d2398e1aa225712ec99ad"
+  },
+  "retained_to_live_delta": {
+    "changed_paths": [
+      "M\tmanager/app/src/main/java/com/rifsxd/ksunext/ui/webui/WebUIActivity.kt"
+    ],
+    "numstat": [
+      "3\t0\tmanager/app/src/main/java/com/rifsxd/ksunext/ui/webui/WebUIActivity.kt"
+    ]
+  },
+  "consumed_kernel_identity": {
+    "retained_tree": "a26add0d713316b1f63200588c12c6f31ad69295",
+    "live_tree": "a26add0d713316b1f63200588c12c6f31ad69295",
+    "recursive_mode_blob_inventory_sha256": "07f21788dd4cd064d291c68467c070a719b28aef4af90f5707d9ae17e165082d",
+    "setup_path": "kernel/setup.sh",
+    "setup_mode": "100755",
+    "setup_blob": "94b94d9546f21cadca3bc87ab96b1bc97330911e"
+  },
+  "decision": "accept-exact-live-tuple-as-manager-only-semantic-freshness-without-moving-build-pins-or-recalibrating"
+}

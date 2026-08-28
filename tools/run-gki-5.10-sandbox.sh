@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+WORKSPACE="${GITHUB_WORKSPACE:-$(pwd -P)}"
+readonly WORKSPACE
+readonly HOST_HOME="${HOME:?HOME must be set}"
+readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
+readonly KERNEL_CACHE="${GKI_KERNEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/kernel-5.10}"
+readonly TOOLCHAIN_CACHE="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain}"
+readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:-${HOST_CACHE_ROOT}/gki/sandbox-5.10-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}-$$}"
+readonly SANDBOX_HOMES="${SANDBOX_ROOT}/homes"
+readonly SANDBOX_HOME="${SANDBOX_HOMES}/gki"
+readonly SANDBOX_TMP="${SANDBOX_ROOT}/tmp"
+readonly SANDBOX_TOOLCHAIN_UPPER="${SANDBOX_ROOT}/toolchain-upper"
+readonly SANDBOX_TOOLCHAIN_WORK="${SANDBOX_ROOT}/toolchain-work"
+readonly TRUST_ROOT="${SANDBOX_ROOT}/trust"
+readonly BOUND_PLAN_COPY="${TRUST_ROOT}/refresh-plan.json"
+readonly SANDBOX_PLAN="/review/refresh-plan.json"
+readonly SANDBOX_RESULT="/review/output/calibration.json"
+
+fail() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+reject_ram_backed() {
+  local path="$1"
+  local fs_type
+  fs_type="$(findmnt -n -o FSTYPE --target "$path")" ||
+    fail "cannot determine filesystem for $path"
+  case "$fs_type" in
+    ''|tmpfs|ramfs|devtmpfs)
+      fail "sandbox path is RAM-backed or unknown: $path ($fs_type)"
+      ;;
+  esac
+}
+
+reject_credentials() {
+  local name output scope status
+  for name in GIT_ASKPASS SSH_ASKPASS GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM \
+              GIT_CONFIG_COUNT CURL_HOME NETRC; do
+    [[ -z "${!name:-}" ]] || fail "ambient credential-capable environment rejected: $name"
+  done
+  for scope in --local --system; do
+    set +e
+    output="$(HOME="$SANDBOX_HOME" XDG_CONFIG_HOME="$SANDBOX_HOME/.config" \
+      git -C "$WORKSPACE" config "$scope" --show-origin --get-regexp \
+      '(^credential\..*helper$|^http\..*extraheader$|^includeif\.)' </dev/null)"
+    status=$?
+    set -e
+    (( status == 0 || status == 1 )) || fail "unable to inspect Git $scope configuration"
+    [[ -z "$output" ]] || fail "credential/http.extraheader/includeif rejected"
+  done
+}
+
+command -v bwrap >/dev/null || fail "bubblewrap is required"
+command -v findmnt >/dev/null || fail "findmnt is required"
+[[ "$(git -C "$WORKSPACE" rev-parse --show-toplevel)" == "$WORKSPACE" ]] ||
+  fail "GITHUB_WORKSPACE is not the exact repository root"
+[[ -f "$WORKSPACE/build-gki-5.10.sh" && ! -L "$WORKSPACE/build-gki-5.10.sh" ]] ||
+  fail "build-gki-5.10.sh is missing or unsafe"
+[[ -d "$WORKSPACE/.git" && ! -L "$WORKSPACE/.git" ]] ||
+  fail "workspace git metadata is missing or unsafe"
+[[ -d "$KERNEL_CACHE" && ! -L "$KERNEL_CACHE" ]] ||
+  fail "kernel cache is missing or unsafe"
+[[ -d "$TOOLCHAIN_CACHE" && ! -L "$TOOLCHAIN_CACHE" ]] ||
+  fail "toolchain cache is missing or unsafe"
+reject_ram_backed "$WORKSPACE"
+reject_ram_backed "$KERNEL_CACHE"
+reject_ram_backed "$TOOLCHAIN_CACHE"
+reject_ram_backed "$HOST_HOME"
+
+cleanup() {
+  rm -rf -- "$TRUST_ROOT" "$SANDBOX_ROOT"
+}
+trap cleanup EXIT
+
+[[ ! -e "$SANDBOX_ROOT" ]] || fail "sandbox root already exists"
+mkdir -p -- \
+  "$SANDBOX_HOME/.cache/gki/kernel-5.10" \
+  "$SANDBOX_HOME/.cache/gki/toolchain" \
+  "$SANDBOX_TMP" \
+  "$SANDBOX_TOOLCHAIN_UPPER" \
+  "$SANDBOX_TOOLCHAIN_WORK" \
+  "$TRUST_ROOT"
+chmod 0700 "$SANDBOX_ROOT" "$SANDBOX_HOMES" "$SANDBOX_HOME" \
+  "$SANDBOX_TMP" "$SANDBOX_TOOLCHAIN_UPPER" "$SANDBOX_TOOLCHAIN_WORK" "$TRUST_ROOT"
+reject_ram_backed "$SANDBOX_ROOT"
+reject_ram_backed "$SANDBOX_TMP"
+reject_credentials
+
+BEFORE_TREE="$(git -C "$WORKSPACE" rev-parse 'HEAD^{tree}')"
+BEFORE_HEAD="$(git -C "$WORKSPACE" rev-parse HEAD)"
+
+PLAN_BIND_ARGS=()
+CALIBRATION_ENV_ARGS=()
+RESULT_BIND_ARGS=()
+if [[ -n "${GKI_CALIBRATION_RESULT_FILE:-}" ]]; then
+  [[ "${GKI_REFRESH_PLAN_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] ||
+    fail "refresh-plan hash is missing or malformed"
+  [[ -n "${GKI_REFRESH_PLAN_FILE:-}" && -f "$GKI_REFRESH_PLAN_FILE" && ! -L "$GKI_REFRESH_PLAN_FILE" ]] ||
+    fail "refresh plan is missing or unsafe"
+  [[ "$GKI_CALIBRATION_RESULT_FILE" = /* && ! -e "$GKI_CALIBRATION_RESULT_FILE" ]] ||
+    fail "calibration result path is unsafe"
+  RESULT_DIR="$(dirname "$GKI_CALIBRATION_RESULT_FILE")"
+  [[ -d "$RESULT_DIR" && ! -L "$RESULT_DIR" ]] ||
+    fail "calibration result directory is missing or unsafe"
+  reject_ram_backed "$GKI_REFRESH_PLAN_FILE"
+  reject_ram_backed "$RESULT_DIR"
+  install -m 0400 -- "$GKI_REFRESH_PLAN_FILE" "$BOUND_PLAN_COPY"
+  printf '%s  %s\n' "$GKI_REFRESH_PLAN_SHA256" "$BOUND_PLAN_COPY" |
+    sha256sum --check - >/dev/null
+  PLAN_BIND_ARGS=("--ro-bind" "$BOUND_PLAN_COPY" "$SANDBOX_PLAN")
+  RESULT_BIND_ARGS=("--bind" "$RESULT_DIR" "/review/output")
+  CALIBRATION_ENV_ARGS=(
+    --setenv GKI_CALIBRATION_RESULT_FILE "$SANDBOX_RESULT"
+    --setenv GKI_REFRESH_PLAN_FILE "$SANDBOX_PLAN"
+    --setenv GKI_REFRESH_PLAN_SHA256 "$GKI_REFRESH_PLAN_SHA256"
+  )
+else
+  [[ -z "${GKI_REFRESH_PLAN_SHA256:-}${GKI_REFRESH_PLAN_FILE:-}" ]] ||
+    fail "refresh plan inputs are invalid outside calibration"
+fi
+
+CACHE_REFERENCE_ARGS=()
+CACHE_REFERENCE_ENV_ARGS=()
+if [[ -n "${GKI_CACHE_REFERENCE_SNAPSHOT:-}" ]]; then
+  [[ "$GKI_CACHE_REFERENCE_SNAPSHOT" = /* \
+        && -f "$GKI_CACHE_REFERENCE_SNAPSHOT" \
+        && ! -L "$GKI_CACHE_REFERENCE_SNAPSHOT" ]] ||
+    fail "cache reference snapshot is missing or unsafe"
+  reject_ram_backed "$GKI_CACHE_REFERENCE_SNAPSHOT"
+  install -m 0400 -- "$GKI_CACHE_REFERENCE_SNAPSHOT" \
+    "$TRUST_ROOT/cache-reference.json"
+  CACHE_REFERENCE_ARGS=(--ro-bind "$TRUST_ROOT/cache-reference.json" /review/cache-reference.json)
+  CACHE_REFERENCE_ENV_ARGS=(--setenv GKI_CACHE_REFERENCE_SNAPSHOT /review/cache-reference.json)
+fi
+
+CCACHE_BIND_ARGS=()
+CCACHE_ENV_ARGS=()
+if [[ -n "${GKI_CCACHE_DIR:-}" ]]; then
+  [[ "$GKI_CCACHE_DIR" = /* && -d "$GKI_CCACHE_DIR" && ! -L "$GKI_CCACHE_DIR" && -O "$GKI_CCACHE_DIR" ]] ||
+    fail "compiler cache directory is missing or unsafe"
+  [[ "${GKI_CCACHE_EXPECT_EMPTY:-}" == true || "${GKI_CCACHE_EXPECT_EMPTY:-}" == false ]] ||
+    fail "compiler cache initial-state contract is missing"
+  reject_ram_backed "$GKI_CCACHE_DIR"
+  [[ "$(ccache --version | sed -n '1s/^ccache version //p')" == 4.13.6 ]] ||
+    fail "ccache 4.13.6 is required"
+  if [[ "$GKI_CCACHE_EXPECT_EMPTY" == true ]]; then
+    [[ -z "$(find "$GKI_CCACHE_DIR" -mindepth 1 -print -quit)" ]] ||
+      fail "first compiler-cache build did not receive an empty cache"
+  else
+    [[ -n "$(find "$GKI_CCACHE_DIR" -mindepth 1 -print -quit)" ]] ||
+      fail "cached compiler build did not reuse a populated cache"
+  fi
+  CCACHE_BIND_ARGS=("--bind" "$GKI_CCACHE_DIR" "/review/ccache")
+  CCACHE_ENV_ARGS=(
+    --setenv GKI_CCACHE_DIR /review/ccache
+    --setenv GKI_CCACHE_EXPECT_EMPTY "$GKI_CCACHE_EXPECT_EMPTY"
+  )
+else
+  [[ -z "${GKI_CCACHE_EXPECT_EMPTY:-}" ]] ||
+    fail "compiler cache state supplied without a cache directory"
+fi
+
+ETC_ARGS=(--dir /etc)
+for path in /etc/ssl /etc/ca-certificates /etc/pki /etc/resolv.conf /etc/hosts \
+            /etc/nsswitch.conf /etc/passwd /etc/group /etc/localtime; do
+  [[ -e "$path" ]] && ETC_ARGS+=(--ro-bind "$path" "$path")
+done
+
+set +e
+bwrap \
+  --die-with-parent \
+  --new-session \
+  --unshare-all \
+  --share-net \
+  --ro-bind /usr /usr \
+  --symlink usr/bin /bin \
+  --symlink usr/lib /lib \
+  --symlink usr/lib /lib64 \
+  "${ETC_ARGS[@]}" \
+  --dir /run \
+  --dir /run/user \
+  --dir /review \
+  "--bind" "$SANDBOX_HOMES" "/home" \
+  "--bind" "$WORKSPACE" "$WORKSPACE" \
+  "--ro-bind" "$WORKSPACE/.git" "$WORKSPACE/.git" \
+  "${PLAN_BIND_ARGS[@]}" \
+  "${RESULT_BIND_ARGS[@]}" \
+  "${CACHE_REFERENCE_ARGS[@]}" \
+  "${CCACHE_BIND_ARGS[@]}" \
+  "--ro-bind" "$KERNEL_CACHE" "/home/gki/.cache/gki/kernel-5.10" \
+  "--overlay-src" "$TOOLCHAIN_CACHE" \
+  "--overlay" "$SANDBOX_TOOLCHAIN_UPPER" "$SANDBOX_TOOLCHAIN_WORK" "/home/gki/.cache/gki/toolchain" \
+  "--bind" "$SANDBOX_TMP" "/tmp" \
+  --proc /proc \
+  --dev /dev \
+  --clearenv \
+  --setenv HOME /home/gki \
+  --setenv TMPDIR /tmp \
+  --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
+  --setenv LANG C.UTF-8 \
+  --setenv LC_ALL C.UTF-8 \
+  --setenv USER gki \
+  --setenv LOGNAME gki \
+  --setenv SHELL /bin/bash \
+  --setenv CI true \
+  --setenv PYTHONDONTWRITEBYTECODE 1 \
+  --setenv GITHUB_TOKEN "" \
+  --setenv GKI_AUTOMATION_TOKEN "" \
+  --setenv GITHUB_WORKSPACE "$WORKSPACE" \
+  --setenv GITHUB_RUN_ID "${GITHUB_RUN_ID:-0}" \
+  --setenv GITHUB_RUN_ATTEMPT "${GITHUB_RUN_ATTEMPT:-1}" \
+  --setenv GKI_KERNEL_CACHE_DIR /home/gki/.cache/gki/kernel-5.10 \
+  --setenv GKI_TOOLCHAIN_CACHE_DIR /home/gki/.cache/gki/toolchain \
+  "${CALIBRATION_ENV_ARGS[@]}" \
+  "${CACHE_REFERENCE_ENV_ARGS[@]}" \
+  "${CCACHE_ENV_ARGS[@]}" \
+  --chdir "$WORKSPACE" \
+  /usr/bin/bash -c 'set -Euo pipefail; reject(){ ! git config --show-origin --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null | grep .; }; reject || exit 97; /usr/bin/bash ./build-gki-5.10.sh; rc=$?; reject || exit 98; exit "$rc"'
+STATUS=$?
+set -e
+reject_credentials
+[[ "$(git -C "$WORKSPACE" rev-parse HEAD)" == "$BEFORE_HEAD" ]] || fail "workspace HEAD changed during sandbox"
+[[ "$(git -C "$WORKSPACE" rev-parse 'HEAD^{tree}')" == "$BEFORE_TREE" ]] || fail "workspace tracked tree changed during sandbox"
+if ! git -C "$WORKSPACE" diff --quiet || ! git -C "$WORKSPACE" diff --cached --quiet; then
+  fail "workspace diff changed during sandbox"
+fi
+if [[ -n "${GKI_CALIBRATION_RESULT_FILE:-}" && "$STATUS" -eq 86 ]]; then
+  [[ -s "$GKI_CALIBRATION_RESULT_FILE" && ! -L "$GKI_CALIBRATION_RESULT_FILE" ]] ||
+    fail "calibration result missing or unsafe"
+fi
+exit "$STATUS"
