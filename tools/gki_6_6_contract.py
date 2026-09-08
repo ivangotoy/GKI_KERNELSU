@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and expose the canonical generic Android GKI 6.6 contract."""
+"""Validate and expose the canonical generic Android15/6.6 contract."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import pathlib
 import re
 
 WILD_FEATURE_REFERENCE_COMMIT = "785114abfa66dd8a86aa01a3f61a5942f238f3d7"
-WILD_UPDATES_THROUGH_COMMIT = "a5e6daaed1100a0802585e7771ed608a57b1b8b9"
-WILD_UPDATES_THROUGH_DATE = "2026-09-01"
-BUILD_CONTRACT_RECALIBRATION_REQUEST = "wildkernels-a5e6daa-build-contract-v1"
+WILD_UPDATES_THROUGH_COMMIT = "29c6aaa7e25d12d87346446ba2db31c684659ba1"
+WILD_UPDATES_THROUGH_DATE = "2026-09-07"
+BUILD_CONTRACT_RECALIBRATION_REQUEST = "nomount-f7f7caa-module-411-susfs-top-two-open-redirect-y"
 ZERO_SHA256 = "0" * 64
 REFRESH_PLAN = pathlib.Path(__file__).resolve().parents[1] / "reproducibility/android15-6.6-component-refresh.json"
 GROUP_ORDER = (
@@ -62,8 +62,8 @@ EXPECTED_POLICY = {
     "requested_value": "y",
     "all_requests_built_in": True,
     "ordinary_abi_compare_bypass": False,
-    "promotion_requires": "external boot/vendor-module and droidspaces-check validation",
-    "build_evidence_claims_runtime_validation": False,
+    "promotion_requires": "device boot/vendor-module and droidspaces-check validation",
+    "build_evidence_claims_device_runtime_validation": False,
 }
 EXPECTED_TOOLCHAIN = {
     "name": "zyc-clang-18.0.0git-20240124",
@@ -75,6 +75,11 @@ EXPECTED_TOOLCHAIN = {
     "lld_sha256": "744f3e46fe02a0ff882d9a69f1b20d67ee2d217df38070f018dd7b7c9d23d0b2",
     "clang_version": "ZyC clang version 18.0.0git (https://github.com/llvm/llvm-project 3dea0aa8f4607888d0c32cd7a691d8090b1b73c7)",
     "lld_version": "LLD 18.0.0 (compatible with GNU linkers)",
+}
+EXPECTED_PRODUCTION_CALIBRATION = {
+    "expected_compiled_config_sha256": "836005683a91a76334d35cc15de6052efa15f7f661a7f07b431633be7b3b6dd1",
+    "observed_normal_image_sha256": "be81f1c65e84deb47005e2ddb8e79bbabbeac108c82c0b06832ae4fde6305283",
+    "source": "forgejo-run-579-commit-7c41d4ecbc593b29f486e780fcbd8aa171e21cd1",
 }
 EXPECTED_WILD_RELEASE_REFERENCE = {
     "release": "r5",
@@ -122,29 +127,19 @@ def expected_build_identity(data: dict) -> dict:
         "label": "gki-android15-6.6-lts-daily",
         "source_short": source_short,
         "kernel_release": f"{kernel_version}-android15-Wild",
-        "artifact_stem": (
-            f"gki-{kernel_version}-android15-lts-head-{source_short}"
-            f"-kmi{data.get('kmi_generation')}-{data.get('page_size_kib')}k-daily-wild"
-            f"-experimental-{data.get('official_toolchain', {}).get('name')}-"
-            f"{data.get('build_profile', {}).get('lto_mode')}lto"
-        ),
+        "artifact_stem": f"gki-a15-{kernel_version}",
     }
 
 
 def pending_calibration_source(data: dict) -> str:
-    return (
-        f"experimental-{data.get('official_toolchain', {}).get('name')}-"
-        f"{data.get('build_profile', {}).get('lto_mode')}lto-"
-        f"{data.get('kernel_version')}-lts-head-"
-        f"{str(data.get('selected_head_commit', ''))[:7]}-"
-        "droidspaces-contract-daily-identity-"
-        "nomount-v2.0.0-b8d2683-pending"
-    )
+    return _load_refresh_tool().pending_calibration_source(data)
 
 
 def validate_target(data: dict, refresh_plan: dict | None = None) -> None:
     if not isinstance(data, dict):
         raise ContractError("target schema is malformed")
+    if "android_userspace" in data:
+        raise ContractError("generic GKI must not declare android_userspace")
     boundary = {
         "target": "generic-android-gki-6.6",
         "version": "android15-6.6",
@@ -164,7 +159,7 @@ def validate_target(data: dict, refresh_plan: dict | None = None) -> None:
                             str(data.get("source_date_iso8601", ""))) is None):
         raise ContractError("Android15/6.6 selected source identity is malformed")
     if data.get("official_toolchain") != EXPECTED_TOOLCHAIN:
-        raise ContractError("ZyC toolchain boundary identity changed")
+        raise ContractError("official toolchain boundary identity changed")
     if data.get("build_profile", {}).get("lto_mode") != "full":
         raise ContractError("Full LTO boundary identity changed")
     if data.get("build_profile", {}).get("image_payloads") != ["Image"]:
@@ -255,7 +250,7 @@ def validate_target(data: dict, refresh_plan: dict | None = None) -> None:
             raise ContractError("build-contract recalibration request is malformed")
         if (config_hash == ZERO_SHA256 or image_hash == ZERO_SHA256
                 or re.fullmatch(
-                    r"component-refresh-run-[0-9]+-commit-[0-9a-f]{40}",
+                    r"forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}",
                     str(source),
                 ) is None):
             raise ContractError("build-contract recalibration request is inconsistent")
@@ -263,7 +258,7 @@ def validate_target(data: dict, refresh_plan: dict | None = None) -> None:
         if source != pending_calibration_source(data) or image_hash != ZERO_SHA256:
             raise ContractError("pending calibration source identity changed")
     elif (image_hash == ZERO_SHA256
-          or re.fullmatch(r"component-refresh-run-[0-9]+-commit-[0-9a-f]{40}", str(source)) is None):
+          or re.fullmatch(r"forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}", str(source)) is None):
         raise ContractError("frozen calibration evidence identity is malformed")
 
     # The moving component tuple is authoritative only when it matches the

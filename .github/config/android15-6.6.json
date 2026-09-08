@@ -1,6 +1,5 @@
 {
   "target": "generic-android-gki-6.6",
-  "android_userspace": 16,
   "version": "android15-6.6",
   "kernel_version": "6.6.142",
   "sublevel": 142,
@@ -20,8 +19,8 @@
   "kmi_generation": 8,
   "page_size_kib": 4,
   "wild_feature_reference_commit": "785114abfa66dd8a86aa01a3f61a5942f238f3d7",
-  "wild_updates_through_commit": "a5e6daaed1100a0802585e7771ed608a57b1b8b9",
-  "wild_updates_through_date": "2026-09-01",
+  "wild_updates_through_commit": "29c6aaa7e25d12d87346446ba2db31c684659ba1",
+  "wild_updates_through_date": "2026-09-07",
   "wild_release_reference": {
     "release": "r5",
     "name": "6.6.102-android15-2025-10-AnyKernel3.zip",
@@ -34,9 +33,9 @@
     "sha256": "3476b3c6d9bccc0623ba629a0d0615653b90e40409fed0f61c06e3d4486f00b7"
   },
   "candidate_calibration": {
-    "expected_compiled_config_sha256": "5b92cfaf547d1b0a8c3ff73483a078ba2871f9d6ba88f632711814801a2928c0",
-    "observed_normal_image_sha256": "f463aef645588943bf7364c66dec990b0dc485b7b6f6d1a73730d069ecc39e7d",
-    "source": "component-refresh-run-637-commit-c478b16a65e33bf250d29f11ea082f9641712495"
+    "expected_compiled_config_sha256": "836005683a91a76334d35cc15de6052efa15f7f661a7f07b431633be7b3b6dd1",
+    "observed_normal_image_sha256": "2797f7a3ce15302d4aeda9f6e1a60e6b07c72a5e1b60c4ac8a3e51ca9b41de2d",
+    "source": "forgejo-refresh-run-646-commit-c303739c52a60e3f5e2450a73a01ef2b4daa9a93"
   },
   "official_toolchain": {
     "name": "zyc-clang-18.0.0git-20240124",
@@ -55,7 +54,7 @@
     "sha256": "6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5"
   },
   "kernelsu_identity": {
-    "version": 33253,
+    "version": 33260,
     "tag": "v3.3.0",
     "tag_object": "3b18216f71df189ab3d1b1ce0bdb21be1268e771",
     "tag_commit": "3b18216f71df189ab3d1b1ce0bdb21be1268e771"
@@ -63,7 +62,7 @@
   "kernelsu_official_sync": {
     "repository": "https://github.com/KernelSU-Next/KernelSU-Next.git",
     "branch": "dev",
-    "commit": "5e6f1453338783f77c3f40e780b2b227342ed78b",
+    "commit": "e801e16b515e0c7be7c2eb6ca8be4d63551d4786",
     "version_offset": 30000,
     "manager_workflow": "build-manager-ci.yml",
     "manager_run_id": 31454435629,
@@ -72,14 +71,14 @@
   "dependencies": {
     "kernel_patches": "f569cc9e69d6f03a488c391db4cc00db8ead7a59",
     "anykernel3": "e1e9dce98430c5c6f231f7094a8c7f4ecaf50948",
-    "kernelsu_next": "3438d6aa431f96a23f9e625bec3d53ce1fb14161",
-    "kernelsu_base": "5e6f1453338783f77c3f40e780b2b227342ed78b",
-    "susfs": "937215cb3a1b1f333d764c366c7a49972fa8e7a0",
+    "kernelsu_next": "e04e94415d466349df24c43920967df25012fd58",
+    "kernelsu_base": "e801e16b515e0c7be7c2eb6ca8be4d63551d4786",
+    "susfs": "3f0b811b2e105afd8dc858cd71389090e01f404b",
     "baseband_guard": "a54e0dc6cf0aff4dd87fec49644a02d2eb612905",
-    "droidspaces": "9c6a1c056e6cdb096c8cfd037e3221fcdf39bf7d"
+    "droidspaces": "77954561f559e13fa8839d464b1669a990fb8240"
   },
   "droidspaces_contract": {
-    "source_commit": "9c6a1c056e6cdb096c8cfd037e3221fcdf39bf7d",
+    "source_commit": "77954561f559e13fa8839d464b1669a990fb8240",
     "document": {
       "path": "Documentation/Kernel-Configuration.md",
       "sha256": "a0db7094260c9aad177544cb64002ce4df065a9c4c8f007705578a1a3e27838d"
@@ -98,8 +97,8 @@
       "requested_value": "y",
       "all_requests_built_in": true,
       "ordinary_abi_compare_bypass": false,
-      "promotion_requires": "external boot/vendor-module and droidspaces-check validation",
-      "build_evidence_claims_runtime_validation": false
+      "promotion_requires": "device boot/vendor-module and droidspaces-check validation",
+      "build_evidence_claims_device_runtime_validation": false
     },
     "symbol_mappings": {
       "CONFIG_NETFILTER_XT_TARGET_REJECT": "CONFIG_IP_NF_TARGET_REJECT"
@@ -140,14 +139,14 @@
     }
   },
   "build_identity": {
-    "artifact_stem": "gki-6.6.142-android15-lts-head-d8db4cf-kmi8-4k-daily-wild-experimental-zyc-clang-18.0.0git-20240124-fulllto",
+    "artifact_stem": "gki-a15-6.6.142",
     "kernel_release": "6.6.142-android15-Wild",
     "label": "gki-android15-6.6-lts-daily",
     "profile": "daily-driver",
     "source_short": "d8db4cf"
   },
   "build_profile": {
-    "name": "Wild-compatible generic Android GKI 6.6 pinned live LTS head candidate",
+    "name": "Wild-compatible Generic Android GKI 6.6 pinned live LTS head candidate",
     "performance_patches": [
       {
         "path": "common/mem_opt_prefetch.patch",
@@ -160,7 +159,7 @@
         "application_mode": "android15-6.6-symbol-port"
       }
     ],
-    "gki_family_patches": "none-required",
+    "device_patches": "generic-none-required",
     "build_system": "Kleaf/Bazel",
     "lto_mode": "full",
     "image_payloads": [

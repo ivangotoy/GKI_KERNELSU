@@ -5,7 +5,7 @@ REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd -P)}"
 HOST_HOME="${HOME:?HOME must be set}"
 HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
 TARGET_CONFIG="$REPO_ROOT/.github/config/android15-6.6.json"
-NOMOUNT_CONTRACT="$REPO_ROOT/.github/config/nomount-v2.0.0.json"
+NOMOUNT_CONTRACT="$REPO_ROOT/.github/config/nomount.json"
 NOMOUNT_CONTRACT_TOOL="$REPO_ROOT/tools/nomount_contract.py"
 readarray -t CONFIG_IDENTITY < <(python3 - "$TARGET_CONFIG" <<'PY'
 import json, sys
@@ -32,7 +32,7 @@ BAZEL_CACHE="${GKI_BAZEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/bazel-android15-${CON
 SIGNING_KEY_CACHE="$BAZEL_CACHE/.gki-run-signing-key.pem"
 SIGNING_KEY_SHA256=""
 KERNEL_DIR="$BUILD_ROOT/kernel"
-KERNEL_CACHE="${GKI_KERNEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/kernel-6.6}"
+KERNEL_CACHE="$(python3 "$REPO_ROOT/tools/resolve_android15_source_cache.py")"
 COMMON_DIR="$KERNEL_DIR/common"
 ANYKERNEL_DIR="$BUILD_ROOT/AnyKernel3"
 NOMOUNT_DIR="$BUILD_ROOT/NoMount"
@@ -50,6 +50,16 @@ esac
 
 cleanup() {
   local rc=$?
+  local reject_count
+  if [[ "$rc" -ne 0 && "$BUILD_OWNED" == 1 \
+        && -n "${GKI_PATCH_REJECTS_DIR:-}" && -d "$BUILD_ROOT" ]]; then
+    if reject_count="$(bash "$REPO_ROOT/.github/actions/scan-patch-rejects/scan.sh" \
+        "$BUILD_ROOT" "$GKI_PATCH_REJECTS_DIR")"; then
+      printf 'Preserved %s reject file(s) before build cleanup\n' "$reject_count" >&2
+    else
+      printf 'ERROR: failed to preserve reject files before build cleanup\n' >&2
+    fi
+  fi
   if [[ "$BUILD_OWNED" == 1 && -n "${BUILD_ROOT:-}" && "$BUILD_ROOT" == */gki-build-"${CONFIG_KERNEL_VERSION}"-lts-head-"${CONFIG_SOURCE_SHORT}"-zyc18-fulllto && -d "$BUILD_ROOT" && ! -L "$BUILD_ROOT" ]]; then
     rm -rf -- "$BUILD_ROOT"
   fi
@@ -297,16 +307,17 @@ ls_remote_with_retry() {
     status=$?
     set -e
     if (( status == 0 )); then
-      printf '%s\n' "$output"
+      printf "%s\n" "$output"
       return 0
     fi
-    [[ "$attempt" -lt 5 ]] || return "$status"
+    test "$attempt" -lt 5 || return "$status"
     sleep 30
     attempt=$((attempt + 1))
   done
 }
 
 verify_component_freshness() {
+  python3 "$REPO_ROOT/tools/susfs_patch_contract.py" freshness "$REPO_ROOT" >/dev/null
   local phase="$1" spec url ref expected actual kernel_patches_live=""
   while IFS='|' read -r url ref expected; do
     [[ -n "$url" ]] || continue
@@ -335,7 +346,7 @@ https://github.com/WildKernels/kernel_patches.git|refs/heads/main|$KERNEL_PATCHE
 https://github.com/WildKernels/AnyKernel3.git|refs/heads/gki-2.0|$ANYKERNEL_COMMIT
 https://github.com/vc-teahouse/Baseband-guard.git|refs/heads/main|$BBG_COMMIT
 https://github.com/ravindu644/Droidspaces-OSS.git|refs/heads/main|$DROIDSPACES_COMMIT
-$NOMOUNT_REPOSITORY|$NOMOUNT_TAG_REF|$NOMOUNT_COMMIT
+$NOMOUNT_REPOSITORY|$NOMOUNT_SOURCE_REF|$NOMOUNT_COMMIT
 EOF
   if [[ "$kernel_patches_live" != "$KERNEL_PATCHES_COMMIT" ]]; then
     python3 "$REPO_ROOT/tools/kernel_patches_semantic_freshness.py" \
@@ -403,8 +414,8 @@ if entry not in lines:
     path.write_text("\n".join(lines) + "\n")
 PY
   set_config "${config_request%%=*}" "${config_request#*=}"
-  # WildKernels 6630f1b: NoMount owns the overlapping VFS redirect path.
-  disable_config CONFIG_KSU_SUSFS_OPEN_REDIRECT
+  # WildKernels 29c6aaa7: OPEN_REDIRECT is enabled alongside NoMount.
+  set_config CONFIG_KSU_SUSFS_OPEN_REDIRECT y
   python3 "$NOMOUNT_CONTRACT_TOOL" verify-source \
     "$NOMOUNT_CONTRACT" "$NOMOUNT_DIR" "$COMMON_DIR"
 }
@@ -418,10 +429,11 @@ clone_kernelsu_exact() {
   timeout 10m git -C "$destination" fetch --no-tags origin "$KSUN_COMMIT" < /dev/null
   git -C "$destination" checkout -q --detach FETCH_HEAD
   timeout 10m git -C "$destination" fetch --no-tags official \
-    "$KSUN_BASE_COMMIT" "$KSUN_TAG_COMMIT" < /dev/null
+    "$KSUN_BASE_COMMIT" < /dev/null
+  timeout 10m git -C "$destination" fetch --no-tags origin "$KSUN_TAG_OBJECT" < /dev/null
   git -C "$destination" update-ref \
     "refs/remotes/official/${KSUN_OFFICIAL_BRANCH}" "$KSUN_BASE_COMMIT"
-  git -C "$destination" update-ref "refs/tags/${KSUN_TAG}" "$KSUN_TAG_COMMIT"
+  git -C "$destination" update-ref "refs/tags/${KSUN_TAG}" "$KSUN_TAG_OBJECT"
   [[ "$(git -C "$destination" rev-parse HEAD)" == "$KSUN_COMMIT" ]] || {
     echo "ERROR: exact KernelSU source checkout mismatch" >&2
     exit 1
@@ -538,23 +550,8 @@ install_pinned_manifest() {
 }
 
 verify_resolved_manifest() {
-  python3 - "$PINNED_MANIFEST" "$KERNEL_DIR" "$(json_value resolved_manifest.project_count)" <<'PY' || return 1
-import pathlib, subprocess, sys, xml.etree.ElementTree as ET
-pinned = list(ET.parse(sys.argv[1]).getroot().iter("project"))
-root = pathlib.Path(sys.argv[2])
-expected_count = int(sys.argv[3])
-if len(pinned) != expected_count:
-    raise SystemExit(f"manifest project count mismatch: {len(pinned)} != {expected_count}")
-for project in pinned:
-    name = project.get("name")
-    path = project.get("path") or name
-    revision = project.get("revision")
-    if len(revision or "") != 40 or any(c not in "0123456789abcdef" for c in revision):
-        raise SystemExit(f"non-immutable manifest revision: {revision}")
-    actual = subprocess.check_output(["git", "-C", str(root / path), "rev-parse", "HEAD"], text=True).strip()
-    if actual != revision:
-        raise SystemExit(f"resolved project checkout mismatch: {name}: {actual} != {revision}")
-PY
+  python3 "$REPO_ROOT/tools/verify_manifest_source.py" \
+    "$PINNED_MANIFEST" "$KERNEL_DIR" "$(json_value resolved_manifest.project_count)" || return 1
   cp "$PINNED_MANIFEST" "$OUTPUT_MANIFEST"
 }
 
@@ -577,7 +574,7 @@ required = (
     "CONFIG_KSU=y",
     "CONFIG_NOMOUNT=y",
     "CONFIG_KSU_SUSFS=y",
-    "# CONFIG_KSU_SUSFS_OPEN_REDIRECT is not set",
+    "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y",
     "CONFIG_BBG=y",
     "CONFIG_DEBUG_INFO_BTF=y",
     "CONFIG_LTO=y",
@@ -651,11 +648,11 @@ python3 "$REPO_ROOT/tools/gki_6_6_contract.py" validate "$TARGET_CONFIG"
 CALIBRATION_STATE="$(python3 "$REPO_ROOT/tools/refresh_android15_6_6_components.py" calibration-state)"
 case "$CALIBRATION_STATE" in
   stale)
-    echo "ERROR: build contract calibration is stale; refresh the Android 15 component contract" >&2
+    echo "ERROR: build contract calibration is stale; run the Android15 refresh workflow" >&2
     exit 1
     ;;
   pending|frozen) ;;
-  *) echo "ERROR: unknown Android 15 calibration state" >&2; exit 1 ;;
+  *) echo "ERROR: unknown Android15 calibration state" >&2; exit 1;;
 esac
 python3 "$NOMOUNT_CONTRACT_TOOL" validate "$NOMOUNT_CONTRACT"
 REPOSITORY_COMMIT="$(git -C "$REPO_ROOT" rev-parse HEAD)"
@@ -736,8 +733,7 @@ KSUN_MANAGER_WORKFLOW="$(json_value kernelsu_official_sync.manager_workflow)"
 KSUN_MANAGER_RUN_ID="$(json_value kernelsu_official_sync.manager_run_id)"
 KSUN_MANAGER_URL="$(json_value kernelsu_official_sync.manager_url)"
 NOMOUNT_REPOSITORY="$(json_value_from_file "$NOMOUNT_CONTRACT" repository)"
-NOMOUNT_TAG="$(json_value_from_file "$NOMOUNT_CONTRACT" tag)"
-NOMOUNT_TAG_REF="$(json_value_from_file "$NOMOUNT_CONTRACT" tag_ref)"
+NOMOUNT_SOURCE_REF="$(json_value_from_file "$NOMOUNT_CONTRACT" source_ref)"
 NOMOUNT_COMMIT="$(json_value_from_file "$NOMOUNT_CONTRACT" commit)"
 NOMOUNT_KERNEL_SOURCE_TREE="$(json_value_from_file "$NOMOUNT_CONTRACT" kernel_source_tree)"
 NOMOUNT_MODULE_ASSET_URL="$(json_value_from_file "$NOMOUNT_CONTRACT" module_asset_url)"
@@ -802,7 +798,7 @@ require_free_space "$REPO_ROOT" 125829120
 require_free_space "$BAZEL_CACHE" 125829120
 
 exec 9>> "$LOCK_FILE"
-flock -n 9 || { echo "ERROR: Generic GKI 6.6 build lock is already held" >&2; exit 1; }
+flock -n 9 || { echo "ERROR: Generic Android GKI 6.6 build lock is already held" >&2; exit 1; }
 
 [[ ! -e "$BUILD_ROOT" && ! -L "$BUILD_ROOT" ]] || { echo "ERROR: unowned build root already exists: $BUILD_ROOT" >&2; exit 1; }
 mkdir -m 700 "$BUILD_ROOT"
@@ -817,6 +813,7 @@ rm -f -- "$OUTPUT_ZIP" "$OUTPUT_PROVENANCE" "$OUTPUT_CONFIG" "$OUTPUT_MANIFEST" 
 [[ -f "$RUNTIME_VALIDATION_TOOL" && ! -L "$RUNTIME_VALIDATION_TOOL" ]]
 [[ -f "$PSTORE_AUDIT_TOOL" && ! -L "$PSTORE_AUDIT_TOOL" ]]
 [[ -f "$BBG_CONTRACT_TOOL" && ! -L "$BBG_CONTRACT_TOOL" ]]
+[[ -f "$REPO_ROOT/tools/verify_manifest_source.py" && ! -L "$REPO_ROOT/tools/verify_manifest_source.py" ]]
 
 REPO_LAUNCHER="$BUILD_ROOT/bin/repo"
 timeout 90s curl --fail --silent --show-error --location --retry 3 --retry-delay 3 \
@@ -833,13 +830,15 @@ timeout 3m repo init \
   -b "$MANIFEST_BRANCH" \
   --repo-url=https://gerrit.googlesource.com/git-repo \
   --repo-rev="$REPO_LAUNCHER_COMMIT" \
-  --depth=1 --config-name < /dev/null
+  --depth=1 --no-clone-bundle --config-name < /dev/null
 if [[ -d "$KERNEL_CACHE/.repo" && -f "$KERNEL_CACHE/.repo/manifests/default.xml" ]]; then
   echo "CACHE_SEED: seeding kernel tree from persistent cache $KERNEL_CACHE"
   rsync -a --delete "$KERNEL_CACHE/" "$KERNEL_DIR/"
 fi
 # Cache seeding may carry the prior target's manifest; restore this candidate's
 # immutable manifest after the copy and before any checkout verification or sync.
+python3 "$REPO_ROOT/tools/verify_manifest_source.py" \
+  "$PINNED_MANIFEST" "$KERNEL_DIR" "$(json_value resolved_manifest.project_count)" --safety-only
 install_pinned_manifest
 if verify_resolved_manifest; then
   echo "SYNC_SKIPPED: all $(json_value resolved_manifest.project_count) pinned projects already at manifest revisions"
@@ -920,8 +919,7 @@ apply_patch_exact "$KERNEL_DIR/KernelSU-Next" "$REPO_ROOT/.github/actions/kernel
 set_config CONFIG_KSU y
 
 # SUSFS integration and pershoot coexistence patches.
-apply_patch_exact "$BUILD_ROOT/susfs4ksu" "$BUILD_ROOT/kernel_patches/pershoot/susfs4ksu/0001-pershoot-Allow-core-to-be-built-with-no-features.patch"
-apply_patch_exact "$BUILD_ROOT/susfs4ksu" "$BUILD_ROOT/kernel_patches/pershoot/susfs4ksu/0002-pershoot-Implement-SuSFS-and-Toolkit-coexistence.patch"
+python3 "$REPO_ROOT/tools/susfs_patch_contract.py" apply "$REPO_ROOT" "$BUILD_ROOT/susfs4ksu"
 cp "$BUILD_ROOT/susfs4ksu/kernel_patches/fs/"* "$COMMON_DIR/fs/"
 cp "$BUILD_ROOT/susfs4ksu/kernel_patches/include/linux/"* "$COMMON_DIR/include/linux/"
 cp "$BUILD_ROOT/susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch" "$COMMON_DIR/"
@@ -948,7 +946,7 @@ for cfg in \
   CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
   CONFIG_KSU_SUSFS_OPEN_REDIRECT CONFIG_KSU_SUSFS_SUS_MAP; do set_config "$cfg" y; done
 
-# NoMount uses the exact v2.0.0 kernel/src tree bound to the published metamodule.
+# NoMount uses the exact dev snapshot kernel/src tree bound to the upstream validation prerequisite.
 setup_nomount
 
 # Baseband Guard integration pinned to an exact source commit.
@@ -1030,14 +1028,24 @@ set_config CONFIG_BPF_SYSCALL y
 
 # Bazel protected-export handling from live WildKernels. ABI compare bypass remains disabled.
 rm -f "$COMMON_DIR"/android/abi_gki_protected_exports_*
+if compgen -G "$COMMON_DIR/android/abi_gki_protected_exports_*" >/dev/null; then
+  echo "Error: protected export files remain after removal" >&2
+  exit 1
+fi
 if grep -q '"protected_exports_list"[[:space:]]*:[[:space:]]*"android/abi_gki_protected_exports_aarch64"' "$COMMON_DIR/BUILD.bazel"; then
   perl -pi -e 's/^\s*"protected_exports_list"\s*:\s*"android\/abi_gki_protected_exports_aarch64",\s*$//;' "$COMMON_DIR/BUILD.bazel"
 fi
-if grep -q '^protected_modules = ' "$COMMON_DIR/modules.bzl"; then
-  sed -i 's/protected_modules = \[.*\]/protected_modules = []/' "$COMMON_DIR/modules.bzl"
+if grep -q '"protected_exports_list"[[:space:]]*:[[:space:]]*"android/abi_gki_protected_exports_aarch64"' "$COMMON_DIR/BUILD.bazel"; then
+  echo "Error: protected_exports_list reference remains in BUILD.bazel" >&2
+  exit 1
+fi
+sed -i 's/^\([[:blank:]]*protected_modules = \)\[.*\]$/\1[]/' "$COMMON_DIR/modules.bzl"
+if ! grep -q '^[[:blank:]]*protected_modules = \[\]$' "$COMMON_DIR/modules.bzl"; then
+  echo "Error: protected_modules was not set to [] in modules.bzl" >&2
+  exit 1
 fi
 
-# Generic GKI 6.6 does not apply family-external source stubs.
+# Generic GKI does not include vendor-specific device stubs.
 # Install the canonical daily-driver release and suppress dirty suffixes before the source commit.
 sed -i '$d' "$COMMON_DIR/scripts/setlocalversion"
 printf 'echo "%s"\n' "$KERNEL_RELEASE" >> "$COMMON_DIR/scripts/setlocalversion"
@@ -1064,7 +1072,7 @@ export GIT_COMMITTER_DATE="$FIXED_GIT_DATE"
 export KBUILD_BUILD_TIMESTAMP="$(date -u -d "@${SOURCE_DATE_EPOCH}" '+%a %b %e %T UTC %Y')"
 prepare_run_signing_key
 git -C "$COMMON_DIR" add -A
-git -C "$COMMON_DIR" -c user.name='GKI Builder' -c user.email='gki@localhost' commit -m 'Wild: generic GKI 6.6 exact source candidate'
+git -C "$COMMON_DIR" -c user.name='GKI Builder' -c user.email='gki@localhost' commit -m 'Wild: GKI 6.6 exact GKI candidate'
 
 cd "$KERNEL_DIR"
 tools/bazel build --config=fast --config=stamp --lto="$LTO_MODE" --disk_cache="$BAZEL_CACHE" //common:kernel_aarch64/Image
@@ -1090,7 +1098,7 @@ KERNEL_RELEASE_OBSERVED="$(json_value_from_file "$OUTPUT_CONFIG" kernel_release)
 [[ "$KERNEL_RELEASE_OBSERVED" == "$KERNEL_RELEASE" ]] || { echo "ERROR: embedded kernel release identity mismatch" >&2; exit 1; }
 KERNEL_BANNER="$(json_value_from_file "$OUTPUT_CONFIG" kernel_banner)"
 [[ "$EXPECTED_CONFIG_SHA256" =~ ^[0-9a-f]{64}$ && "$OBSERVED_NORMAL_IMAGE_SHA256" =~ ^[0-9a-f]{64}$ && -n "$CONFIG_CALIBRATION_SOURCE" ]] || {
-  echo "ERROR: invalid ZyC-toolchain calibration contract" >&2
+  echo "ERROR: invalid official-toolchain candidate calibration contract" >&2
   exit 1
 }
 ZERO_SHA256="0000000000000000000000000000000000000000000000000000000000000000"
@@ -1127,7 +1135,7 @@ result = {
   "base_repository_commit": plan["base_repository_commit"],
   "candidate_config_sha256": hashlib.sha256(config_bytes).hexdigest(),
   "refresh_plan_sha256": hashlib.sha256(plan_path.read_bytes()).hexdigest(),
-  "refresh_run_id": int(os.environ["GITHUB_RUN_ID"]), "refresh_run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+  "forgejo_run_id": int(os.environ["GITHUB_RUN_ID"]), "forgejo_run_attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
   "freshness": {"pre_build": "passed", "post_compile": "passed", "pre_package": "passed"},
   "components": {
     "kernelsu_next": os.environ["KSUN_COMMIT"], "kernelsu_base": os.environ["KSUN_BASE_COMMIT"],
@@ -1151,6 +1159,7 @@ result = {
   "droidspaces_contract": config["droidspaces_contract"],
   "build_identity": config["build_identity"],
   "nomount": json.load(open(os.environ["NOMOUNT_CONTRACT"], encoding="utf-8")),
+  "susfs_patches": json.loads((pathlib.Path(sys.argv[2]) / ".github/config/susfs-patches.json").read_text()),
   "kernelsu": {"version": int(os.environ["KSUN_VERSION"]), "tag": os.environ["KSUN_TAG"], "tag_object": os.environ["KSUN_TAG_OBJECT"], "tag_commit": os.environ["KSUN_TAG_COMMIT"]},
   "toolchain": config["official_toolchain"],
   "hashes": {"normal_image_sha256": os.environ["NORMAL_IMAGE_SHA256"], "normalized_config_sha256": os.environ["CONFIG_SHA256"]},
@@ -1168,6 +1177,9 @@ if [[ "$CONFIG_SHA256" != "$EXPECTED_CONFIG_SHA256" ]]; then
   exit 1
 fi
 export OUTPUT_ZIP SOURCE_DATE_EPOCH
+python3 "$REPO_ROOT/tools/gki_archive_provenance.py" \
+  --family android15 --workspace "$REPO_ROOT" --image "$ANYKERNEL_DIR/Image" \
+  --output "$ANYKERNEL_DIR/gki-provenance.json"
 python3 - "$ANYKERNEL_DIR" <<'PY'
 import binascii, os, pathlib, struct, time, zlib
 
@@ -1298,8 +1310,9 @@ compiled_inventory = json.load(open(os.environ["OUTPUT_CONFIG"], encoding="utf-8
 with zipfile.ZipFile(os.environ["OUTPUT_ZIP"]) as z:
     inventory = z.namelist()
 data = {
-    "artifact_status": "zyc-toolchain-build-verified",
-    "gki_family": "android15-6.6",
+    "artifact_status": "experimental-zyc-toolchain-candidate",
+    "runtime_validated": False,
+    "target": "generic-android-gki-6.6",
     "repository_commit": os.environ["REPOSITORY_COMMIT"],
     "compiler_identity": compiled_inventory["compiler_identity"],
     "feature_audit": compiled_inventory["feature_audit"],
@@ -1316,8 +1329,8 @@ data = {
     "droidspaces_candidate_policy": {
         "network_and_container_status": "source-and-build-verified candidate",
         "abi_runtime_compatibility_validated": False,
-        "promotion_requires": "external boot/vendor-module and droidspaces-check validation",
-        "runtime_validated": False,
+        "promotion_requires": "device boot/vendor-module and droidspaces-check validation",
+        "device_runtime_validated": False,
     },
     "refresh_review": {
         "refresh_plan_sha256": os.environ["REFRESH_PLAN_SHA256"],
@@ -1367,7 +1380,7 @@ data = {
     "wildkernels_review": {
         "feature_reference_commit": os.environ["WILD_FEATURE_REFERENCE_COMMIT"],
         "reviewed_through_commit": os.environ["WILD_UPDATES_THROUGH_COMMIT"],
-        "scope": "Android 15/6.6 WildKernels updates through a5e6daa: NoMount overlap exclusion, explicit BPF dependencies, selinux_hide compatibility, safe performance set, exact config parsing, release semantics, official KernelSU sync metadata, and verified CIFS configuration",
+        "scope": "Generic Android GKI 6.6 Android 15/6.6 current WildKernels changes reviewed through 0807a4255bfb65e95839444777bd2bd51551e20d (2026-09-06); preserved compiler/Full-LTO, device, cache and single-Image exceptions; refreshed artifact/source postconditions and build/runtime evidence remain pending",
     },
     "dependencies": {
         "kernel_patches": os.environ["KERNEL_PATCHES_COMMIT"],
@@ -1392,6 +1405,7 @@ data = {
         "baseband_guard": os.environ["BBG_COMMIT"],
         "droidspaces": os.environ["DROIDSPACES_COMMIT"],
         "nomount": compiled_inventory["nomount_identity"],
+        "susfs_patches": compiled_inventory["susfs_patches"],
     },
     "build": {
         "system": "Kleaf/Bazel",
@@ -1404,7 +1418,7 @@ data = {
             {"path": os.environ["PREFETCH_PATCH_REL"], "sha256": os.environ["PREFETCH_PATCH_SHA256"], "application_mode": os.environ["PREFETCH_PATCH_MODE"]},
             {"path": os.environ["ALIGN_PATCH_REL"], "sha256": os.environ["ALIGN_PATCH_SHA256"], "application_mode": os.environ["ALIGN_PATCH_MODE"]},
         ],
-        "gki_family_patch_policy": "none required",
+        "device_patch_policy": "generic GKI: no device-specific stubs",
         "abi_compare_bypass": False,
         "zip_method": "deflated",
         "zip_compression_level": 9,
@@ -1447,4 +1461,4 @@ python3 "$BBG_CONTRACT_TOOL" runtime-template \
 
 reject_git_credentials
 sha256sum "$OUTPUT_ZIP" "$OUTPUT_PROVENANCE" "$OUTPUT_CONFIG" "$OUTPUT_MANIFEST" "$CACHE_CORRECTNESS_OUTPUT" "$RUNTIME_VALIDATION_TEMPLATE" "$PSTORE_AUDIT_TEMPLATE" "$BBG_SOURCE_CONTRACT" "$BBG_RUNTIME_TEMPLATE"
-echo "GKI_6_6_BUILD_READY=$OUTPUT_ZIP"
+echo "GKI_6_6_CANDIDATE_READY=$OUTPUT_ZIP"

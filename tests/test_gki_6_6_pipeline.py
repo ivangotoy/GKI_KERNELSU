@@ -1,3 +1,5 @@
+import tempfile
+import shlex
 #!/usr/bin/env python3
 import hashlib
 import importlib.util
@@ -70,7 +72,7 @@ class GKI66PipelineContract(unittest.TestCase):
     def protected_export_block(self, text):
         marker = "# Bazel protected-export handling from live WildKernels. ABI compare bypass remains disabled.\n"
         start = text.index(marker)
-        end = text.index("\n# Generic GKI 6.6 does not apply family-external source stubs.", start)
+        end = text.index("\n# Generic GKI does not include vendor-specific device stubs.", start)
         return text[start:end]
 
     def assert_valid_calibration(self, calibration):
@@ -87,7 +89,7 @@ class GKI66PipelineContract(unittest.TestCase):
             self.assertEqual(source, refresh_tool.pending_calibration_source(target))
         else:
             self.assertNotEqual(observed_image, "0" * 64)
-            self.assertRegex(source, r"^component-refresh-run-[0-9]+-commit-[0-9a-f]{40}$")
+            self.assertRegex(source, r"^forgejo-refresh-run-[0-9]+-commit-[0-9a-f]{40}$")
 
     def test_updated_android12_pipeline_coexists_with_android15(self):
         self.assertTrue((ROOT / "build-gki-5.10.sh").is_file())
@@ -117,8 +119,8 @@ class GKI66PipelineContract(unittest.TestCase):
         self.assertEqual(data["kmi_generation"], 8)
         self.assertEqual(data["page_size_kib"], 4)
         self.assertEqual(data["wild_feature_reference_commit"], "785114abfa66dd8a86aa01a3f61a5942f238f3d7")
-        self.assertEqual(data["wild_updates_through_commit"], "a5e6daaed1100a0802585e7771ed608a57b1b8b9")
-        self.assertEqual(data["wild_updates_through_date"], "2026-09-01")
+        self.assertEqual(data["wild_updates_through_commit"], "29c6aaa7e25d12d87346446ba2db31c684659ba1")
+        self.assertEqual(data["wild_updates_through_date"], "2026-09-07")
         self.assertEqual(data["wild_release_reference"]["sha256"], "b1e1022f5ededf9ebb30cd8c8f2abb92c8ce264838908aad636ee5c6d1e7ad7c")
         self.assertEqual(data["repo_launcher"]["commit"], "97dc5c1bd9527c2abe2183b16a4b7ef037dc34a7")
         self.assertEqual(data["repo_launcher"]["sha256"], "6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5")
@@ -141,7 +143,7 @@ class GKI66PipelineContract(unittest.TestCase):
             "source_commit", "document", "kmi_patch", "policy", "config_groups",
             "source_capabilities", "symbol_mappings"})
         self.assertEqual(contract["source_commit"], data["dependencies"]["droidspaces"])
-        self.assertEqual(contract["source_commit"], "9c6a1c056e6cdb096c8cfd037e3221fcdf39bf7d")
+        self.assertEqual(contract["source_commit"], "77954561f559e13fa8839d464b1669a990fb8240")
         self.assertEqual(contract["document"], {
             "path": "Documentation/Kernel-Configuration.md",
             "sha256": "a0db7094260c9aad177544cb64002ce4df065a9c4c8f007705578a1a3e27838d",
@@ -156,8 +158,8 @@ class GKI66PipelineContract(unittest.TestCase):
             "requested_value": "y",
             "all_requests_built_in": True,
             "ordinary_abi_compare_bypass": False,
-            "promotion_requires": "external boot/vendor-module and droidspaces-check validation",
-            "build_evidence_claims_runtime_validation": False,
+            "build_evidence_claims_device_runtime_validation": False,
+            "promotion_requires": "device boot/vendor-module and droidspaces-check validation",
         })
         self.assertEqual(contract["config_groups"], EXPECTED_DROIDSPACES_GROUPS)
         self.assertEqual(contract["symbol_mappings"], EXPECTED_SYMBOL_MAPPINGS)
@@ -176,9 +178,9 @@ class GKI66PipelineContract(unittest.TestCase):
         data = json.loads(TARGET.read_text())
         self.assertEqual(data["build_identity"], refresh_tool.derived_build_identity(data))
         self.assertEqual(data["candidate_calibration"], {
-            "expected_compiled_config_sha256": "5b92cfaf547d1b0a8c3ff73483a078ba2871f9d6ba88f632711814801a2928c0",
-            "observed_normal_image_sha256": "f463aef645588943bf7364c66dec990b0dc485b7b6f6d1a73730d069ecc39e7d",
-            "source": "component-refresh-run-637-commit-c478b16a65e33bf250d29f11ea082f9641712495",
+            "expected_compiled_config_sha256": "836005683a91a76334d35cc15de6052efa15f7f661a7f07b431633be7b3b6dd1",
+            "observed_normal_image_sha256": "2797f7a3ce15302d4aeda9f6e1a60e6b07c72a5e1b60c4ac8a3e51ca9b41de2d",
+            "source": "forgejo-refresh-run-646-commit-c303739c52a60e3f5e2450a73a01ef2b4daa9a93",
         })
         self.assert_valid_calibration(data["candidate_calibration"])
         self.assertEqual(data["build_profile"]["image_payloads"], ["Image"])
@@ -267,7 +269,7 @@ class GKI66PipelineContract(unittest.TestCase):
         self.assertIn("--config-name < /dev/null", text)
         self.assertIn('android15-${CONFIG_KERNEL_VERSION}-lts-head.xml', text)
         self.assertIn("resolved-manifest.xml", text)
-        self.assertIn("resolved project checkout mismatch", text)
+        self.assertIn("project checkout mismatch", (ROOT / "tools/verify_manifest_source.py").read_text())
         self.assertIn('MANIFEST_BRANCH="$(json_value manifest_branch)"', text)
         self.assertIn('MANIFEST_HEAD="$(json_value manifest_head)"', text)
         self.assertIn('-b "$MANIFEST_BRANCH"', text)
@@ -563,7 +565,7 @@ class GKI66PipelineContract(unittest.TestCase):
         self.assertIn("CONFIG_BINFMT_MISC CONFIG_BINFMT_SCRIPT CONFIG_BINFMT_ELF", text)
         protected = self.protected_export_block(text)
         self.assertIn("abi_gki_protected_exports", protected)
-        self.assertIn("protected_modules = []", protected)
+        self.assertIn("protected_modules was not set to []", protected)
         self.assertIn('"abi_compare_bypass": False', text)
 
     def test_script_passes_target_and_repository_identity_to_compiled_inventory(self):
@@ -595,7 +597,7 @@ class GKI66PipelineContract(unittest.TestCase):
                 else:
                     self.assertRegex(
                         calibration["source"],
-                        r"^component-refresh-run-[0-9]+-commit-[0-9a-f]{40}$",
+                        r"^forgejo-refresh-run-[0-9]+-commit-[0-9a-f]{40}$",
                     )
                     evidence = json.loads(REFRESH_EVIDENCE.read_text())
                     refresh_tool.committed_component_contract(evidence, candidate)
@@ -617,7 +619,7 @@ class GKI66PipelineContract(unittest.TestCase):
         refreshed["candidate_calibration"] = {
             "expected_compiled_config_sha256": "1" * 64,
             "observed_normal_image_sha256": "2" * 64,
-            "source": "component-refresh-run-477-commit-" + "3" * 40,
+            "source": "forgejo-refresh-run-477-commit-" + "3" * 40,
         }
         assert_supported(refreshed)
 
@@ -646,14 +648,14 @@ class GKI66PipelineContract(unittest.TestCase):
         self.assert_valid_calibration({
             "expected_compiled_config_sha256": "1" * 64,
             "observed_normal_image_sha256": "2" * 64,
-            "source": "component-refresh-run-123456-commit-" + "a" * 40,
+            "source": "forgejo-refresh-run-123456-commit-" + "a" * 40,
         })
 
     def test_calibration_contract_rejects_nonexact_shape(self):
         valid = {
             "expected_compiled_config_sha256": "1" * 64,
             "observed_normal_image_sha256": "2" * 64,
-            "source": "component-refresh-run-123456-commit-" + "a" * 40,
+            "source": "forgejo-refresh-run-123456-commit-" + "a" * 40,
         }
         for mutate in (
             lambda calibration: calibration.update(unexpected="value"),
@@ -745,7 +747,7 @@ class GKI66PipelineContract(unittest.TestCase):
         self.assertIn('"compiler_identity": compiled_inventory["compiler_identity"]', text)
         self.assertIn('"selected_linker": {', text)
         self.assertLess(text.index('KERNEL_BANNER="$('), text.index("exact ZyC Clang 18 Full LTO calibration required"))
-        self.assertIn('"artifact_status": "zyc-toolchain-build-verified"', text)
+        self.assertIn('"artifact_status": "experimental-zyc-toolchain-candidate"', text)
         self.assertIn('"official_toolchain": {', text)
         self.assertNotIn("experimental_toolchain", text)
         self.assertNotIn("GKI-toolchain-cache", text)
@@ -812,7 +814,7 @@ class GKI66PipelineContract(unittest.TestCase):
         provenance_source = text.split('"source": {', 1)[1].split('"resolved_manifest": {', 1)[0]
         self.assertIn('"source_date_epoch": int(os.environ["SELECTED_SOURCE_DATE_EPOCH"])', provenance_source)
         self.assertIn('"source_date_iso8601": os.environ["SELECTED_SOURCE_DATE_ISO8601"]', provenance_source)
-        self.assertIn('"promotion_requires": "external boot/vendor-module and droidspaces-check validation"', text)
+        self.assertIn('"promotion_requires": "device boot/vendor-module and droidspaces-check validation"', text)
         self.assertIn('"runtime_validated": False', text)
         self.assertIn('"network_and_container_status": "source-and-build-verified candidate"', text)
         self.assertIn('"abi_runtime_compatibility_validated": False', text)

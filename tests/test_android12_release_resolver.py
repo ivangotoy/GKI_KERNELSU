@@ -8,7 +8,7 @@ from tools.android12_release_resolver import (
 
 
 BRANCH_REF = "refs/heads/android12-5.10-lts"
-SELECTED_HEAD = "57c89fe4fd924ec89d73e5a57f74494b8df72eb3"
+SELECTED_HEAD = "47f3be4bebff8671abd30840f753d09c358f032b"
 
 
 class Android12ReleaseResolverTest(unittest.TestCase):

@@ -1,3 +1,4 @@
+import os
 #!/usr/bin/env python3
 import json
 import pathlib
@@ -28,7 +29,7 @@ class ZyCToolchainContractTests(unittest.TestCase):
         )
 
     def test_tool_resolver_accepts_authentic_in_tree_links_only(self):
-        scratch = pathlib.Path.home() / ".cache/codex-work/test-zyc-toolchain-contract"
+        scratch = pathlib.Path(os.environ.get("TMPDIR", pathlib.Path.home() / ".cache/codex-work/test-zyc-toolchain-contract"))
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=scratch) as temporary:
             root = pathlib.Path(temporary)
@@ -60,7 +61,7 @@ class ZyCToolchainContractTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
 
     def test_build_body_tool_resolver_accepts_exact_links_and_rejects_unsafe_links(self):
-        scratch = pathlib.Path.home() / ".cache/codex-work/test-zyc-toolchain-contract"
+        scratch = pathlib.Path(os.environ.get("TMPDIR", pathlib.Path.home() / ".cache/codex-work/test-zyc-toolchain-contract"))
         scratch.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=scratch) as temporary:
             root = pathlib.Path(temporary)
@@ -105,7 +106,8 @@ class ZyCToolchainContractTests(unittest.TestCase):
             "lld_version": "LLD 18.0.0 (compatible with GNU linkers)",
         })
         stem = json.loads(CONFIG.read_text())["build_identity"]["artifact_stem"]
-        self.assertIn("experimental-zyc-clang-18.0.0git-20240124-fulllto", stem)
+        self.assertEqual(stem, "gki-a15-" + json.loads(CONFIG.read_text())["kernel_version"])
+        self.assertEqual(json.loads(CONFIG.read_text())["build_profile"]["lto_mode"], "full")
 
     def test_default_build_overlays_then_continues_to_canonical_packaging(self):
         text = BUILD.read_text()
@@ -121,7 +123,7 @@ class ZyCToolchainContractTests(unittest.TestCase):
         self.assertIn("GKI_TOOLCHAIN_CACHE_DIR", text)
         self.assertIn(
             '--ro-bind "$ZYC_TOOLCHAIN_CACHE" '
-            "/home/gki/.cache/gki/toolchain/zyc-clang-18.0.0git-20240124",
+            "/review/zyc-toolchain",
             text,
         )
         self.assertIn('disk "$ZYC_TOOLCHAIN_CACHE"', text)

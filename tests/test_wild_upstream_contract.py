@@ -80,10 +80,10 @@ def patch_file_section(patch: str, relative: str) -> str:
 
 
 class WildUpstreamReleaseAndIdentityContractTests(unittest.TestCase):
-    REVIEWED_THROUGH = "a5e6daaed1100a0802585e7771ed608a57b1b8b9"
-    ANDROID12_SOURCE_COMMIT = "3438d6aa431f96a23f9e625bec3d53ce1fb14161"
-    ANDROID12_BASE_COMMIT = "5e6f1453338783f77c3f40e780b2b227342ed78b"
-    ANDROID12_VERSION = 33253
+    REVIEWED_THROUGH = "29c6aaa7e25d12d87346446ba2db31c684659ba1"
+    ANDROID12_SOURCE_COMMIT = "e04e94415d466349df24c43920967df25012fd58"
+    ANDROID12_BASE_COMMIT = "e801e16b515e0c7be7c2eb6ca8be4d63551d4786"
+    ANDROID12_VERSION = 33260
     OFFICIAL_REPOSITORY = "https://github.com/KernelSU-Next/KernelSU-Next.git"
     MANAGER_RUN_ID = 31454435629
 
@@ -228,22 +228,22 @@ printf '%s\\n' "$KSUN_DERIVED_VERSION"
         )
 
 
-    def test_nomount_disables_susfs_open_redirect_on_both_targets(self) -> None:
+    def test_nomount_enables_susfs_open_redirect_on_both_targets(self) -> None:
         for name, text, next_function in (
             ("Android 12", self.android12, "baseband_guard_setup_once"),
             ("Android 15", self.android15, "clone_kernelsu_exact"),
         ):
             setup = function_region(text, "setup_nomount", next_function)
             self.assertIn(
-                "disable_config CONFIG_KSU_SUSFS_OPEN_REDIRECT", setup, name
+                "set_config CONFIG_KSU_SUSFS_OPEN_REDIRECT y", setup, name
             )
         self.assertIn(
-            'assert_config_explicitly_disabled "$config_file" '
+            'assert_config_enabled "$config_file" '
             "CONFIG_KSU_SUSFS_OPEN_REDIRECT",
             self.android12,
         )
         self.assertIn(
-            '"# CONFIG_KSU_SUSFS_OPEN_REDIRECT is not set"', self.android15
+            '"CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"', self.android15
         )
 
     def test_android15_direct_build_rejects_stale_calibration(self) -> None:
@@ -255,14 +255,14 @@ printf '%s\\n' "$KSUN_DERIVED_VERSION"
         self.assertIn("stale)", preflight)
 
     def test_review_boundary_is_exact_frozen_wildkernels_main(self) -> None:
-        expected = "a5e6daaed1100a0802585e7771ed608a57b1b8b9"
+        expected = "29c6aaa7e25d12d87346446ba2db31c684659ba1"
         self.assertEqual(self.REVIEWED_THROUGH, expected)
         self.assertEqual(
             assignment(self.android12, "WILDKERNELS_UPDATES_THROUGH_COMMIT"),
             expected,
         )
         self.assertEqual(self.target["wild_updates_through_commit"], expected)
-        self.assertEqual(self.target["wild_updates_through_date"], "2026-09-01")
+        self.assertEqual(self.target["wild_updates_through_date"], "2026-09-07")
 
     def test_config_line_trimming_preserves_quoted_values_without_xargs(self) -> None:
         host = function_region(
@@ -303,6 +303,10 @@ printf '%s\\n' "$KSUN_DERIVED_VERSION"
                 'apply_patch_exact "$COMMON_DIR" '
                 '"$COMMON_DIR/50_add_susfs_in_gki-android15-6.6.patch"'
             ),
+        )
+        self.assertLess(
+            self.android15.index(call),
+            self.android15.index("\nsetup_nomount\n", self.android15.index(call)),
         )
 
     def test_fuse_bpf_explicitly_enables_bpf_syscall_on_both_targets(self) -> None:
@@ -442,7 +446,7 @@ die() {{ printf 'ERROR: %s\\n' "$*" >&2; exit 1; }}
             ),
         )
         with tempfile.TemporaryDirectory(
-            prefix=".config-oracle-", dir=ROOT / "tests"
+            prefix=".config-oracle-", dir=os.environ["TMPDIR"]
         ) as work:
             config = pathlib.Path(work) / ".config"
             for helper, contents, key, succeeds in cases:
@@ -600,6 +604,7 @@ die() {{ printf 'ERROR: %s\\n' "$*" >&2; exit 1; }}
             )
 
     def test_android12_fuse_bpf_file_put_hunk_matches_selected_source(self) -> None:
+
         text, fully_applied = self.fuse_bpf_applied_file("fs/fuse/file.c")
         if fully_applied:
             start = text.index("void fuse_release_common(")
@@ -933,7 +938,7 @@ again:
         self.assertEqual(
             self.target["wild_updates_through_commit"], self.REVIEWED_THROUGH
         )
-        self.assertEqual(self.target["wild_updates_through_date"], "2026-09-01")
+        self.assertEqual(self.target["wild_updates_through_date"], "2026-09-07")
         self.assertEqual(
             self.target["dependencies"]["kernelsu_next"],
             self.refresh["components"]["kernelsu_next"]["new"],
@@ -1031,7 +1036,7 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
     def test_audited_upstream_and_pahole_identities_are_exact(self) -> None:
         expected = {
             "WILDKERNELS_UPDATES_THROUGH_COMMIT":
-                "a5e6daaed1100a0802585e7771ed608a57b1b8b9",
+                "29c6aaa7e25d12d87346446ba2db31c684659ba1",
             "PAHOLE_TAG": "v1.31",
             "PAHOLE_TAG_REF": "refs/tags/v1.31",
             "PAHOLE_TAG_OBJECT": "4d202bc8faa53ada367b7ac5f10db9efc62ec898",
@@ -1156,7 +1161,29 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
                 1,
             )
         self.assertNotIn("CC=gcc", run_build)
+        self.assertNotIn('HOSTCC="$BUILD_CC"', run_build)
+        self.assertNotIn('HOSTCXX="$BUILD_CXX"', run_build)
+        self.assertFalse(
+            any(
+                line.strip().startswith('CC="$HOST_CC_COMMAND"')
+                for line in run_build.splitlines()
+            )
+        )
+        self.assertFalse(
+            any(
+                line.strip().startswith('CXX="$HOST_CXX_COMMAND"')
+                for line in run_build.splitlines()
+            )
+        )
         self.assertIn('LTO="$LTO_MODE"', run_build)
+        self.assertEqual(
+            assignment(self.build, "HOST_CC_COMMAND"),
+            "env PATH=/usr/bin:/bin /usr/bin/clang",
+        )
+        self.assertEqual(
+            assignment(self.build, "HOST_CXX_COMMAND"),
+            "env PATH=/usr/bin:/bin /usr/bin/clang++",
+        )
         self.assertEqual(
             assignment(self.build, "TOOLCHAIN_NAME"),
             "zyc-clang-17.0.0-20230725",
@@ -1193,22 +1220,22 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
                 "587d7e67b70c556cf2d7b555616d09f012c88064-refresh-run-562"
             )
             if source != historical_source:
-                refresh_run_id = approval.get("refresh_run_id")
+                forgejo_run_id = approval.get("forgejo_run_id")
                 candidate_commit = approval.get("candidate_repository_commit")
-                self.assertIs(type(refresh_run_id), int)
-                self.assertGreater(refresh_run_id, 0)
+                self.assertIs(type(forgejo_run_id), int)
+                self.assertGreater(forgejo_run_id, 0)
                 self.assertRegex(candidate_commit, r"\A[0-9a-f]{40}\Z")
                 self.assertEqual(
                     source,
-                    f"component-refresh-run-{refresh_run_id}-commit-{candidate_commit}",
+                    f"forgejo-refresh-run-{forgejo_run_id}-commit-{candidate_commit}",
                 )
             self.assertEqual(
                 set(approval),
                 {
                     "schema_version",
                     "approving_actor",
-                    "refresh_run_attempt",
-                    "refresh_run_id",
+                    "forgejo_run_attempt",
+                    "forgejo_run_id",
                     "candidate_parent_commit",
                     "candidate_repository_commit",
                     "refresh_plan_sha256",

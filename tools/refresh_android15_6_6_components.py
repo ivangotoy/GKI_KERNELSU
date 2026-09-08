@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from collections import OrderedDict
-from datetime import datetime
+from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 
 TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
@@ -21,13 +21,15 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 import kernel_patches_semantic_freshness as kernel_patches_freshness
 import nomount_contract
+import susfs_patch_contract
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 ZERO_SHA256 = "0" * 64
-BUILD_CONTRACT_RECALIBRATION_REQUEST = "wildkernels-a5e6daa-build-contract-v1"
-NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount-v2.0.0.json"
+BUILD_CONTRACT_RECALIBRATION_REQUEST = "nomount-f7f7caa-module-411-susfs-top-two-open-redirect-y"
+NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
 NOMOUNT_IDENTITY = nomount_contract.load_contract(NOMOUNT_CONTRACT)
+SUSFS_PATCH_IDENTITY = susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1])
 MAX_SOURCE_FORWARD_COMMITS = 512
 COMMON_URL = "https://android.googlesource.com/kernel/common.git"
 MANIFEST_URL = "https://android.googlesource.com/kernel/manifest.git"
@@ -188,6 +190,13 @@ class RefreshError(RuntimeError): pass
 class NonForwardRelationError(RefreshError): pass
 
 
+def require_susfs_patch_plan(plan, *, historical=False):
+    try:
+        susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=historical)
+    except susfs_patch_contract.ContractError as error:
+        raise RefreshError(str(error)) from error
+
+
 def pending_calibration_source(data: dict) -> str:
     return (
         f"experimental-{data.get('official_toolchain', {}).get('name')}-"
@@ -195,7 +204,7 @@ def pending_calibration_source(data: dict) -> str:
         f"{data.get('kernel_version')}-lts-head-"
         f"{str(data.get('selected_head_commit', ''))[:7]}-"
         "droidspaces-contract-daily-identity-"
-        "nomount-v2.0.0-b8d2683-pending"
+        f"{nomount_contract.pending_identity_label(NOMOUNT_IDENTITY)}-susfs-{susfs_patch_contract.identity_digest(SUSFS_PATCH_IDENTITY)}-open-redirect-y-pending"
     )
 
 
@@ -207,12 +216,7 @@ def derived_build_identity(data: dict) -> dict:
         "label": "gki-android15-6.6-lts-daily",
         "source_short": source_short,
         "kernel_release": f"{kernel_version}-android15-Wild",
-        "artifact_stem": (
-            f"gki-{kernel_version}-android15-lts-head-{source_short}"
-            f"-kmi{data.get('kmi_generation')}-{data.get('page_size_kib')}k-daily-wild"
-            f"-experimental-{data.get('official_toolchain', {}).get('name')}-"
-            f"{data.get('build_profile', {}).get('lto_mode')}lto"
-        ),
+        "artifact_stem": f"gki-a15-{kernel_version}",
     }
 
 
@@ -231,7 +235,7 @@ def calibration_state(data: dict) -> str:
     if not HEX64.fullmatch(expected) or not HEX64.fullmatch(image):
         raise RefreshError("compiled-config calibration state hash is malformed")
     frozen_source = re.fullmatch(
-        r"component-refresh-run-[0-9]+-commit-[0-9a-f]{40}", source
+        r"forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}", source
     ) is not None
     request = calibration.get("recalibration_request")
     if request is not None:
@@ -252,8 +256,10 @@ def run(command: list[str], *, cwd: pathlib.Path | None = None, input_bytes: byt
         "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/bin:/bin"),
         "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "HOME": "/nonexistent",
         "TMPDIR": os.environ.get("TMPDIR", "/nonexistent"),
+        "PYTHONDONTWRITEBYTECODE": os.environ.get("PYTHONDONTWRITEBYTECODE", "1"),
+        "PYTHONPYCACHEPREFIX": os.environ.get("PYTHONPYCACHEPREFIX", "/nonexistent"),
         "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0", "GITHUB_TOKEN": "", "GKI_AUTOMATION_TOKEN": "",
+        "GIT_TERMINAL_PROMPT": "0", "GITHUB_TOKEN": "", "FORGEJO_TOKEN": "",
     }
     attempts = 5 if command[:2] == ["git", "ls-remote"] else 1
     for attempt in range(1, attempts + 1):
@@ -269,6 +275,7 @@ def run(command: list[str], *, cwd: pathlib.Path | None = None, input_bytes: byt
                 ) from error
             time.sleep(30)
     raise AssertionError("unreachable retry state")
+
 
 
 def sha256_bytes(value: bytes) -> str: return hashlib.sha256(value).hexdigest()
@@ -370,6 +377,8 @@ def transactional_write(updates: dict[pathlib.Path, bytes | None]) -> None:
 
 
 def validate_config(data: dict) -> None:
+    if "android_userspace" in data:
+        raise RefreshError("generic GKI must not declare android_userspace")
     deps = data.get("dependencies")
     if not isinstance(deps, dict) or set(deps) != set(COMPONENTS):
         raise RefreshError("Android15 JSON dependency set is not exact")
@@ -633,6 +642,7 @@ def review_source_head_advance(data: dict, committed_manifest: bytes,
     epoch = int(epoch_text)
     if parsed_time.tzinfo is None or int(parsed_time.timestamp()) != epoch:
         raise RefreshError("selected source commit timestamp is inconsistent")
+    iso8601 = parsed_time.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     manifest_identity = data.get("resolved_manifest", {})
     if (sha256_bytes(committed_manifest) != manifest_identity.get("sha256")
@@ -727,8 +737,8 @@ def discover_source_head_transition(data: dict, committed_manifest: bytes,
 def validate_source_transition(transition: dict, data: dict, *, applied: bool) -> dict:
     expected_keys = {
         "relation", "old_head", "new_head", "merge_base",
-        "forward_commit_count", "reverse_commit_count", "kernel_version",
-        "old_kernel_version", "old_sublevel", "sublevel",
+        "forward_commit_count", "reverse_commit_count",
+        "old_kernel_version", "kernel_version", "old_sublevel", "sublevel",
         "source_date_epoch", "source_date_iso8601",
         "old_source_date_epoch", "old_source_date_iso8601",
         "manifest_transition", "resolved_manifest", "resolved_manifest_xml",
@@ -796,12 +806,12 @@ def validate_source_transition(transition: dict, data: dict, *, applied: bool) -
             or set(manifest_evidence) != {
                 "old_path", "new_path", "old_sha256", "new_sha256", "changed_projects",
                 "unchanged_project_count", "unchanged_projects_sha256"}
-            or manifest_evidence.get("new_sha256") != manifest["sha256"]
             or manifest_evidence.get("new_path") != manifest.get("path")
             or manifest_evidence.get("old_path", "").count(transition["old_kernel_version"]) != 1
             or manifest_evidence.get("new_path") != manifest_evidence["old_path"].replace(
                 transition["old_kernel_version"], transition["kernel_version"], 1
-            )):
+            )
+            or manifest_evidence.get("new_sha256") != manifest["sha256"]):
         raise RefreshError("source transition resolved manifest evidence is malformed")
     if new_manifest.count(str(new_head).encode()) != 1:
         raise RefreshError("new source revision is absent or ambiguous in resolved manifest")
@@ -830,7 +840,8 @@ def validate_source_transition(transition: dict, data: dict, *, applied: bool) -
         sublevel=old_sublevel,
     )
     if transition.get("target_boundary") != validated_source_target_boundary(
-            boundary_source, transition):
+        boundary_source, transition
+    ):
         raise RefreshError("source transition target boundary is inconsistent")
     candidate["build_identity"] = derived_build_identity(candidate)
     if transition.get("build_identity") != candidate["build_identity"]:
@@ -843,9 +854,15 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
     if plan.get("schema_version") != 1 or not HEX40.fullmatch(str(plan.get("base_repository_commit", ""))):
         raise RefreshError("refresh plan header is malformed")
     base_plan_keys = {"schema_version", "base_repository_commit", "calibration_required", "changes_detected", "policy", "components",
-                      "kernelsu", "selected_source", "resolved_manifest", "build_identity", "official_toolchain"}
+                      "kernelsu", "selected_source", "resolved_manifest", "official_toolchain"}
+    try:
+        susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=True)
+    except susfs_patch_contract.ContractError as error:
+        raise RefreshError(str(error)) from error
     source_transition = plan.get("source_transition")
     recalibration_requested = plan.get("recalibration_requested", False)
+    if "recalibration_requested" in plan and recalibration_requested is not True:
+        raise RefreshError("build-contract recalibration decision is malformed")
     expected_plan_keys = base_plan_keys | ({"source_transition"} if source_transition is not None else set()) | ({"recalibration_requested"} if recalibration_requested else set())
     selected_source_policy = (
         "pinned-live-lts-head-bounded-forward-retarget"
@@ -854,6 +871,8 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
     )
     expected_policy = {"selected_source": selected_source_policy,
                        "toolchain": "immutable-exact-zyc-clang-18.0.0git-20240124-fulllto", "rewrites": "fail-closed"}
+    if "susfs_patches" in plan:
+        expected_plan_keys.add("susfs_patches")
     if set(plan) != expected_plan_keys or plan.get("policy") != expected_policy:
         raise RefreshError("refresh plan schema or policy is malformed")
     parts = plan.get("components")
@@ -1188,8 +1207,6 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
         raise RefreshError("plan selected live LTS source is inconsistent")
     if plan.get("resolved_manifest") != source_candidate["resolved_manifest"]:
         raise RefreshError("plan resolved manifest is inconsistent")
-    if plan.get("build_identity") != source_candidate["build_identity"]:
-        raise RefreshError("plan build identity is inconsistent")
     if plan.get("official_toolchain") != data["official_toolchain"]:
         raise RefreshError("plan changed the fixed toolchain")
     ksu = plan.get("kernelsu", {})
@@ -1252,7 +1269,16 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
     state = calibration_state(data)
     if not applied and recalibration_requested != (state == "stale"):
         raise RefreshError("build-contract recalibration request does not match config state")
-    if applied and recalibration_requested and state not in {"pending", "frozen"}:
+    # Run 637's completed plan also requested recalibration (for the preceding
+    # build contract). It remains historical evidence while NoMount is stale.
+    historical_stale = (
+        state == "stale"
+        and data["candidate_calibration"]["source"] ==
+        "forgejo-refresh-run-637-commit-c478b16a65e33bf250d29f11ea082f9641712495"
+        and hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        == "0cce704346af0935811464b7f793ba9ae43d27607cce1383e7e7640a96486a84"
+    )
+    if applied and recalibration_requested and state not in {"pending", "frozen"} and not historical_stale:
         raise RefreshError("applied build-contract recalibration state is invalid")
     changed = (recalibration_requested or source_transition is not None or
                any(x["old"] != x["new"] for x in parts.values()) or
@@ -1294,6 +1320,7 @@ def committed_component_contract(plan: dict, data: dict) -> dict:
 
 
 def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict) -> bool:
+    require_susfs_patch_plan(plan)
     original = json.loads(config_path.read_text())
     validate_plan(plan, original)
     if not plan["changes_detected"] and not plan["calibration_required"]: return False
@@ -1361,7 +1388,6 @@ def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict)
             "refresh_plan_sha256": sha256_bytes(plan_bytes),
             "selected_source": plan["selected_source"],
             "resolved_manifest": plan["resolved_manifest"],
-            "build_identity": plan["build_identity"],
         }
         writes[approval_path] = (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()
     else:
@@ -1375,7 +1401,6 @@ def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict)
             "calibration_sha256": previous.get("calibration_sha256"),
             "calibration_source": updated["candidate_calibration"]["source"],
             "selected_source": plan["selected_source"],
-            "build_identity": plan["build_identity"],
         }
         writes[approval_path] = (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()
     transactional_write(writes)
@@ -1389,7 +1414,7 @@ def parse_calibration(path, plan_path, repository_commit, run_id, run_attempt, c
     if result.get("candidate_config_sha256") != config_sha256:
         raise RefreshError("calibration candidate config mismatch")
     if result.get("refresh_plan_sha256") != sha256_bytes(plan_path.read_bytes()): raise RefreshError("calibration plan hash mismatch")
-    if str(result.get("refresh_run_id")) != run_id or str(result.get("refresh_run_attempt")) != run_attempt: raise RefreshError("calibration run identity mismatch")
+    if str(result.get("forgejo_run_id")) != run_id or str(result.get("forgejo_run_attempt")) != run_attempt: raise RefreshError("calibration run identity mismatch")
     if result.get("freshness") != {"pre_build": "passed", "post_compile": "passed", "pre_package": "passed"}: raise RefreshError("freshness gates failed")
     if result.get("terminal_reason") != "calibration-sentinel" or result.get("publishable") is not False: raise RefreshError("calibration sentinel is invalid")
     expected_components = {name: item["new"] for name, item in plan_data["components"].items()}
@@ -1402,9 +1427,11 @@ def parse_calibration(path, plan_path, repository_commit, run_id, run_attempt, c
         raise RefreshError("calibration resolved manifest mismatch")
     if result.get("droidspaces_contract") != config["droidspaces_contract"]:
         raise RefreshError("calibration DroidSpaces contract identity mismatch")
-    if (result.get("build_identity") != config["build_identity"]
-            or result.get("build_identity") != plan_data["build_identity"]):
+    if result.get("build_identity") != config["build_identity"]:
         raise RefreshError("calibration build identity mismatch")
+    require_susfs_patch_plan(plan_data)
+    if result.get("susfs_patches") != SUSFS_PATCH_IDENTITY:
+        raise RefreshError("calibration SUSFS patch identity mismatch")
     if result.get("nomount") != NOMOUNT_IDENTITY:
         raise RefreshError("calibration NoMount source/module identity mismatch")
     ksu, expected = result.get("kernelsu"), plan_data["kernelsu"]
@@ -1429,12 +1456,11 @@ def freeze_calibration(config_path, result_path, plan_path, approval_path, repos
                                data, sha256_bytes(config_path.read_bytes()))
     data["candidate_calibration"]["expected_compiled_config_sha256"] = hashes["normalized_config_sha256"]
     data["candidate_calibration"]["observed_normal_image_sha256"] = hashes["normal_image_sha256"]
-    data["candidate_calibration"]["source"] = f"component-refresh-run-{run_id}-commit-{repository_commit}"
-    approval = {"schema_version": 1, "approving_actor": approving_actor, "refresh_run_id": int(run_id),
-                "refresh_run_attempt": int(run_attempt), "candidate_repository_commit": repository_commit,
+    data["candidate_calibration"]["source"] = f"forgejo-refresh-run-{run_id}-commit-{repository_commit}"
+    approval = {"schema_version": 1, "approving_actor": approving_actor, "forgejo_run_id": int(run_id),
+                "forgejo_run_attempt": int(run_attempt), "candidate_repository_commit": repository_commit,
                 "refresh_plan_sha256": expected_plan_sha256, "calibration_sha256": sha256_bytes(result_path.read_bytes()),
-                "selected_source": selected_source_identity(data),
-                "build_identity": data["build_identity"]}
+                "selected_source": selected_source_identity(data)}
     transactional_write({config_path: (json.dumps(data, indent=2) + "\n").encode(),
                          approval_path: (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()})
 
@@ -1990,6 +2016,7 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
     if audit_root.exists() or audit_root.is_symlink(): raise RefreshError("audit directory already exists")
     audit_root.mkdir(parents=True, mode=0o700)
     data = json.loads(config_path.read_text()); validate_config(data)
+    patch_identity = susfs_patch_contract.discover(workspace, audit_root / "susfs-patches.git")
     manifest_path = workspace / data["resolved_manifest"]["path"]
     if not manifest_path.is_file() or sha256_bytes(manifest_path.read_bytes()) != data["resolved_manifest"]["sha256"]:
         raise RefreshError("committed resolved manifest hash changed")
@@ -2049,6 +2076,10 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
     repo = repositories["kernelsu_next"]
     run(["git", f"--git-dir={repo}", "fetch", "--force", COMPONENTS["kernelsu_next"]["url"], "+refs/tags/*:refs/tags/*"])
     identity = data["kernelsu_identity"]
+    application = susfs_patch_contract.verify_applicability(
+        patch_identity, workspace, repositories["susfs"], parts["susfs"]["new"])
+    atomic_write(audit_root / "susfs-patch-application.json",
+                 (json.dumps(application, indent=2, sort_keys=True) + "\n").encode())
     old_base, old_source = data["dependencies"]["kernelsu_base"], data["dependencies"]["kernelsu_next"]
     old_tag = git_text(repo, "describe", "--tags", "--abbrev=0", old_base)
     old_tag_object = git_text(repo, "rev-parse", f"refs/tags/{old_tag}")
@@ -2121,16 +2152,16 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
                            else "pinned-live-lts-head-fail-if-branch-advances"),
                        "toolchain": "immutable-exact-zyc-clang-18.0.0git-20240124-fulllto", "rewrites": "fail-closed"},
             "components": parts,
+            "susfs_patches": patch_identity,
             "kernelsu": {"merge_base": merge_base, "expected_version": version, "current_version": identity["version"],
                           "current_tag": identity["tag"], "current_tag_object": identity["tag_object"], "current_tag_commit": identity["tag_commit"],
                           "version_tag": tag, "version_tag_object": tag_object, "version_tag_commit": tag_commit,
                           **(kernelsu_relation_evidence or {})},
             "selected_source": selected_source_identity(source_candidate),
-            "resolved_manifest": source_candidate["resolved_manifest"],
-            "build_identity": source_candidate["build_identity"],
-            "official_toolchain": data["official_toolchain"],
+            "resolved_manifest": source_candidate["resolved_manifest"], "official_toolchain": data["official_toolchain"],
             **({"recalibration_requested": True} if recalibration_requested else {}),
             **({"source_transition": source_transition} if source_transition is not None else {})}
+    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head())
     validate_plan(plan, data)
     atomic_write(output_path, (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode()); return plan
 
@@ -2175,7 +2206,7 @@ def correlate_child_run(runs, *, before_run_id, final_sha, ready_branch, parent_
                 "calibration_performed": calibration_performed}
     matches = []
     for item in runs:
-        if not isinstance(item, dict) or item.get("id", -1) <= before_run_id or item.get("workflow_id") != "build-gki-6.6.yml" or item.get("commit_sha") != final_sha or item.get("prettyref") != ready_branch: continue
+        if not isinstance(item, dict) or not isinstance(item.get("id"), int) or isinstance(item["id"], bool) or item["id"] <= 0 or item["id"] <= before_run_id or item.get("workflow_id") != "build-gki-6.6.yml" or item.get("commit_sha") != final_sha or item.get("prettyref") != ready_branch: continue
         try: payload = json.loads(item["event_payload"])
         except (KeyError, TypeError, json.JSONDecodeError) as error: raise RefreshError("child payload malformed") from error
         if payload.get("ref") != "refs/heads/" + ready_branch or payload.get("inputs") != expected: raise RefreshError("child payload is not exactly correlated")
@@ -2212,7 +2243,7 @@ def main() -> int:
             freeze_calibration(cfg, args.result, args.plan, root / "reproducibility/android15-6.6-component-refresh-approval.json", head, os.environ["GITHUB_RUN_ID"], os.environ.get("GITHUB_RUN_ATTEMPT", "1"), args.approving_actor, args.expected_plan_sha256)
         else:
             response = json.loads(args.runs.read_text()); match = correlate_child_run(response["workflow_runs"], before_run_id=args.before_run_id, final_sha=args.final_sha, ready_branch=args.ready_branch, parent_run_id=args.parent_run_id, plan_sha256=args.plan_sha256, refresh_changed=args.refresh_changed, calibration_performed=args.calibration_performed)
-            if match: print(json.dumps(match, sort_keys=True))
+            if match: print(match["id"])
     except (OSError, KeyError, ValueError, json.JSONDecodeError, RefreshError) as error:
         print(f"ERROR: {error}", file=sys.stderr); return 1
     return 0

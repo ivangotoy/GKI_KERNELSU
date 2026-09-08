@@ -19,6 +19,10 @@ SEMANTIC_PARENT = "f569cc9e69d6f03a488c391db4cc00db8ead7a59"
 SEMANTIC_CHANGED_PATH = (
     "common/bbrv3/0001-net-tcp-backport-BBRv3-to-android16-6.12.patch"
 )
+MIGRATED_SUSFS_PATHS = (
+    "pershoot/susfs4ksu/0001-pershoot-Allow-core-to-be-built-with-no-features.patch",
+    "pershoot/susfs4ksu/0002-pershoot-Implement-SuSFS-and-Toolkit-coexistence.patch",
+)
 TARGETS = ("android12-5.10", "android15-6.6")
 NETWORK_ATTEMPTS = 5
 
@@ -37,6 +41,8 @@ def _run(command: list[str], *, timeout: int = 600) -> subprocess.CompletedProce
         "GIT_CONFIG_GLOBAL": "/dev/null",
         "GIT_TERMINAL_PROMPT": "0",
         "GITHUB_TOKEN": "",
+        **{key: os.environ[key] for key in
+           ("TMPDIR", "PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX") if key in os.environ},
     }
     try:
         return subprocess.run(
@@ -171,15 +177,33 @@ def assert_semantically_current(
 ) -> dict[str, object]:
     if HEX40.fullmatch(live) is None:
         raise SemanticFreshnessError("live kernel_patches tip is malformed")
-    if _raw_commit_parents(repository, live) != [SEMANTIC_PARENT]:
-        raise SemanticFreshnessError(
-            "live kernel_patches tip does not have the exact sole semantic parent"
-        )
     changed_paths = git_text(
         repository, "diff-tree", "--no-commit-id", "--name-only", "-r",
         SEMANTIC_PARENT, live, "--",
     ).splitlines()
-    if changed_paths != [SEMANTIC_CHANGED_PATH]:
+    migrated = changed_paths == sorted([SEMANTIC_CHANGED_PATH, *MIGRATED_SUSFS_PATHS])
+    if migrated:
+        # The deleted files have an independently source-bound replacement.
+        # Prove both deletion semantics and the remaining consumed blob set.
+        try:
+            from . import susfs_patch_contract
+        except ImportError:
+            import susfs_patch_contract
+        susfs_patch_contract.load_contract(workspace)
+        statuses = git_text(repository, "diff", "--name-status", SEMANTIC_PARENT, live).splitlines()
+        if statuses != [f"A\t{SEMANTIC_CHANGED_PATH}", *[f"D\t{p}" for p in MIGRATED_SUSFS_PATHS]]:
+            raise SemanticFreshnessError("SUSFS migration changed-path status is not exact")
+        for index, path in enumerate(MIGRATED_SUSFS_PATHS):
+            raw = _run(["git", f"--git-dir={repository}", "show", f"{SEMANTIC_PARENT}:{path}"]).stdout
+            patch_id = subprocess.run(["git", "patch-id", "--stable"], input=raw,
+                                      capture_output=True, check=True).stdout.decode().split()[0]
+            if patch_id != susfs_patch_contract.PATCH_IDS[index]:
+                raise SemanticFreshnessError("removed SUSFS patch semantic identity changed")
+    elif _raw_commit_parents(repository, live) != [SEMANTIC_PARENT]:
+        raise SemanticFreshnessError(
+            "live kernel_patches tip does not have the exact sole semantic parent"
+        )
+    if not migrated and changed_paths != [SEMANTIC_CHANGED_PATH]:
         raise SemanticFreshnessError("live kernel_patches tip changed-path set is not exact")
 
     pins = pinned_commits(workspace)
@@ -200,7 +224,7 @@ def assert_semantically_current(
     return {
         "live": live,
         "parent": SEMANTIC_PARENT,
-        "changed_paths": [SEMANTIC_CHANGED_PATH],
+        "changed_paths": changed_paths,
         "consumed_blobs": blobs,
     }
 

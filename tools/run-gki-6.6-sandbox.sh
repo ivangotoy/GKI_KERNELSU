@@ -7,7 +7,7 @@ readonly WORKSPACE
 readonly HOST_HOME="${HOME:?HOME must be set}"
 readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
 readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:-${HOST_CACHE_ROOT}/gki/sandbox-6.6-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}-$$}"
-readonly KERNEL_CACHE="${GKI_KERNEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/kernel-6.6}"
+readonly SANDBOX_KERNEL_CACHE="/home/gki/.cache/gki/kernel-6.6"
 readonly ZYC_TOOLCHAIN_CACHE="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain/zyc-clang-18.0.0git-20240124}"
 readonly ZYC_CLANG_SHA256="b5503efa7d5a738eb95af3a60bfd59b580eb1a5324d721f8e064c40d11783697"
 readonly ZYC_LLD_SHA256="744f3e46fe02a0ff882d9a69f1b20d67ee2d217df38070f018dd7b7c9d23d0b2"
@@ -21,6 +21,8 @@ readonly TRUST_ROOT="$SANDBOX_ROOT/trust"
 readonly BOUND_PLAN_COPY="$TRUST_ROOT/refresh-plan.json"
 readonly SANDBOX_PLAN="/review/refresh-plan.json"
 readonly SANDBOX_RESULT="/review/output/calibration.json"
+readonly PATCH_REJECTS_ROOT="${GKI_PATCH_REJECTS_ROOT:-}"
+readonly SANDBOX_PATCH_REJECTS="/review/patch-rejects"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
@@ -70,10 +72,13 @@ reject_credentials() {
   done
 }
 
-for command in bwrap findmnt git install realpath sha256sum; do command -v "$command" >/dev/null || fail "$command is required"; done
+for command in bwrap findmnt git install python3 realpath sha256sum; do command -v "$command" >/dev/null || fail "$command is required"; done
 [[ "$(git -C "$WORKSPACE" rev-parse --show-toplevel)" == "$WORKSPACE" ]] || fail "workspace is not exact repository root"
 [[ -f "$WORKSPACE/build-gki-6.6.sh" && ! -L "$WORKSPACE/build-gki-6.6.sh" ]] || fail "unsafe build entry point"
 [[ -d "$WORKSPACE/.git" && ! -L "$WORKSPACE/.git" ]] || fail "unsafe workspace git metadata"
+[[ -f "$WORKSPACE/tools/resolve_android15_source_cache.py" && ! -L "$WORKSPACE/tools/resolve_android15_source_cache.py" ]] || fail "unsafe source cache resolver"
+KERNEL_CACHE="$(python3 "$WORKSPACE/tools/resolve_android15_source_cache.py")"
+readonly KERNEL_CACHE
 [[ -d "$KERNEL_CACHE" && ! -L "$KERNEL_CACHE" ]] || fail "unsafe kernel cache"
 [[ -d "$KERNEL_CACHE/.repo" && ! -L "$KERNEL_CACHE/.repo" ]] || fail "kernel cache missing .repo"
 [[ -d "$ZYC_TOOLCHAIN_CACHE" && ! -L "$ZYC_TOOLCHAIN_CACHE" ]] ||
@@ -96,10 +101,27 @@ install -d -m 700 "$BUILD_OUTPUT_DIR"
 disk "$WORKSPACE"; disk "$(dirname "$SANDBOX_ROOT")"; disk "$BUILD_OUTPUT_DIR"
 disk "$KERNEL_CACHE"
 disk "$ZYC_TOOLCHAIN_CACHE"
-install -d -m 700 "$SANDBOX_HOME/.cache/gki/kernel-6.6" "$SANDBOX_TMP" \
-  "$SANDBOX_HOME/.cache/gki/toolchain/zyc-clang-18.0.0git-20240124" \
+
+PATCH_REJECT_ARGS=()
+PATCH_REJECT_ENV_ARGS=()
+if [[ -n "$PATCH_REJECTS_ROOT" ]]; then
+  [[ "$PATCH_REJECTS_ROOT" = /* && ! -L "$PATCH_REJECTS_ROOT" ]] || fail "patch-reject staging path is unsafe"
+  case "$PATCH_REJECTS_ROOT/" in
+    "$SANDBOX_ROOT/"*) fail "patch-reject staging cannot be inside the disposable sandbox" ;;
+  esac
+  install -d -m 700 -- "$PATCH_REJECTS_ROOT"
+  [[ -d "$PATCH_REJECTS_ROOT" && -O "$PATCH_REJECTS_ROOT" ]] || fail "patch-reject staging directory is unsafe"
+  [[ -z "$(find "$PATCH_REJECTS_ROOT" -mindepth 1 -print -quit)" ]] || fail "patch-reject staging directory is not empty"
+  disk "$PATCH_REJECTS_ROOT"
+  PATCH_REJECT_ARGS=(--bind "$PATCH_REJECTS_ROOT" "$SANDBOX_PATCH_REJECTS")
+  PATCH_REJECT_ENV_ARGS=(--setenv GKI_PATCH_REJECTS_DIR "$SANDBOX_PATCH_REJECTS")
+fi
+mkdir -- "$SANDBOX_ROOT" || fail "sandbox root already exists or cannot be acquired"
+cleanup() { rm -rf -- "$SANDBOX_ROOT"; }
+trap cleanup EXIT
+install -d -m 700 "$SANDBOX_HOME/Downloads" "$SANDBOX_HOME/.cache" "$SANDBOX_TMP" \
   "$TRUST_ROOT" \
-  "$SANDBOX_HOME/gki-kernel-cache-gki66/kernel"
+  "$SANDBOX_HOME/gki-kernel-cache-6.6/kernel"
 printf 'gki-sandbox-disk-v1\n' > "$TRUST_ROOT/disk-attestation"
 chmod 0700 "$SANDBOX_ROOT" "$SANDBOX_HOMES" "$SANDBOX_HOME" "$SANDBOX_TMP" \
   "$TRUST_ROOT"
@@ -159,11 +181,10 @@ for path in /etc/ssl /etc/ca-certificates /etc/pki /etc/resolv.conf /etc/hosts /
   [[ -e "$path" ]] && ETC_ARGS+=(--ro-bind "$path" "$path")
 done
 
-cleanup() { rm -rf -- "$SANDBOX_ROOT"; }
-trap cleanup EXIT
 set +e
 # The final program is intentionally evaluated inside the sandbox.
 # shellcheck disable=SC2016
+NOMOUNT_CACHE="$(python3 "$WORKSPACE/tools/nomount_contract.py" cache-dir "$WORKSPACE/.github/config/nomount.json")" || exit 1
 bwrap --die-with-parent --new-session --unshare-all --share-net \
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
   "${ETC_ARGS[@]}" --dir /run --dir /run/user --dir /review \
@@ -172,21 +193,24 @@ bwrap --die-with-parent --new-session --unshare-all --share-net \
   --bind "$BUILD_OUTPUT_DIR" /review/build-output \
   --ro-bind "$TRUST_ROOT/disk-attestation" /review/disk-attestation \
   "${PLAN_ARGS[@]}" "${RESULT_ARGS[@]}" "${CACHE_ARGS[@]}" \
-  --ro-bind "$KERNEL_CACHE" /home/gki/.cache/gki/kernel-6.6 \
-  --ro-bind "$ZYC_TOOLCHAIN_CACHE" /home/gki/.cache/gki/toolchain/zyc-clang-18.0.0git-20240124 \
+  "${PATCH_REJECT_ARGS[@]}" \
+  --ro-bind "$KERNEL_CACHE" "$SANDBOX_KERNEL_CACHE" \
+  --ro-bind "$ZYC_TOOLCHAIN_CACHE" /review/zyc-toolchain \
   --bind "$SANDBOX_TMP" /tmp --proc /proc --dev /dev \
+  --ro-bind "$NOMOUNT_CACHE" /review/nomount-cache \
   --clearenv --setenv HOME /home/gki --setenv TMPDIR /tmp \
   --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
   --setenv LANG C.UTF-8 --setenv LC_ALL C.UTF-8 --setenv USER gki --setenv LOGNAME gki \
   --setenv CI true --setenv PYTHONDONTWRITEBYTECODE 1 \
   --setenv GITHUB_WORKSPACE "$WORKSPACE" \
   --setenv GITHUB_RUN_ID "${GITHUB_RUN_ID:-0}" --setenv GITHUB_RUN_ATTEMPT "${GITHUB_RUN_ATTEMPT:-1}" \
-  --setenv GITHUB_TOKEN "" --setenv GKI_AUTOMATION_TOKEN "" \
+  --setenv GKI_NOMOUNT_CACHE_DIR /review/nomount-cache \
+  --setenv GITHUB_TOKEN "" --setenv FORGEJO_TOKEN "" \
+  --setenv GKI_KERNEL_CACHE_DIR "$SANDBOX_KERNEL_CACHE" \
+  --setenv GKI_TOOLCHAIN_CACHE_DIR /review/zyc-toolchain \
   --setenv GKI_OUTPUT_DIR /review/build-output \
-  --setenv GKI_KERNEL_CACHE_DIR /home/gki/.cache/gki/kernel-6.6 \
-  --setenv GKI_TOOLCHAIN_CACHE_DIR /home/gki/.cache/gki/toolchain/zyc-clang-18.0.0git-20240124 \
   --setenv GKI_DISK_ATTESTATION_FILE /review/disk-attestation \
-  "${CALIBRATION_ARGS[@]}" \
+  "${PATCH_REJECT_ENV_ARGS[@]}" "${CALIBRATION_ARGS[@]}" \
   "${CACHE_ENV_ARGS[@]}" --chdir "$WORKSPACE" \
   /usr/bin/bash -c 'set -Euo pipefail; reject(){ ! git config --show-origin --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null | grep .; }; reject || exit 97; /usr/bin/bash ./build-gki-6.6.sh; rc=$?; reject || exit 98; exit "$rc"'
 STATUS=$?

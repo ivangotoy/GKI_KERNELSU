@@ -10,16 +10,18 @@ import re
 import sys
 
 import nomount_contract
+import susfs_patch_contract
 import gki_6_6_contract
 
 IKCONFIG_START = b"IKCFG_ST"
 IKCONFIG_END = b"IKCFG_ED"
-NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount-v2.0.0.json"
+NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
 
 WILD_FULL_BUILTIN_SYMBOLS = (
     "CONFIG_NOMOUNT",
     "CONFIG_KSU",
     "CONFIG_KSU_SUSFS",
+    "CONFIG_KSU_SUSFS_OPEN_REDIRECT",
     "CONFIG_BBG",
     "CONFIG_USER_NS",
     "CONFIG_NTSYNC",
@@ -54,14 +56,13 @@ WILD_FULL_BUILTIN_SYMBOLS = (
     "CONFIG_LTO_CLANG_FULL",
 )
 
-WILD_FULL_DISABLED_SYMBOLS = (
-    "CONFIG_KSU_SUSFS_OPEN_REDIRECT",
-)
+WILD_FULL_DISABLED_SYMBOLS = ()
 
 SELECTED_SYMBOLS = (
     "CONFIG_NOMOUNT",
     "CONFIG_KSU",
     "CONFIG_KSU_SUSFS",
+    "CONFIG_KSU_SUSFS_OPEN_REDIRECT",
     "CONFIG_BBG",
     "CONFIG_USER_NS",
     "CONFIG_NTSYNC",
@@ -243,7 +244,7 @@ def validate_wild_full_contract(values: dict[str, str]) -> dict[str, object]:
     ]
     if enabled_forbidden:
         raise SystemExit(
-            "Wild FULL NoMount-overlap config must be disabled: "
+            "Wild FULL config must be disabled: "
             + ", ".join(enabled_forbidden)
         )
     return {
@@ -434,6 +435,7 @@ def main() -> int:
             name: values.get(name, "absent") for name in selected_symbols
         },
         "nomount_identity": nomount_identity,
+        "susfs_patches": susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1]),
         "wild_full_contract": wild_full_contract,
         "feature_audit": feature_audit,
         "kernel_banner": kernel_banner,

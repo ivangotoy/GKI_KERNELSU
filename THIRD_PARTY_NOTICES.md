@@ -23,3 +23,9 @@ That grant does **not** relicense third-party material. Files copied from, deriv
 Exact source commits, patch hashes, toolchain identities, and manifest revisions are recorded in the tracked build contracts and reproducibility metadata. Bundled patch files retain their own authorship headers where supplied.
 
 Because the WildKernels upstream baseline did not declare a repository-wide license, users must independently verify that they have the rights needed for any use beyond reading, reviewing, or exercising rights granted by the licenses of individual components. This notice makes no representation that Ivan Angelov can grant rights in third-party material.
+
+## NoMount and SUSFS source distribution
+
+NoMount module binaries, including `lkmloader`, are not bundled in this source snapshot or either kernel release ZIP. The exact upstream module is a separately fetched validation prerequisite; its URL, size and SHA-256 are documented in BUILDING.md and the unchanged NoMount contract. Fetching it does not grant a new license to third-party material. NoMount kernel source is fetched at the pinned upstream commit and retains its upstream terms.
+
+The two bundled SUSFS coexistence patches come from https://gitlab.com/pershoot/susfs4ksu.git at commits `4f438ef502a64188a0c84cf1e86caa277583c4b9` and `4719dc0a051a7a3adaedeb59f95b841727be0b67`. Their original authorship headers and byte identities are retained; the contract records source commits, patch hashes and resulting blob identities. The original-contribution license does not relicense those patches or upstream source.

@@ -2,7 +2,7 @@
 
 Generic Kernel Image builds. Compatibility is determined by the Android/GKI kernel family, KMI generation, and page size - not by a device name.
 
-The supported families are exactly Android 12 GKI 5.10 and Android 15 GKI 6.6. See [BUILDING.md](BUILDING.md) for the direct entry points, disk-storage requirements, and outputs. This public snapshot is build-verified.
+The supported families are exactly Android 12 GKI 5.10 and Android 15 GKI 6.6. See [BUILDING.md](BUILDING.md) for the direct entry points, disk-storage requirements, and outputs. This public source projection preserves the reviewed implementation and historical build identities; it has not been rebuilt. See BUILDING.md for provenance and the NoMount validation prerequisite.
 
 Ivan Angelov's original contributions are licensed under [GPL-2.0-only](LICENSE). Third-party material keeps its original terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -10,7 +10,7 @@ Ivan Angelov's original contributions are licensed under [GPL-2.0-only](LICENSE)
 
 | Feature | What it is |
 |---|---|
-| GKI base | Android 12 GKI android12-5.10-lts, KMI 9, 4 KiB pages. This snapshot resolves the tracked LTS branch to 5.10.268. |
+| GKI base | Android 12 GKI android12-5.10-lts, KMI 9, 4 KiB pages. This snapshot resolves the tracked LTS branch to 5.10.269. |
 | KernelSU-Next | Kernel-based root support. |
 | SUSFS | Kernel hooks for root hiding. |
 | NoMount v2 | Built-in VFS path redirection. |

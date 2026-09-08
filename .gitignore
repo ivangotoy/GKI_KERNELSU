@@ -5,3 +5,8 @@ kernels/
 bbr/
 __pycache__/
 .codex-work/
+
+# Build outputs and externally fetched module prerequisites stay out of source.
+/gki-a*.zip
+/gki-a*.json
+/resources/nomount/

@@ -1,3 +1,4 @@
+import hmac
 #!/usr/bin/env python3
 from copy import deepcopy
 import hashlib
@@ -117,6 +118,7 @@ def source_transition_plan(tool, build_text, transition):
     current_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
     plan = {
         "schema_version": 1,
+        "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
         "base_repository_commit": "7" * 40,
         "calibration_required": True,
         "changes_detected": True,
@@ -191,6 +193,7 @@ class RefreshAndroid12OwnedFixtureRegression(unittest.TestCase):
         new_base = "9" * 40
         new_version = str(int(old_version) + 1)
         plan = json.loads(paths["report"].read_text())
+        plan["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
         plan.pop("source_transition", None)
         plan["changes_detected"] = True
         plan["calibration_required"] = True
@@ -241,7 +244,518 @@ class RefreshAndroid12OwnedFixtureRegression(unittest.TestCase):
         self.assertNotIn(f"ANDROID12_VERSION = {old_version}", fixture_text)
 
 
+def expected_refresh_plan_sha256(tool, environment=os.environ):
+    if "GKI_REFRESH_PLAN_SHA256" not in environment:
+        return tool.RUN_562_PLAN_SHA256
+    expected_sha256 = environment["GKI_REFRESH_PLAN_SHA256"]
+    if tool.HEX64.fullmatch(expected_sha256) is None:
+        raise AssertionError(
+            "GKI_REFRESH_PLAN_SHA256 must be exactly 64 lowercase hex characters"
+        )
+    return expected_sha256
+
+
+def validated_candidate_plan_binding(tool, environment=os.environ):
+    plan_file = environment.get("GKI_REFRESH_PLAN_FILE")
+    plan_sha256 = environment.get("GKI_REFRESH_PLAN_SHA256")
+    if plan_file is None and plan_sha256 is None:
+        return False
+    if plan_file is None or plan_sha256 is None:
+        raise AssertionError(
+            "candidate evidence requires both GKI_REFRESH_PLAN_FILE and "
+            "GKI_REFRESH_PLAN_SHA256"
+        )
+    expected_sha256 = expected_refresh_plan_sha256(tool, environment)
+    plan_path = pathlib.Path(plan_file)
+    if (
+        not plan_path.is_absolute()
+        or plan_path.is_symlink()
+        or not plan_path.is_file()
+    ):
+        raise AssertionError(
+            "GKI_REFRESH_PLAN_FILE must be an absolute non-symlink file"
+        )
+    actual_sha256 = hashlib.sha256(plan_path.read_bytes()).hexdigest()
+    if actual_sha256 != expected_sha256:
+        raise AssertionError(
+            "GKI_REFRESH_PLAN_FILE does not match GKI_REFRESH_PLAN_SHA256"
+        )
+    reviewed = json.loads(plan_path.read_bytes())
+    if reviewed.get("selected_source", {}).get("branch_ref") == "refs/heads/android15-6.6-lts":
+        # Full shared-consumer validation also runs under Android15 candidates.
+        # Validate that binding before selecting Android12 steady-state evidence.
+        other_plan = ROOT / "reproducibility/android15-6.6-component-refresh.json"
+        if other_plan.read_bytes() != plan_path.read_bytes():
+            raise AssertionError("Android15 candidate plan is not committed exactly")
+        from tools import refresh_android15_6_6_components as android15
+        android15.validate_plan(reviewed, json.loads((ROOT / ".github/config/android15-6.6-profile.json").read_text()), applied=True)
+        return False
+    return True
+
+
+def disk_test_work(test_case, label):
+    configured_root = os.environ.get("GKI_TEST_DISK_ROOT")
+    disk_root = (
+        pathlib.Path(configured_root)
+        if configured_root
+        else pathlib.Path.home() / ".cache" / "gki-refresh-unit-tests"
+    )
+    if not disk_root.is_absolute():
+        raise AssertionError("GKI_TEST_DISK_ROOT must be absolute")
+    disk_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    work = disk_root / f"{label}-{uuid.uuid4().hex}"
+    work.mkdir(mode=0o700)
+    test_case.addCleanup(shutil.rmtree, work, ignore_errors=True)
+    return work
+
+
+def copied_refresh_evidence_state(test_case, tool, label, sources=None):
+    work = disk_test_work(test_case, label)
+    defaults = tool.defaults(ROOT)
+    names = ("build", "validator", "report", "approval")
+    sources = sources or defaults
+    paths = {}
+    for name in names:
+        source = sources.get(name, defaults[name])
+        destination = work / defaults[name].relative_to(ROOT)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        paths[name] = destination
+    wild_upstream = work / WILD_UPSTREAM_TEST.relative_to(ROOT)
+    wild_upstream.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(
+        sources.get("wild_upstream_test", WILD_UPSTREAM_TEST), wild_upstream
+    )
+    paths["wild_upstream_test"] = wild_upstream
+    return paths
+
+
+def committed_refresh_evidence_sources(test_case, tool, commit):
+    work = disk_test_work(test_case, "committed-refresh-sources")
+    defaults = tool.defaults(ROOT)
+    sources = {}
+    for name in (
+        "build",
+        "validator",
+        "report",
+        "approval",
+        "wild_upstream_test",
+    ):
+        source = WILD_UPSTREAM_TEST if name == "wild_upstream_test" else defaults[name]
+        relative = source.relative_to(ROOT)
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "show", f"{commit}:{relative}"],
+            check=True,
+            capture_output=True,
+        )
+        destination = work / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(result.stdout)
+        if name == "build":
+            # Present historical build inputs under the current output naming
+            # contract; immutable plan and calibration bytes stay untouched.
+            build_text = destination.read_text()
+            old_name = tool.one_assignment(build_text, "OUTPUT_NAME")
+            version = tool.one_assignment(build_text, "SELECTED_KERNEL_VERSION")
+            destination.write_text(build_text.replace(old_name, f"gki-a12-{version}.zip"))
+        sources[name] = destination
+    return sources
+
+
+def active_refresh_evidence_sources(test_case, tool, environment=os.environ):
+    defaults = tool.defaults(ROOT)
+    if validated_candidate_plan_binding(tool, environment) and not tool.calibration_is_pending(
+        defaults["build"].read_text()
+    ):
+        return defaults, environment
+    return committed_refresh_evidence_sources(test_case, tool, "HEAD"), {}
+
+
+def authentic_run_583_candidate_state(test_case, tool):
+    test_case.assertEqual(
+        hashlib.sha256(RUN_583_PLAN_FIXTURE.read_bytes()).hexdigest(),
+        RefreshPlanSha256ContractTests.RUN_583_PLAN_SHA256,
+    )
+    plan = json.loads(RUN_583_PLAN_FIXTURE.read_bytes())
+    baseline_sources = committed_refresh_evidence_sources(
+        test_case, tool, plan["base_repository_commit"]
+    )
+    baseline_sources["validator"] = ROOT / "tests/validate-host-build.sh"
+    paths = copied_refresh_evidence_state(
+        test_case, tool, "run583-candidate", baseline_sources
+    )
+    test_case.assertTrue(
+        tool.apply_plan(
+            paths["build"],
+            paths["validator"],
+            paths["report"],
+            paths["approval"],
+            plan,
+            wild_upstream_contract_path=paths["wild_upstream_test"],
+        )
+    )
+    test_case.assertEqual(
+        paths["report"].read_bytes(), RUN_583_PLAN_FIXTURE.read_bytes()
+    )
+    return paths
+
+
+def run_refresh_source_evidence_validator(
+    validator_path,
+    build_path,
+    plan_path,
+    approval_path,
+    *,
+    environment,
+):
+    validator = validator_path.read_text()
+    function = validator.split("validate_refresh_source_evidence() {", 1)[1].split(
+        "\nvalidate_baseline_evidence() {", 1
+    )[0]
+    python_source = function.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    process_environment = os.environ.copy()
+    process_environment.pop("GKI_REFRESH_PLAN_FILE", None)
+    process_environment.pop("GKI_REFRESH_PLAN_SHA256", None)
+    process_environment.update(environment)
+    return subprocess.run(
+        [
+            "python3",
+            "-",
+            str(ROOT / ".github/config/android12-5.10.json"),
+            str(plan_path),
+            str(approval_path),
+            str(build_path),
+            str(TOOL),
+        ],
+        input=python_source,
+        text=True,
+        capture_output=True,
+        env=process_environment,
+        check=False,
+    )
+
+
+def assert_refresh_evidence_contract(
+    test_case,
+    tool,
+    build_path,
+    plan_path,
+    approval_path,
+    *,
+    environment=os.environ,
+):
+    build = build_path.read_text()
+    plan_bytes = plan_path.read_bytes()
+    plan = json.loads(plan_bytes)
+    approval_bytes = approval_path.read_bytes()
+    approval = json.loads(approval_bytes)
+    expected_plan_sha256 = expected_refresh_plan_sha256(tool, environment)
+    candidate_mode = validated_candidate_plan_binding(tool, environment)
+    plan_sha256 = hashlib.sha256(plan_bytes).hexdigest()
+    pending = tool.pending_refresh_approval(plan)
+    source = tool.selected_source_identity(build)
+
+    test_case.assertEqual(plan["selected_source"], source)
+    test_case.assertEqual(approval["selected_source"], source)
+    test_case.assertEqual(approval["resolved_manifest"], plan["resolved_manifest"])
+    test_case.assertEqual(source["kmi_generation"], 9)
+    test_case.assertEqual(tool.one_assignment(build, "KMI_GENERATION"), "9")
+    test_case.assertEqual(
+        tool.one_assignment(build, "TOOLCHAIN_NAME"),
+        "zyc-clang-17.0.0-20230725",
+    )
+    if candidate_mode:
+        test_case.assertEqual(plan_sha256, expected_plan_sha256)
+        test_case.assertEqual(
+            plan["policy"]["toolchain"], tool.CURRENT_TOOLCHAIN_POLICY
+        )
+        calibration_pending = tool.calibration_is_pending(build)
+        if approval == pending:
+            test_case.assertTrue(calibration_pending)
+        else:
+            test_case.assertFalse(calibration_pending)
+    else:
+        approval_sha256 = hashlib.sha256(approval_bytes).hexdigest()
+        calibration_source = tool.one_assignment(
+            build, "CONFIG_HASH_CALIBRATION_SOURCE"
+        )
+        historical_markers = (
+            plan_sha256 == tool.RUN_562_PLAN_SHA256,
+            approval_sha256 == tool.RUN_562_APPROVAL_SHA256,
+            calibration_source == tool.RUN_562_CLEAN_CCACHE_CALIBRATION_SOURCE,
+            plan["policy"]["toolchain"]
+            == tool.RUN_562_HISTORICAL_TOOLCHAIN_POLICY,
+        )
+        if all(historical_markers):
+            test_case.assertEqual(approval["forgejo_run_id"], 562)
+        elif any(historical_markers):
+            test_case.fail("Android 12 refresh evidence mixes historical and live state")
+        else:
+            test_case.assertEqual(
+                plan_sha256, approval["refresh_plan_sha256"]
+            )
+            test_case.assertNotEqual(approval, pending)
+            test_case.assertFalse(tool.calibration_is_pending(build))
+            test_case.assertEqual(
+                plan["policy"]["toolchain"], tool.CURRENT_TOOLCHAIN_POLICY
+            )
+            validator_path = build_path.parent / "tests/validate-host-build.sh"
+            if not validator_path.is_file():
+                validator_path = build_path.parent / "validate-host-build.sh"
+            frozen_calibrations_by_evidence_sha256 = tool.calibration_bindings(
+                validator_path.read_text()
+            )
+            frozen_calibration = frozen_calibrations_by_evidence_sha256.get(
+                approval.get("calibration_sha256")
+            )
+            test_case.assertIsNotNone(
+                frozen_calibration,
+                "Android 12 steady-state calibration binding evidence is unknown",
+            )
+            for field in (
+                "candidate_repository_commit",
+                "forgejo_run_id",
+                "forgejo_run_attempt",
+            ):
+                test_case.assertEqual(approval.get(field), frozen_calibration[field])
+            for name in (
+                "EXPECTED_NORMAL_IMAGE_SHA256",
+                "EXPECTED_NORMALIZED_CONFIG_SHA256",
+            ):
+                test_case.assertTrue(
+                    hmac.compare_digest(
+                        tool.one_assignment(build, name), frozen_calibration[name]
+                    ),
+                    f"Android 12 steady-state calibration binding mismatch: {name}",
+                )
+
+    test_case.assertNotEqual(
+        source["selected_head_commit"],
+        source["patchlevel_baseline"]["peeled_commit"],
+    )
+    tool.validate_plan(plan, build, expected_component_pins="new")
+    tool.validate_refresh_approval_evidence(
+        approval,
+        plan,
+        plan_path=plan_path,
+        build_text=build,
+        pending_approval=pending,
+    )
+
+
 class RefreshAndroid12ComponentsContract(unittest.TestCase):
+    def assert_kernelsu_relation_evidence_is_fail_closed(self, tool, tracked, build):
+        tool.validate_plan(tracked, build, expected_component_pins="new")
+        for field, bad_value in (
+            ("old_base", "0" * 40),
+            ("changed_paths_sha256", "0" * 64),
+            ("new_integrated_kernel_tree", "0" * 40),
+            ("setup_blob", "0" * 40),
+            ("new_apk_sign_blob", "0" * 40),
+            ("lkm_bootstrap_blob", "0" * 40),
+            ("base_forward_commit_count", -1),
+        ):
+            changed = deepcopy(tracked)
+            changed["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
+            changed["components"]["KERNELSU_COMMIT"][field] = bad_value
+            with self.subTest(field=field, bad_value=bad_value), self.assertRaises(
+                tool.RefreshError
+            ):
+                tool.validate_plan(changed, build, expected_component_pins="new")
+
+
+    def check_unchanged_refs_recalibration(self, *, stale):
+        tool = load_tool()
+        build = self.work / "build-gki.sh"
+        initial = pending_build_text(tool, BUILD_SCRIPT.read_text())
+        if stale:
+            initial = tool.replace_assignment(
+                initial, "CONFIG_HASH_CALIBRATION_SOURCE", tool.pending_calibration_source(initial),
+                "forgejo-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
+            )
+            for name in ("EXPECTED_NORMAL_IMAGE_SHA256", "EXPECTED_NORMALIZED_CONFIG_SHA256"):
+                initial = tool.replace_assignment(initial, name, "0" * 64, "a" * 64)
+        build.write_text(initial)
+        manifest_relative = tool.resolved_manifest_identity(build.read_text())["path"]
+        manifest_copy = self.work / manifest_relative
+        manifest_copy.parent.mkdir(parents=True)
+        manifest_copy.write_bytes((ROOT / manifest_relative).read_bytes())
+        audit = self.work / "audit"
+        output = self.work / "plan.json"
+        build_text = build.read_text()
+        live = {
+            (item["url"], item["ref"]): tool.one_assignment(build_text, constant)
+            for constant, item in tool.COMPONENTS.items()
+        }
+        live[(
+            tool.COMMON_URL,
+            tool.one_assignment(build_text, "SOURCE_BRANCH_REF"),
+        )] = tool.one_assignment(build_text, "SELECTED_HEAD_COMMIT")
+        live[(
+            tool.MANIFEST_URL,
+            "refs/heads/" + tool.one_assignment(build_text, "MANIFEST_BRANCH"),
+        )] = tool.one_assignment(build_text, "MANIFEST_HEAD")
+        ksu_base = tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT")
+        ksu_tag = tool.one_assignment(build_text, "KERNELSU_TAG")
+        ksu_tag_object = tool.one_assignment(build_text, "KERNELSU_TAG_OBJECT")
+        ksu_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
+        expected_version = tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
+        live[(
+            tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+            "refs/heads/dev",
+        )] = ksu_base
+
+        def git_text(_repository, *args):
+            if args == ("describe", "--tags", "--abbrev=0", ksu_base):
+                return ksu_tag
+            if args == ("rev-parse", f"refs/tags/{ksu_tag}"):
+                return ksu_tag_object
+            if args == ("rev-parse", f"refs/tags/{ksu_tag}^{{commit}}"):
+                return ksu_tag_commit
+            if args == ("merge-base", tool.one_assignment(build_text, "KERNELSU_COMMIT"), ksu_base):
+                return ksu_base
+            if args == ("rev-list", "--count", ksu_base):
+                return str(int(expected_version) - 30000)
+            self.fail(f"unexpected git_text call: {args}")
+
+        real_subprocess_run = subprocess.run
+
+        def command(command, **_kwargs):
+            if command[:2] == ["git", "patch-id"]:
+                return real_subprocess_run(command, **_kwargs)
+            stdout = b""
+            if command[-2:] == ["rev-parse", "HEAD"]:
+                stdout = ("9" * 40 + "\n").encode()
+            return mock.Mock(stdout=stdout, stderr=b"", returncode=0)
+
+        with (
+            mock.patch.object(tool, "ensure_disk_backed"),
+            mock.patch.object(tool, "assert_resolved_manifest_exact"),
+            mock.patch.object(tool, "assert_patchlevel_baseline_current") as baseline_check,
+            mock.patch.object(tool, "ls_remote", side_effect=lambda url, ref: live[(url, ref)]),
+            mock.patch.object(tool.susfs_patch_contract, "discover", return_value=tool.SUSFS_PATCH_IDENTITY),
+            mock.patch.object(tool.susfs_patch_contract, "verify_applicability", return_value={"test_only": True}),
+            mock.patch.object(tool.susfs_patch_contract, "remote_head", return_value=tool.SUSFS_PATCH_IDENTITY["commit"]),
+            mock.patch.object(tool, "fetch_audit_repository"),
+            mock.patch.object(
+                tool,
+                "verify_official_kernelsu_base",
+                return_value={
+                    "official_sync_repository": tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+                    "official_sync_ref": "refs/heads/dev",
+                    "official_sync_remote_head": ksu_base,
+                },
+            ),
+            mock.patch.object(
+                tool,
+                "relation_for",
+                return_value=(
+                    "unchanged",
+                    {
+                        "old_tree": "a" * 40,
+                        "new_tree": "a" * 40,
+                        "new_subject": "unchanged",
+                        "changed_paths": [],
+                        "forward_commit_count": 0,
+                    },
+                ),
+            ),
+            mock.patch.object(tool, "git_text", side_effect=git_text),
+            mock.patch.object(
+                tool,
+                "remote_tag_identity",
+                return_value=(ksu_tag_object, ksu_tag_commit),
+            ),
+            mock.patch.object(tool, "run", side_effect=command),
+            mock.patch.object(tool.subprocess, "run", side_effect=command),
+        ):
+            plan = tool.discover(build, audit, output)
+
+        self.assertEqual(tool.calibration_is_pending(build_text), not stale)
+        self.assertEqual(tool.calibration_is_stale(build_text), stale)
+        self.assertIs(plan["calibration_required"], True)
+        self.assertTrue(plan["changes_detected"])
+        self.assertTrue(
+            all(item["old"] == item["new"] for item in plan["components"].values())
+        )
+        tool.validate_plan(plan, build_text, expected_component_pins="old")
+        tool.validate_plan(plan, build_text, expected_component_pins="new")
+
+        if stale:
+            validator = self.work / "validate-host-build.sh"
+            validator.write_text(tool.sync_integrity_hashes(
+                build_text, (ROOT / "tests/validate-host-build.sh").read_text()
+            ))
+            report = self.work / "applied-plan.json"
+            approval = self.work / "approval.json"
+            self.assertTrue(tool.apply_plan(build, validator, report, approval, plan))
+            build_text = build.read_text()
+            self.assertTrue(tool.calibration_is_pending(build_text))
+            self.assertFalse(tool.calibration_is_stale(build_text))
+            self.assertEqual(json.loads(approval.read_text()), tool.pending_refresh_approval(plan))
+
+        frozen_build_text = build_text
+        frozen_build_text = tool.replace_assignment(
+            frozen_build_text,
+            "CONFIG_HASH_CALIBRATION_SOURCE",
+            tool.pending_calibration_source(build_text),
+            "forgejo-refresh-run-376-commit-" + "8" * 40,
+        )
+        for name, value in (
+            ("EXPECTED_NORMAL_IMAGE_SHA256", "1" * 64),
+            ("EXPECTED_NORMALIZED_CONFIG_SHA256", "3" * 64),
+        ):
+            frozen_build_text = tool.replace_assignment(
+                frozen_build_text, name, "0" * 64, value
+            )
+        self.assertFalse(tool.calibration_is_pending(frozen_build_text))
+        tool.validate_plan(plan, frozen_build_text, expected_component_pins="new")
+        self.assertIs(plan["changes_detected"], True)
+
+        for malformed in (None, 0, "true"):
+            malformed_plan = deepcopy(plan)
+            malformed_plan["calibration_required"] = malformed
+            with self.assertRaisesRegex(
+                tool.RefreshError, "calibration decision is malformed"
+            ):
+                tool.validate_plan(
+                    malformed_plan,
+                    frozen_build_text,
+                    expected_component_pins="new",
+                )
+        missing = deepcopy(plan)
+        missing.pop("calibration_required")
+        with self.assertRaisesRegex(tool.RefreshError, "schema or policy is malformed"):
+            tool.validate_plan(missing, frozen_build_text, expected_component_pins="new")
+
+        false_plan = deepcopy(plan)
+        false_plan["calibration_required"] = False
+        with self.assertRaisesRegex(
+            tool.RefreshError, "calibration decision is inconsistent"
+        ):
+            tool.validate_plan(false_plan, build_text, expected_component_pins="old")
+        with self.assertRaisesRegex(
+            tool.RefreshError, "change decision is inconsistent"
+        ):
+            tool.validate_plan(
+                false_plan, frozen_build_text, expected_component_pins="new"
+            )
+
+        incoherent_build_text = tool.replace_assignment(
+            build_text,
+            "EXPECTED_NORMAL_IMAGE_SHA256",
+            "0" * 64,
+            "1" * 64,
+        )
+        with self.assertRaisesRegex(
+            tool.RefreshError, "calibration pending state is incoherent"
+        ):
+            tool.validate_plan(
+                plan, incoherent_build_text, expected_component_pins="new"
+            )
+        self.assertEqual(baseline_check.call_count, 2)
+
+
     @classmethod
     def setUpClass(cls):
         configured_root = os.environ.get("GKI_TEST_DISK_ROOT")
@@ -609,9 +1123,9 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
     def test_cleanup_allowlist_is_an_exact_source_derived_contract(self):
         tool = load_tool()
         build = BUILD_SCRIPT.read_text()
-        tool.source_derived_contract(build)
+        expected = tool.source_derived_contract(build)["cleanup_allowlist"]
         self.assertEqual(
-            tool.one_assignment(build, "CLEANUP_BUILD_DIR_ALLOWLIST"), "$BUILD_DIR"
+            tool.one_assignment(build, "CLEANUP_BUILD_DIR_ALLOWLIST"), expected
         )
         self.assertIn(
             '"$CLEANUP_BUILD_DIR_ALLOWLIST")',
@@ -686,19 +1200,18 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
     def test_pinned_live_lts_source_manifest_and_artifact_contract(self):
         build = BUILD_SCRIPT.read_text()
         artifact = (
-            "gki-kernelsu-susfs-5.10.268-android12-lts-head-0f5ad2f-kmi9-"
-            "experimental-zyc-clang17-fulllto-perf-prefetch-align"
+            "gki-a12-5.10.269"
         )
         self.assertIn('SOURCE_MODE="pinned-live-lts-head"', build)
         self.assertIn('SOURCE_BRANCH_REF="refs/heads/android12-5.10-lts"', build)
         self.assertIn(
-            'SELECTED_HEAD_COMMIT="0f5ad2fa63ab5634b4f66a9b501ced6b7e501f92"',
+            'SELECTED_HEAD_COMMIT="47f3be4bebff8671abd30840f753d09c358f032b"',
             build,
         )
-        self.assertIn('SELECTED_KERNEL_VERSION="5.10.268"', build)
+        self.assertIn('SELECTED_KERNEL_VERSION="5.10.269"', build)
         self.assertIn('KMI_GENERATION="9"', build)
-        self.assertIn('FIXED_BUILD_DATE="2026-08-31 11:37:10 UTC"', build)
-        self.assertIn('FIXED_SOURCE_DATE_EPOCH="1788176230"', build)
+        self.assertIn('FIXED_BUILD_DATE="2026-09-03 07:17:42 UTC"', build)
+        self.assertIn('FIXED_SOURCE_DATE_EPOCH="1788419862"', build)
         timestamp_contract = build.split("set_fixed_timestamp() {", 1)[1].split(
             "\n}", 1
         )[0]
@@ -761,10 +1274,10 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         )
         self.assertIn(artifact + ".zip", build)
         self.assertIn('PROVENANCE_NAME="${OUTPUT_NAME%.zip}.provenance.json"', build)
-        manifest_path = ROOT / ".github/config/manifests/android12-5.10.268-lts-head.xml"
+        manifest_path = ROOT / ".github/config/manifests/android12-5.10.269-lts-head.xml"
         self.assertEqual(
             hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-            "0fffbf6a95b019a9aad44ef81e6840802ea1e420170db5acf5706149472083a1",
+            "de367d652dd7b5a88f42bac0fe056428484544edbef4ae869b5e27b7aa09323a",
         )
         projects = list(ET.parse(manifest_path).getroot().iter("project"))
         self.assertEqual(len(projects), 11)
@@ -772,7 +1285,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         self.assertEqual(len(common), 1)
         self.assertEqual(
             common[0].get("revision"),
-            "0f5ad2fa63ab5634b4f66a9b501ced6b7e501f92",
+            "47f3be4bebff8671abd30840f753d09c358f032b",
         )
         self.assertEqual(common[0].get("upstream"), "android12-5.10-lts")
         self.assertEqual(common[0].get("dest-branch"), "android12-5.10-lts")
@@ -807,43 +1320,17 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
 
     def test_refresh_evidence_separates_source_from_patchlevel_baseline(self):
         tool = load_tool()
-        build = BUILD_SCRIPT.read_text()
         plan_path = ROOT / "reproducibility/latest-component-refresh.json"
-        plan = json.loads(plan_path.read_text())
-        approval = json.loads((ROOT / "reproducibility/latest-component-refresh-approval.json").read_text())
-        pending = canonical_pending_approval(tool, build)
-        source = tool.selected_source_identity(build)
-        self.assertEqual(plan["selected_source"], source)
-        self.assertEqual(approval["selected_source"], source)
-        self.assertEqual(approval["resolved_manifest"], plan["resolved_manifest"])
-        self.assertEqual(
-            hashlib.sha256(plan_path.read_bytes()).hexdigest(),
-            approval["refresh_plan_sha256"],
-        )
-        self.assertEqual(approval["refresh_run_id"], 635)
-        self.assertEqual(
-            tool.one_assignment(build, "CONFIG_HASH_CALIBRATION_SOURCE"),
-            "component-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
-        )
-        self.assertEqual(
-            plan["policy"]["toolchain"],
-            tool.CURRENT_TOOLCHAIN_POLICY,
+        assert_refresh_evidence_contract(
+            self,
+            tool,
+            BUILD_SCRIPT,
+            plan_path,
+            ROOT / "reproducibility/latest-component-refresh-approval.json",
         )
         self.assertEqual(
             tool.CURRENT_TOOLCHAIN_POLICY,
             "immutable-experimental-zyc-clang-17.0.0-20230725-fulllto",
-        )
-        self.assertNotEqual(
-            source["selected_head_commit"],
-            source["patchlevel_baseline"]["peeled_commit"],
-        )
-        tool.validate_plan(plan, build, expected_component_pins="new")
-        tool.validate_refresh_approval_evidence(
-            approval,
-            plan,
-            plan_path=plan_path,
-            build_text=build,
-            pending_approval=pending,
         )
 
     def test_refresh_approval_evidence_accepts_only_pending_or_frozen_states(self):
@@ -881,7 +1368,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         plan_path = self.work / "latest-component-refresh.json"
         plan_path.write_text(json.dumps(plan, sort_keys=True) + "\n")
         run_id = 377
-        frozen_source = f"component-refresh-run-{run_id}-commit-{candidate}"
+        frozen_source = f"forgejo-refresh-run-{run_id}-commit-{candidate}"
         frozen_build = tool.replace_assignment(
             pending_build,
             "CONFIG_HASH_CALIBRATION_SOURCE",
@@ -897,9 +1384,9 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             )
         frozen = {
             "schema_version": 1,
-            "approving_actor": "refresh.actor-1",
-            "refresh_run_attempt": 1,
-            "refresh_run_id": run_id,
+            "approving_actor": "forgejo.actor-1",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": run_id,
             "candidate_parent_commit": base,
             "candidate_repository_commit": candidate,
             "refresh_plan_sha256": hashlib.sha256(plan_path.read_bytes()).hexdigest(),
@@ -917,7 +1404,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             frozen_build,
             "CONFIG_HASH_CALIBRATION_SOURCE",
             frozen_source,
-            f"component-run-{run_id}-{candidate}",
+            f"forgejo-run-{run_id}-{candidate}",
         )
         tool.validate_refresh_approval_evidence(
             frozen,
@@ -956,8 +1443,8 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             ("schema_version", True),
             ("approving_actor", None),
             ("approving_actor", "invalid/actor"),
-            ("refresh_run_id", True),
-            ("refresh_run_attempt", 0),
+            ("forgejo_run_id", True),
+            ("forgejo_run_attempt", 0),
             ("candidate_parent_commit", "0" * 39),
             ("candidate_parent_commit", "0" * 40),
             ("candidate_parent_commit", candidate),
@@ -986,7 +1473,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             frozen_build,
             "CONFIG_HASH_CALIBRATION_SOURCE",
             frozen_source,
-            "component-refresh-run-378-commit-" + candidate,
+            "forgejo-refresh-run-378-commit-" + candidate,
         )
         rejected(frozen, candidate_build=wrong_source_build)
 
@@ -1045,7 +1532,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
 
         build = pending_build_text(tool, BUILD_SCRIPT.read_text())
         run_id = 377
-        source = f"component-refresh-run-{run_id}-commit-{candidate}"
+        source = f"forgejo-refresh-run-{run_id}-commit-{candidate}"
         build = tool.replace_assignment(
             build,
             "CONFIG_HASH_CALIBRATION_SOURCE",
@@ -1066,9 +1553,9 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         plan_path.write_text(json.dumps(plan, sort_keys=True) + "\n")
         approval = {
             "schema_version": 1,
-            "approving_actor": "refresh.actor-1",
-            "refresh_run_attempt": 1,
-            "refresh_run_id": run_id,
+            "approving_actor": "forgejo.actor-1",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": run_id,
             "candidate_parent_commit": candidate_parent,
             "candidate_repository_commit": candidate,
             "refresh_plan_sha256": hashlib.sha256(plan_path.read_bytes()).hexdigest(),
@@ -1135,6 +1622,16 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 pending_approval=pending,
             )
 
+        validator = (ROOT / "tests/validate-host-build.sh").read_text()
+        self.assertIn(
+            '"base_repository_commit": plan["base_repository_commit"]',
+            validator,
+        )
+        self.assertNotIn(
+            '"base_repository_commit": "3335751a3b4e208fda5acad533ef01e86b6aa04f"',
+            validator,
+        )
+
     def test_patchlevel_baseline_uses_one_bounded_exact_tag_lookup(self):
         tool = load_tool()
         tag_ref = "refs/tags/android12-5.10-2026-07_r1"
@@ -1181,166 +1678,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         run.assert_not_called()
 
     def test_discover_marks_pending_calibration_changed_with_unchanged_refs(self):
-        tool = load_tool()
-        build = self.work / "build-gki-5.10.sh"
-        build.write_text(pending_build_text(tool, BUILD_SCRIPT.read_text()))
-        manifest_relative = tool.resolved_manifest_identity(build.read_text())["path"]
-        manifest_copy = self.work / manifest_relative
-        manifest_copy.parent.mkdir(parents=True)
-        manifest_copy.write_bytes((ROOT / manifest_relative).read_bytes())
-        audit = self.work / "audit"
-        output = self.work / "plan.json"
-        build_text = build.read_text()
-        live = {
-            (item["url"], item["ref"]): tool.one_assignment(build_text, constant)
-            for constant, item in tool.COMPONENTS.items()
-        }
-        live[(
-            tool.COMMON_URL,
-            tool.one_assignment(build_text, "SOURCE_BRANCH_REF"),
-        )] = tool.one_assignment(build_text, "SELECTED_HEAD_COMMIT")
-        live[(
-            tool.MANIFEST_URL,
-            "refs/heads/" + tool.one_assignment(build_text, "MANIFEST_BRANCH"),
-        )] = tool.one_assignment(build_text, "MANIFEST_HEAD")
-        ksu_base = tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT")
-        ksu_tag = tool.one_assignment(build_text, "KERNELSU_TAG")
-        ksu_tag_object = tool.one_assignment(build_text, "KERNELSU_TAG_OBJECT")
-        ksu_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
-        expected_version = tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-        live[(
-            tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
-            "refs/heads/dev",
-        )] = ksu_base
-
-        def git_text(_repository, *args):
-            if args == ("describe", "--tags", "--abbrev=0", ksu_base):
-                return ksu_tag
-            if args == ("rev-parse", f"refs/tags/{ksu_tag}"):
-                return ksu_tag_object
-            if args == ("rev-parse", f"refs/tags/{ksu_tag}^{{commit}}"):
-                return ksu_tag_commit
-            if args == ("merge-base", tool.one_assignment(build_text, "KERNELSU_COMMIT"), ksu_base):
-                return ksu_base
-            if args == ("rev-list", "--count", ksu_base):
-                return str(int(expected_version) - 30000)
-            self.fail(f"unexpected git_text call: {args}")
-
-        def command(command, **_kwargs):
-            stdout = b""
-            if command[-2:] == ["rev-parse", "HEAD"]:
-                stdout = ("9" * 40 + "\n").encode()
-            return mock.Mock(stdout=stdout, stderr=b"", returncode=0)
-
-        with (
-            mock.patch.object(tool, "ensure_disk_backed"),
-            mock.patch.object(tool, "assert_resolved_manifest_exact"),
-            mock.patch.object(tool, "assert_patchlevel_baseline_current") as baseline_check,
-            mock.patch.object(tool, "ls_remote", side_effect=lambda url, ref: live[(url, ref)]),
-            mock.patch.object(tool, "fetch_audit_repository"),
-            mock.patch.object(
-                tool,
-                "verify_official_kernelsu_base",
-                return_value={
-                    "official_sync_repository": tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
-                    "official_sync_ref": "refs/heads/dev",
-                    "official_sync_remote_head": ksu_base,
-                },
-            ),
-            mock.patch.object(
-                tool,
-                "relation_for",
-                return_value=(
-                    "unchanged",
-                    {
-                        "old_tree": "a" * 40,
-                        "new_tree": "a" * 40,
-                        "new_subject": "unchanged",
-                        "changed_paths": [],
-                        "forward_commit_count": 0,
-                    },
-                ),
-            ),
-            mock.patch.object(tool, "git_text", side_effect=git_text),
-            mock.patch.object(
-                tool,
-                "remote_tag_identity",
-                return_value=(ksu_tag_object, ksu_tag_commit),
-            ),
-            mock.patch.object(tool, "run", side_effect=command),
-            mock.patch.object(tool.subprocess, "run", return_value=mock.Mock(returncode=0)),
-        ):
-            plan = tool.discover(build, audit, output)
-
-        self.assertTrue(tool.calibration_is_pending(build_text))
-        self.assertIs(plan["calibration_required"], True)
-        self.assertTrue(plan["changes_detected"])
-        self.assertTrue(
-            all(item["old"] == item["new"] for item in plan["components"].values())
-        )
-        tool.validate_plan(plan, build_text, expected_component_pins="old")
-        tool.validate_plan(plan, build_text, expected_component_pins="new")
-
-        frozen_build_text = build_text
-        frozen_build_text = tool.replace_assignment(
-            frozen_build_text,
-            "CONFIG_HASH_CALIBRATION_SOURCE",
-            tool.pending_calibration_source(build_text),
-            "component-refresh-run-376-commit-" + "8" * 40,
-        )
-        for name, value in (
-            ("EXPECTED_NORMAL_IMAGE_SHA256", "1" * 64),
-            ("EXPECTED_NORMALIZED_CONFIG_SHA256", "3" * 64),
-        ):
-            frozen_build_text = tool.replace_assignment(
-                frozen_build_text, name, "0" * 64, value
-            )
-        self.assertFalse(tool.calibration_is_pending(frozen_build_text))
-        tool.validate_plan(plan, frozen_build_text, expected_component_pins="new")
-        self.assertIs(plan["changes_detected"], True)
-
-        for malformed in (None, 0, "true"):
-            malformed_plan = deepcopy(plan)
-            malformed_plan["calibration_required"] = malformed
-            with self.assertRaisesRegex(
-                tool.RefreshError, "calibration decision is malformed"
-            ):
-                tool.validate_plan(
-                    malformed_plan,
-                    frozen_build_text,
-                    expected_component_pins="new",
-                )
-        missing = deepcopy(plan)
-        missing.pop("calibration_required")
-        with self.assertRaisesRegex(tool.RefreshError, "schema or policy is malformed"):
-            tool.validate_plan(missing, frozen_build_text, expected_component_pins="new")
-
-        false_plan = deepcopy(plan)
-        false_plan["calibration_required"] = False
-        with self.assertRaisesRegex(
-            tool.RefreshError, "calibration decision is inconsistent"
-        ):
-            tool.validate_plan(false_plan, build_text, expected_component_pins="old")
-        with self.assertRaisesRegex(
-            tool.RefreshError, "change decision is inconsistent"
-        ):
-            tool.validate_plan(
-                false_plan, frozen_build_text, expected_component_pins="new"
-            )
-
-        incoherent_build_text = tool.replace_assignment(
-            build_text,
-            "EXPECTED_NORMAL_IMAGE_SHA256",
-            "0" * 64,
-            "1" * 64,
-        )
-        with self.assertRaisesRegex(
-            tool.RefreshError, "calibration pending state is incoherent"
-        ):
-            tool.validate_plan(
-                plan, incoherent_build_text, expected_component_pins="new"
-            )
-        self.assertEqual(baseline_check.call_count, 2)
+        self.check_unchanged_refs_recalibration(stale=False)
 
 
     def test_build_checks_patchlevel_baseline_only_during_pre_build_freshness(self):
@@ -1356,7 +1694,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         self.assertIn('"$PATCHLEVEL_BASELINE_TAG_OBJECT"', freshness)
         self.assertIn('"$PATCHLEVEL_BASELINE_PEELED_COMMIT"', freshness)
 
-    def test_apply_and_freeze_roll_back_failures_and_update_build_contract(self):
+    def test_apply_and_freeze_roll_back_failures_and_update_integrity_contracts(self):
         tool = load_tool()
         build = self.work / "build-gki-5.10.sh"
         validator = self.work / "validate-host-build.sh"
@@ -1409,7 +1747,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                     'readonly HOST_LLD_VERSION="LLD 22.1.8 (compatible with GNU linkers)"',
                     'readonly HOST_CC_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang"',
                     'readonly HOST_CXX_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang++"',
-                    'readonly OUTPUT_NAME="gki-kernelsu-susfs-5.10.266-android12-lts-head-8888888-kmi9-experimental-zyc-clang17-fulllto-perf-prefetch-align.zip"',
+                    'readonly OUTPUT_NAME="gki-a12-5.10.266.zip"',
                     'BUILD_DIR="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-5.10.266-lts-head-8888888-zyc-clang17-fulllto}"',
                     'readonly CLEANUP_BUILD_DIR_ALLOWLIST="$BUILD_DIR"',
                     f'readonly CONFIG_HASH_CALIBRATION_SOURCE="{tool.RUN_562_CLEAN_CCACHE_CALIBRATION_SOURCE}"',
@@ -1429,11 +1767,16 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             + 'require_literal KERNELSU_TAG_OBJECT="' + 'd' * 40 + '"\n'
             + 'require_literal KERNELSU_TAG_COMMIT="' + 'd' * 40 + '"\n'
         )
+        validator.write_text(
+            validator.read_text()
+            + tool.calibration_binding_region((ROOT / "tests/validate-host-build.sh").read_text())[0] + "\n"
+        )
         selected_source = tool.selected_source_identity(build.read_text())
         resolved_manifest = tool.resolved_manifest_identity(build.read_text())
         tool.source_derived_contract(build.read_text())
         plan = {
             "schema_version": 1,
+            "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
             "base_repository_commit": "7" * 40,
             "calibration_required": True,
             "policy": {
@@ -1494,7 +1837,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         self.assertIn('KERNELSU_TAG_COMMIT="' + 'd' * 40 + '"', text)
         pending = (
             "5.10.266-lts-head-8888888-experimental-zyc-clang17-fulllto-"
-            "nomount-v2.0.0-b8d2683-pending"
+            f"{tool.nomount_contract.pending_identity_label(tool.NOMOUNT_IDENTITY)}"
         )
         self.assertIn(f'CONFIG_HASH_CALIBRATION_SOURCE="{pending}"', text)
         self.assertEqual(text.count('="' + '0' * 64 + '"'), 3)
@@ -1502,7 +1845,9 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         self.assertEqual(
             json.loads(approval.read_text()), tool.pending_refresh_approval(plan)
         )
+        staged_hash = hashlib.sha256(build.read_bytes()).hexdigest()
         validator_text = validator.read_text()
+        self.assertIn(staged_hash, validator_text)
         self.assertIn('DROIDSPACES_COMMIT="' + 'f' * 40 + '"', validator_text)
         self.assertIn('EXPECTED_KERNELSU_VERSION="33234"', validator_text)
         self.assertIn('KERNELSU_TAG="v3.3.0"', validator_text)
@@ -1516,8 +1861,8 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             "candidate_repository_commit": "8" * 40,
             "base_repository_commit": "7" * 40,
             "refresh_plan_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
-            "refresh_run_id": 900,
-            "refresh_run_attempt": 1,
+            "forgejo_run_id": 900,
+            "forgejo_run_attempt": 1,
             "freshness": {
                 "pre_build": "passed",
                 "post_compile": "passed",
@@ -1525,6 +1870,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             },
             "kernel_release": "wrong-kernel-release",
             "nomount": tool.NOMOUNT_IDENTITY,
+            **({"susfs_patches": tool.SUSFS_PATCH_IDENTITY} if "susfs_patches" in plan else {}),
             "selected_source": selected_source,
             "resolved_manifest": resolved_manifest,
             "kernelsu": {
@@ -1550,7 +1896,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         freeze_kwargs = dict(
             plan_path=report,
             approval_path=approval,
-            approving_actor="reviewer",
+            approving_actor="ivan",
             repository_commit="8" * 40,
             run_id="900",
             run_attempt="1",
@@ -1559,7 +1905,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         with self.assertRaises(tool.RefreshError):
             tool.freeze_calibration(
                 build, validator, result,
-                "component-refresh-run-900-commit-" + "8" * 40,
+                "forgejo-refresh-run-900-commit-" + "8" * 40,
                 **freeze_kwargs,
             )
         result_data = json.loads(result.read_text())
@@ -1569,7 +1915,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         with self.assertRaises(tool.RefreshError):
             tool.freeze_calibration(
                 build, validator, result,
-                "component-refresh-run-900-commit-" + "8" * 40,
+                "forgejo-refresh-run-900-commit-" + "8" * 40,
                 **freeze_kwargs,
             )
         result_data["toolchain"]["version"] = (
@@ -1581,11 +1927,11 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             build,
             validator,
             result,
-            "component-refresh-run-900-commit-" + "8" * 40,
+            "forgejo-refresh-run-900-commit-" + "8" * 40,
             **freeze_kwargs,
         )
         frozen = build.read_text()
-        self.assertIn('CONFIG_HASH_CALIBRATION_SOURCE="component-refresh-run-900-commit-' + '8' * 40 + '"', frozen)
+        self.assertIn('CONFIG_HASH_CALIBRATION_SOURCE="forgejo-refresh-run-900-commit-' + '8' * 40 + '"', frozen)
         self.assertIn('EXPECTED_NORMAL_IMAGE_SHA256="' + '1a' * 32 + '"', frozen)
         self.assertIn('EXPECTED_NORMALIZED_CONFIG_SHA256="' + '3c' * 32 + '"', frozen)
         for name in (
@@ -1593,13 +1939,16 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             "EXPECTED_NORMALIZED_CONFIG_SHA256",
         ):
             self.assertNotIn(f'{name}="' + '0' * 64 + '"', frozen)
+        frozen_hash = hashlib.sha256(build.read_bytes()).hexdigest()
+        self.assertIn(frozen_hash, validator.read_text())
+        self.assertIn(hashlib.sha256(result.read_bytes()).hexdigest(), validator.read_text())
         self.assertEqual(
             json.loads(approval.read_text()),
             {
                 "schema_version": 1,
-                "approving_actor": "reviewer",
-                "refresh_run_attempt": 1,
-                "refresh_run_id": 900,
+                "approving_actor": "ivan",
+                "forgejo_run_attempt": 1,
+                "forgejo_run_id": 900,
                 "candidate_parent_commit": "7" * 40,
                 "candidate_repository_commit": "8" * 40,
                 "refresh_plan_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
@@ -1640,6 +1989,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
 
         def rejected(mutator):
             plan = deepcopy(tracked)
+            plan["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
             plan["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
             mutator(plan)
             with self.assertRaises(tool.RefreshError):
@@ -1661,6 +2011,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         )
 
         forward = deepcopy(tracked)
+        forward["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
         forward["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
         current_pin = tool.one_assignment(build, "DROIDSPACES_COMMIT")
         old_pin = "1" * 40 if current_pin != "1" * 40 else "2" * 40
@@ -1689,6 +2040,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 )
 
         equivalent_tree = deepcopy(tracked)
+        equivalent_tree["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
         equivalent_tree["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
         item = equivalent_tree["components"]["ANYKERNEL_COMMIT"]
         item.update(
@@ -1708,22 +2060,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 equivalent_tree, build, expected_component_pins="new"
             )
 
-        integrated = deepcopy(tracked)
-        tool.validate_plan(integrated, build, expected_component_pins="new")
-        for field, bad_value in (
-            ("old_base", "0" * 40),
-            ("changed_paths_sha256", "0" * 64),
-            ("new_integrated_kernel_tree", "0" * 40),
-            ("setup_blob", "0" * 40),
-            ("new_apk_sign_blob", "0" * 40),
-            ("lkm_bootstrap_blob", "0" * 40),
-            ("base_forward_commit_count", 5),
-        ):
-            changed = deepcopy(tracked)
-            changed["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
-            changed["components"]["KERNELSU_COMMIT"][field] = bad_value
-            with self.assertRaises(tool.RefreshError):
-                tool.validate_plan(changed, build, expected_component_pins="new")
+        self.assert_kernelsu_relation_evidence_is_fail_closed(tool, tracked, build)
         forbidden = deepcopy(tracked)
         forbidden["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
         item = forbidden["components"]["DROIDSPACES_COMMIT"]
@@ -1925,7 +2262,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             {"base_repository_commit": commit}, commit
         )
         tool.validate_calibration_source(
-            "component-refresh-run-77-commit-" + commit, commit, "77"
+            "forgejo-refresh-run-77-commit-" + commit, commit, "77"
         )
         with self.assertRaises(tool.RefreshError):
             tool.validate_plan_repository_commit(
@@ -1933,11 +2270,11 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             )
         with self.assertRaises(tool.RefreshError):
             tool.validate_calibration_source(
-                "component-refresh-run-77-commit-" + "b" * 40, commit, "77"
+                "forgejo-refresh-run-77-commit-" + "b" * 40, commit, "77"
             )
         with self.assertRaises(tool.RefreshError):
             tool.validate_calibration_source(
-                "component-refresh-run-78-commit-" + commit, commit, "77"
+                "forgejo-refresh-run-78-commit-" + commit, commit, "77"
             )
 
 
@@ -1956,8 +2293,8 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             '"candidate_repository_commit"',
             '"base_repository_commit"',
             '"refresh_plan_sha256"',
-            '"refresh_run_id"',
-            '"refresh_run_attempt"',
+            '"forgejo_run_id"',
+            '"forgejo_run_attempt"',
             '"freshness"',
             '"terminal_reason": "calibration-sentinel"',
             '"publishable": False',

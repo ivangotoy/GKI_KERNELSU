@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "repository": "https://gitlab.com/pershoot/susfs4ksu.git",
+  "source_ref": "refs/heads/gki-android14-6.1-dev",
+  "commit": "4719dc0a051a7a3adaedeb59f95b841727be0b67",
+  "patches": [
+    {
+      "commit": "4f438ef502a64188a0c84cf1e86caa277583c4b9",
+      "parent": "153f88df3be2501d2d33364f8fe05247aecb3cef",
+      "path": ".github/patches/susfs/4f438ef502a64188a0c84cf1e86caa277583c4b9.patch",
+      "sha256": "4dd0511d5b764a085dd139ed26e4b3580da842c93e49133e577d0a35c906b666",
+      "patch_id": "463892f402ea5c4d1252300f464bcc664f3526e0",
+      "before_blob": "737a217343f1e2a2b8aa1a2cd1dd45eb0b53ccd3",
+      "after_blob": "fb3ff82a456d1ef216d94c4e685f4c535ebd8c28"
+    },
+    {
+      "commit": "4719dc0a051a7a3adaedeb59f95b841727be0b67",
+      "parent": "4f438ef502a64188a0c84cf1e86caa277583c4b9",
+      "path": ".github/patches/susfs/4719dc0a051a7a3adaedeb59f95b841727be0b67.patch",
+      "sha256": "6e869f87d76338e7790a3f66c06abd4455996704f2e140b4ad0bd2482f118f69",
+      "patch_id": "8efc2020026f96be2be28330d14d8f9f2ecfc826",
+      "before_blob": "fb3ff82a456d1ef216d94c4e685f4c535ebd8c28",
+      "after_blob": "bb99b96df423a4a80e087b92302826f1aff3aa22"
+    }
+  ],
+  "open_redirect": "y"
+}

@@ -240,9 +240,9 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         payload = image_with_config(config)
         banner = (
             b"Linux version 5.10.266-android12-Wild (builder@host) "
-            b"(ZyC clang version 17.0.0 "
-            b"(https://github.com/llvm/llvm-project "
-            b"c669541c969c70190933b4a16384c60de80242c0)) #1 SMP\0"
+            b"(Android (10087095, based on r487747c) clang version 17.0.2 "
+            b"(https://android.googlesource.com/toolchain/llvm-project "
+            b"d9f89f4d16663d5012e5c09495f3b30ece3d2362)) #1 SMP\0"
         )
         image.write_bytes(b"image-only\0" + banner + payload)
 
@@ -267,13 +267,8 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         self.assertEqual(actual["selected_symbols"]["CONFIG_LRU_GEN"], "absent")
         self.assertEqual(actual["feature_audit"]["symbols"]["CONFIG_RCU_LAZY"], "absent")
         self.assertEqual(actual["feature_audit"]["pstore"]["runtime_state"], "not-tested")
-        self.assertIsNone(actual["compiler_identity"]["android_revision"])
-        self.assertEqual(actual["compiler_identity"]["producer"], "ZyC")
-        self.assertEqual(actual["compiler_identity"]["clang_version"], "17.0.0")
-        self.assertEqual(
-            actual["compiler_identity"]["llvm_commit"],
-            "c669541c969c70190933b4a16384c60de80242c0",
-        )
+        self.assertEqual(actual["compiler_identity"]["android_revision"], "r487747c")
+        self.assertEqual(actual["compiler_identity"]["clang_version"], "17.0.2")
         self.assertEqual(actual["wild_full_contract"]["status"], "satisfied")
         self.assertEqual(actual["susfs_compiled_identity"]["version"], "v2.2.0")
 

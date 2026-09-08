@@ -38,13 +38,8 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
         package = WORK / f"kernel{suffix}.zip"
         selected = {"CONFIG_NOMOUNT": "y", "CONFIG_KSU": "y", "CONFIG_KSU_SUSFS": "y", "CONFIG_BBG": "y", "CONFIG_DEFAULT_TCP_CONG": '"bbr3"'}
         feature_symbols = {"CONFIG_PSTORE": "y", "CONFIG_PSTORE_RAM": "y", "CONFIG_ZRAM": "y"}
-        nomount = {
-            "schema_version": 1, "repository": "https://github.com/maxsteeel/nomount.git",
-            "tag": "v2.0.0", "tag_ref": "refs/tags/v2.0.0", "commit": "c" * 40,
-            "kernel_source_tree": "3" * 40, "module_artifact_name": "NoMount-v2.0.0-release",
-            "module_asset_url": "https://github.com/maxsteeel/nomount/releases/download/v2.0.0/NoMount-v2.0.0-release.zip",
-            "module_asset_sha256": "4" * 64,
-        }
+        nomount = json.loads((REPO / ".github/config/nomount.json").read_text())
+        susfs = json.loads((REPO / ".github/config/susfs-patches.json").read_text())
         compiled.write_text(json.dumps({
             "config_sha256": "a" * 64,
             "selected_symbols": selected,
@@ -60,12 +55,13 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
                 "pstore": {"compiled_state": "configured-built-in", "runtime_state": "not-tested", "requires_reserved_memory_validation": True, "runtime_claim_from_config": False},
             },
             "nomount_identity": nomount,
+            "susfs_patches": susfs,
             "wild_full_contract": {
                 "status": "satisfied",
-                "required_builtin_symbols": ["CONFIG_NOMOUNT", "CONFIG_KSU"],
-                "required_disabled_symbols": ["CONFIG_KSU_SUSFS_OPEN_REDIRECT"],
-                "observed": {"CONFIG_NOMOUNT": "y", "CONFIG_KSU": "y"},
-                "observed_disabled": {"CONFIG_KSU_SUSFS_OPEN_REDIRECT": "n"},
+                "required_builtin_symbols": ["CONFIG_NOMOUNT", "CONFIG_KSU", "CONFIG_KSU_SUSFS_OPEN_REDIRECT"],
+                "required_disabled_symbols": [],
+                "observed": {"CONFIG_NOMOUNT": "y", "CONFIG_KSU": "y", "CONFIG_KSU_SUSFS_OPEN_REDIRECT": "y"},
+                "observed_disabled": {},
             },
         }, sort_keys=True))
         provenance.write_text(json.dumps({
@@ -77,6 +73,7 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
                 "susfs": "f" * 40,
                 "baseband_guard": "1" * 40,
                 "nomount": nomount,
+                "susfs_patches": susfs,
             },
             "selected_linker": {"evidence": "pinned build-tool provenance", "version": "LLD 18.0.0"},
             "source": {"selected_head_commit": "2" * 40},
@@ -143,11 +140,11 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
 
     def test_snapshot_rejects_wild_full_disabled_contract_drift(self):
         mutations = (
-            lambda contract: contract.update(required_disabled_symbols=[]),
+            lambda contract: contract.update(required_disabled_symbols=["CONFIG_KSU_SUSFS_OPEN_REDIRECT"]),
             lambda contract: contract["observed_disabled"].update(
                 CONFIG_KSU_SUSFS_OPEN_REDIRECT="y"
             ),
-            lambda contract: contract.update(observed_disabled={}),
+            lambda contract: contract["observed"].update(CONFIG_KSU_SUSFS_OPEN_REDIRECT="n"),
         )
         for mutate in mutations:
             with self.subTest(mutate=mutate):
@@ -223,6 +220,7 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
             ("compiler_identity", {"producer": "anything"}),
             ("feature_audit", {"pstore": {"runtime_state": "sure"}}),
             ("nomount_identity", {"commit": "c" * 40}),
+            ("susfs_patches", {"commit": "c" * 40}),
             ("wild_full_contract", {"status": "trust-me"}),
         )
         for field, value in mutations:

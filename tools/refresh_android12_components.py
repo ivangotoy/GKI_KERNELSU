@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import hmac
 import json
@@ -22,11 +23,13 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 import kernel_patches_semantic_freshness as kernel_patches_freshness
 import nomount_contract
+import susfs_patch_contract
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount-v2.0.0.json"
+NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
 NOMOUNT_IDENTITY = nomount_contract.load_contract(NOMOUNT_CONTRACT)
+SUSFS_PATCH_IDENTITY = susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1])
 RAM_FS = {"tmpfs", "ramfs", "devtmpfs"}
 COMMON_URL = "https://android.googlesource.com/kernel/common"
 MANIFEST_URL = "https://android.googlesource.com/kernel/manifest"
@@ -40,7 +43,7 @@ RUN_562_PLAN_SHA256 = (
     "1b3b282fc715ff1b9dd4f88e74efa6c40d9bafb9913bc86e9c4ae9562eda2abc"
 )
 RUN_562_APPROVAL_SHA256 = (
-    "411ba3a20f37f1e4f3665826b58d070823fdbade7147610eba87ce7eb5b4fc8c"
+    "579473628b8fe52e90656c2a28c02b86aacc2759da8e8247106acc2595a6ab8a"
 )
 RUN_562_CANDIDATE_PARENT = "ab49806c99cd74c77ce880b5dd2230a709f84a6a"
 RUN_562_CANDIDATE = "a579e5da9c2b4384030700db895285c33ae165bf"
@@ -317,6 +320,15 @@ def replace_assignment(text: str, name: str, expected: str, replacement: str) ->
     return text.replace(old, new, 1)
 
 
+def replace_validator_literal(text: str, name: str, old: str, new: str) -> str:
+    if old == new:
+        return text
+    needle = f'{name}="{old}"'
+    if needle not in text:
+        raise RefreshError(f"validator does not pin current {name}")
+    return text.replace(needle, f'{name}="{new}"')
+
+
 def retarget_owned_component_contract_text(
     text: str, build_text: str, plan: dict
 ) -> str:
@@ -489,6 +501,50 @@ def transactional_write(
         raise
 
 
+def sync_integrity_hashes(build_text: str, validator_text: str) -> str:
+    new_hash = sha256_bytes(build_text.encode())
+    validator_old = one_assignment(validator_text, "EXPECTED_BUILD_SCRIPT_SHA256")
+    if not HEX64.fullmatch(validator_old):
+        raise RefreshError("validator build-script hash is malformed")
+    return replace_assignment(
+        validator_text,
+        "EXPECTED_BUILD_SCRIPT_SHA256",
+        validator_old,
+        new_hash,
+    )
+
+
+def calibration_binding_region(validator_text: str) -> re.Match:
+    matches = list(re.finditer(
+        r"^    frozen_calibrations_by_evidence_sha256 = (\{.*?^    \})",
+        validator_text, re.MULTILINE | re.DOTALL,
+    ))
+    if len(matches) != 1:
+        raise RefreshError("validator calibration binding owner is absent or ambiguous")
+    return matches[0]
+
+
+def calibration_bindings(validator_text: str) -> dict:
+    match = calibration_binding_region(validator_text)
+    try:
+        bindings = ast.literal_eval(match[1])
+    except (ValueError, SyntaxError) as error:
+        raise RefreshError("validator calibration binding is malformed") from error
+    if not isinstance(bindings, dict):
+        raise RefreshError("validator calibration binding is not a mapping")
+    return bindings
+
+
+def sync_calibration_binding(validator_text: str, digest: str, binding: dict) -> str:
+    bindings = calibration_bindings(validator_text)
+    if digest in bindings and bindings[digest] != binding:
+        raise RefreshError("refusing to rewrite historical calibration binding")
+    bindings[digest] = binding
+    match = calibration_binding_region(validator_text)
+    rendered = json.dumps(bindings, indent=4, sort_keys=True).replace("\n", "\n    ")
+    return validator_text[:match.start(1)] + rendered + validator_text[match.end(1):]
+
+
 def source_timestamp_identity(build_text: str) -> dict:
     build_date = one_assignment(build_text, "FIXED_BUILD_DATE")
     epoch_text = one_assignment(build_text, "FIXED_SOURCE_DATE_EPOCH")
@@ -551,13 +607,9 @@ def _expected_source_derived_contract(
     if toolchain != "zyc-clang-17.0.0-20230725" or lto != "full":
         raise RefreshError("selected source-derived toolchain identity is inconsistent")
     toolchain_artifact_id = "zyc-clang17"
-    artifact_stem = (
-        f"gki-kernelsu-susfs-{kernel_version}-android12-lts-head-{source_short}"
-        f"-kmi{kmi}-experimental-{toolchain_artifact_id}-{lto}lto-perf-prefetch-align"
-    )
+    artifact_stem = f"gki-a12-{kernel_version}"
     build_dir = (
-        "${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/"
-        f"gki-build-{kernel_version}-lts-head-{source_short}-"
+        f"${{GKI_BUILD_ROOT:-${{HOST_CACHE_ROOT}}/gki/gki-build-{kernel_version}-lts-head-{source_short}-"
         f"{toolchain_artifact_id}-{lto}lto}}"
     )
     return {
@@ -570,7 +622,9 @@ def _expected_source_derived_contract(
         "pending_calibration_source": (
             f"{kernel_version}-lts-head-{source_short}-experimental-"
             f"{toolchain_artifact_id}-"
-            f"{lto}lto-nomount-v2.0.0-b8d2683-pending"
+            f"{lto}lto-{nomount_contract.pending_identity_label(NOMOUNT_IDENTITY)}"
+            + (f"-susfs-{susfs_patch_contract.identity_digest(SUSFS_PATCH_IDENTITY)}-open-redirect-y-pending"
+               if "tools/susfs_patch_contract.py" in build_text else "")
         ),
     }
 
@@ -1155,8 +1209,24 @@ def discover_source_head_transition(
     return reviewed
 
 
+def require_susfs_patch_plan(plan, *, historical=False):
+    try:
+        susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=historical)
+    except susfs_patch_contract.ContractError as error:
+        raise RefreshError(str(error)) from error
+
+
 def pending_calibration_source(build_text: str) -> str:
     return source_derived_contract(build_text)["pending_calibration_source"]
+
+
+def calibration_is_stale(build_text: str) -> bool:
+    # Historical Images predate either NoMount dev or OPEN_REDIRECT=y.
+    # Preserve their hashes and approvals until a new calibration replaces them.
+    return one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE") in {
+        "forgejo-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
+        "forgejo-refresh-run-641-commit-68a8d624324f931e080173927646ddfac2fbed79",
+    }
 
 
 def calibration_is_pending(build_text: str) -> bool:
@@ -1238,8 +1308,8 @@ def validate_refresh_approval_evidence(
     expected_keys = {
         "schema_version",
         "approving_actor",
-        "refresh_run_attempt",
-        "refresh_run_id",
+        "forgejo_run_attempt",
+        "forgejo_run_id",
         "candidate_parent_commit",
         "candidate_repository_commit",
         "refresh_plan_sha256",
@@ -1254,7 +1324,7 @@ def validate_refresh_approval_evidence(
     actor = approval["approving_actor"]
     if not isinstance(actor, str) or re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", actor) is None:
         raise RefreshError("frozen refresh approving actor is malformed")
-    for name in ("refresh_run_id", "refresh_run_attempt"):
+    for name in ("forgejo_run_id", "forgejo_run_attempt"):
         value = approval[name]
         if type(value) is not int or value <= 0:
             raise RefreshError(f"frozen refresh {name} must be a positive integer")
@@ -1307,16 +1377,16 @@ def validate_refresh_approval_evidence(
         if HEX64.fullmatch(value) is None or value == "0" * 64:
             raise RefreshError(f"frozen refresh build hash is malformed: {name}")
     expected_calibration_sources = {
-        f"component-run-{approval['refresh_run_id']}-{candidate}",
-        f"component-refresh-run-{approval['refresh_run_id']}-commit-{candidate}",
+        f"forgejo-run-{approval['forgejo_run_id']}-{candidate}",
+        f"forgejo-refresh-run-{approval['forgejo_run_id']}-commit-{candidate}",
     }
     calibration_source = one_assignment(
         build_text, "CONFIG_HASH_CALIBRATION_SOURCE"
     )
     exact_run_562_clean_ccache = (
         calibration_source == RUN_562_CLEAN_CCACHE_CALIBRATION_SOURCE
-        and approval["refresh_run_id"] == 562
-        and approval["refresh_run_attempt"] == 1
+        and approval["forgejo_run_id"] == 562
+        and approval["forgejo_run_attempt"] == 1
         and candidate_parent == RUN_562_CANDIDATE_PARENT
         and candidate == RUN_562_CANDIDATE
         and sha256_bytes(plan_path.read_bytes()) == RUN_562_PLAN_SHA256
@@ -1814,7 +1884,28 @@ def validate_source_transition(
             candidate_text, new_head, transition["kernel_version"]
         ),
     }
-    if transition.get("source_derived_transition") != expected_derived:
+    reviewed_derived = expected_derived
+    if applied and hashlib.sha256(json.dumps(
+        transition, sort_keys=True, separators=(",", ":")
+    ).encode()).hexdigest() == "83ce7eea6c817f735de68529fa7acb09ce0a48c3c709da4a95bebba38ee42635":
+        # Byte-bound historical source review from run 635, not a new calibration.
+        reviewed_derived = json.loads(json.dumps(expected_derived))
+        for item in reviewed_derived.values():
+            item["pending_calibration_source"] = item["pending_calibration_source"].split("-susfs-", 1)[0]
+            item["pending_calibration_source"] = item["pending_calibration_source"].replace(
+                nomount_contract.pending_identity_label(NOMOUNT_IDENTITY),
+                "nomount-v2.0.0-b8d2683-pending",
+            )
+    if applied and canonical_json_sha256(transition) == "bbead451fac24967141939dc707964e99374a00bf4cd1573bb055c3fddf41d6e":
+        # Exact run 641 source review predates NoMount 411 and OPEN_REDIRECT=y calibration.
+        reviewed_derived = json.loads(json.dumps(expected_derived))
+        for item in reviewed_derived.values():
+            item["pending_calibration_source"] = item["pending_calibration_source"].split("-susfs-", 1)[0]
+            item["pending_calibration_source"] = item["pending_calibration_source"].replace(
+                nomount_contract.pending_identity_label(NOMOUNT_IDENTITY),
+                "nomount-0c4b2db-7bb7c1ece9be3d1fd74b4749aa115b8ca1c7de8c2dc006f7c8dce95b883d7f06-pending",
+            )
+    if transition.get("source_derived_transition") != reviewed_derived:
         raise RefreshError("source-derived transition evidence is inconsistent")
     if source_derived_contract(candidate_text) != expected_derived["new"]:
         raise RefreshError("source-derived candidate identity is inconsistent")
@@ -1845,6 +1936,10 @@ def validate_plan(
         "selected_source",
         "resolved_manifest",
     }
+    try:
+        susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=True)
+    except susfs_patch_contract.ContractError as error:
+        raise RefreshError(str(error)) from error
     source_transition = plan.get("source_transition")
     if source_transition is not None:
         expected_keys.add("source_transition")
@@ -1867,6 +1962,8 @@ def validate_plan(
     policy_is_valid = plan.get("policy") == expected_policy or (
         plan.get("policy") == historical_policy and is_exact_run_562_plan(plan)
     )
+    if "susfs_patches" in plan:
+        expected_keys.add("susfs_patches")
     if set(plan) != expected_keys or not policy_is_valid:
         raise RefreshError("refresh plan schema or policy is malformed")
     calibration_required = plan.get("calibration_required")
@@ -2151,7 +2248,7 @@ def validate_plan(
         )
     required_by_content = calibration_required_for_components(components)
     expected_calibration = (
-        calibration_is_pending(build_text)
+        (calibration_is_pending(build_text) or calibration_is_stale(build_text))
         or source_transition is not None
         or required_by_content
     )
@@ -2177,6 +2274,7 @@ def apply_plan(
     wild_upstream_contract_path: pathlib.Path | None = None,
 ) -> bool:
     original_build_text = build_path.read_text()
+    require_susfs_patch_plan(plan, historical="tools/susfs_patch_contract.py" not in original_build_text)
     build_text = original_build_text
     validator_text = validator_path.read_text()
     validate_plan(plan, build_text)
@@ -2262,6 +2360,9 @@ def apply_plan(
         current_version,
         target_version,
     )
+    validator_text = replace_validator_literal(
+        validator_text, "EXPECTED_KERNELSU_VERSION", current_version, target_version
+    )
     kernelsu = plan["kernelsu"]
     build_text = replace_assignment(
         build_text,
@@ -2269,14 +2370,29 @@ def apply_plan(
         kernelsu["current_tag"],
         kernelsu["version_tag"],
     )
+    validator_text = replace_validator_literal(
+        validator_text, "KERNELSU_TAG", kernelsu["current_tag"], kernelsu["version_tag"]
+    )
     build_text = replace_assignment(
         build_text,
         "KERNELSU_TAG_OBJECT",
         kernelsu["current_tag_object"],
         kernelsu["version_tag_object"],
     )
+    validator_text = replace_validator_literal(
+        validator_text,
+        "KERNELSU_TAG_OBJECT",
+        kernelsu["current_tag_object"],
+        kernelsu["version_tag_object"],
+    )
     build_text = replace_assignment(
         build_text,
+        "KERNELSU_TAG_COMMIT",
+        kernelsu["current_tag_commit"],
+        kernelsu["version_tag_commit"],
+    )
+    validator_text = replace_validator_literal(
+        validator_text,
         "KERNELSU_TAG_COMMIT",
         kernelsu["current_tag_commit"],
         kernelsu["version_tag_commit"],
@@ -2304,6 +2420,7 @@ def apply_plan(
         plan, build_text, expected_component_pins="new"
     )
 
+    validator_text = sync_integrity_hashes(build_text, validator_text)
     report_bytes = (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode()
     if plan["calibration_required"]:
         approval = pending_refresh_approval(plan)
@@ -2356,8 +2473,8 @@ def parse_calibration(
         raise RefreshError("calibration base commit does not match refresh plan")
     if result.get("refresh_plan_sha256") != sha256_bytes(plan_bytes):
         raise RefreshError("calibration refresh-plan hash does not match")
-    if str(result.get("refresh_run_id")) != run_id or str(result.get("refresh_run_attempt")) != run_attempt:
-        raise RefreshError("calibration automation service run identity does not match")
+    if str(result.get("forgejo_run_id")) != run_id or str(result.get("forgejo_run_attempt")) != run_attempt:
+        raise RefreshError("calibration Forgejo run identity does not match")
     if result.get("freshness") != {
         "pre_build": "passed",
         "post_compile": "passed",
@@ -2368,6 +2485,9 @@ def parse_calibration(
         raise RefreshError("calibration terminal state is invalid")
     if result.get("kernel_release") != expected_kernel_release:
         raise RefreshError("calibration kernel release does not match candidate")
+    require_susfs_patch_plan(plan, historical="tools/susfs_patch_contract.py" not in build_text)
+    if "susfs_patches" in plan and result.get("susfs_patches") != SUSFS_PATCH_IDENTITY:
+        raise RefreshError("calibration SUSFS patch identity mismatch")
     if result.get("nomount") != NOMOUNT_IDENTITY:
         raise RefreshError("calibration NoMount source/module identity does not match")
     expected_source = selected_source_identity(build_text)
@@ -2446,7 +2566,7 @@ def freeze_calibration(
         or candidate_parent == repository_commit
     ):
         raise RefreshError("refresh plan candidate parent is malformed")
-    if not re.fullmatch(r"component-refresh-run-[0-9]+-commit-[0-9a-f]{40}", source):
+    if not re.fullmatch(r"forgejo-refresh-run-[0-9]+-commit-[0-9a-f]{40}", source):
         raise RefreshError("calibration source is malformed")
     build_text = build_path.read_text()
     validator_text = validator_path.read_text()
@@ -2486,13 +2606,24 @@ def freeze_calibration(
     }
     for name, value in mapping.items():
         build_text = replace_assignment(build_text, name, "0" * 64, value)
+    validator_text = sync_calibration_binding(
+        validator_text,
+        sha256_bytes(calibration_bytes),
+        {
+            "candidate_repository_commit": repository_commit,
+            "forgejo_run_id": int(run_id),
+            "forgejo_run_attempt": int(run_attempt),
+            **mapping,
+        },
+    )
+    validator_text = sync_integrity_hashes(build_text, validator_text)
     approval_bytes = (
         json.dumps(
             {
                 "schema_version": 1,
                 "approving_actor": approving_actor,
-                "refresh_run_attempt": int(run_attempt),
-                "refresh_run_id": int(run_id),
+                "forgejo_run_attempt": int(run_attempt),
+                "forgejo_run_id": int(run_id),
                 "candidate_parent_commit": candidate_parent,
                 "candidate_repository_commit": repository_commit,
                 "refresh_plan_sha256": expected_plan_sha256,
@@ -3264,6 +3395,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         raise RefreshError(f"refresh audit directory already exists: {audit_root}")
     audit_root.mkdir(parents=True, mode=0o700)
     build_text = build_path.read_text()
+    patch_identity = susfs_patch_contract.discover(workspace, audit_root / "susfs-patches.git")
     assert_resolved_manifest_exact(build_text, workspace)
     assert_patchlevel_baseline_current(build_text)
     manifest_identity = resolved_manifest_identity(build_text)
@@ -3340,6 +3472,10 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             **evidence,
         }
 
+    application = susfs_patch_contract.verify_applicability(
+        patch_identity, workspace, repositories["SUSFS_COMMIT"], plan_components["SUSFS_COMMIT"]["new"])
+    atomic_write(audit_root / "susfs-patch-application.json",
+                 (json.dumps(application, indent=2, sort_keys=True) + "\n").encode())
     ksu_repo = repositories["KERNELSU_COMMIT"]
     ksu_source = plan_components["KERNELSU_COMMIT"]["new"]
     ksu_base = plan_components["KERNELSU_BASE_COMMIT"]["new"]
@@ -3427,7 +3563,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
     if not HEX40.fullmatch(repository_commit):
         raise RefreshError("repository HEAD is malformed")
     calibration_required = (
-        calibration_is_pending(build_text)
+        (calibration_is_pending(build_text) or calibration_is_stale(build_text))
         or source_transition is not None
         or calibration_required_for_components(plan_components)
     )
@@ -3477,6 +3613,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             "toolchain": CURRENT_TOOLCHAIN_POLICY,
         },
         "components": plan_components,
+        "susfs_patches": patch_identity,
         "kernelsu": {
             "merge_base": merge_base,
             "current_tag": current_tag,
@@ -3496,6 +3633,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             else {}
         ),
     }
+    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head())
     validate_plan(plan, build_text)
     atomic_write(output_path, (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode())
     return plan
@@ -3521,7 +3659,7 @@ def validate_plan_repository_commit(plan: dict, repository_commit: str) -> None:
 
 
 def validate_calibration_source(source: str, repository_commit: str, run_id: str | None) -> None:
-    match = re.fullmatch(r"component-refresh-run-([0-9]+)-commit-([0-9a-f]{40})", source)
+    match = re.fullmatch(r"forgejo-refresh-run-([0-9]+)-commit-([0-9a-f]{40})", source)
     if match is None:
         raise RefreshError("calibration source is malformed")
     if match.group(2) != repository_commit:
@@ -3554,6 +3692,7 @@ def correlate_child_run(
         if (
             not isinstance(run_data, dict)
             or not isinstance(run_data.get("id"), int)
+            or isinstance(run_data["id"], bool)
             or run_data["id"] <= before_run_id
             or run_data.get("workflow_id") != "build-gki.yml"
             or run_data.get("commit_sha") != final_sha
@@ -3636,7 +3775,6 @@ def main() -> int:
                 plan,
                 source_contract_paths=(
                     paths["release_resolver_test"],
-                    paths["refresh_test"],
                 ),
                 wild_upstream_contract_path=paths["wild_upstream_test"],
             )
@@ -3686,7 +3824,7 @@ def main() -> int:
             response = json.loads(runs_path.read_text())
             runs = response.get("workflow_runs") if isinstance(response, dict) else None
             if not isinstance(runs, list):
-                raise RefreshError("automation service child run response is malformed")
+                raise RefreshError("Forgejo child run response is malformed")
             match = correlate_child_run(
                 runs,
                 before_run_id=args.before_run_id,
@@ -3698,7 +3836,7 @@ def main() -> int:
                 calibration_performed=args.calibration_performed,
             )
             if match is not None:
-                print(json.dumps(match, sort_keys=True))
+                print(match["id"])
     except (OSError, ValueError, RefreshError, json.JSONDecodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

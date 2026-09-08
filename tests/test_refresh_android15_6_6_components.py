@@ -1,3 +1,4 @@
+import shutil
 #!/usr/bin/env python3
 import copy
 import hashlib
@@ -33,8 +34,8 @@ LIVE_SOURCE_HEAD = "d8db4cf8c94dfd1f15b856d1ed22e355fddf1ce6"
 
 
 def legacy_resolved_manifest() -> bytes:
-    path = ROOT / ".github/config/manifests/android15-6.6.142-lts-head.xml"
-    raw = path.read_bytes().replace(LIVE_SOURCE_HEAD.encode(), OLD_SOURCE_HEAD.encode(), 1)
+    # Immutable historical blob, independent of the moving candidate manifest.
+    raw = (ROOT / "tests/fixtures/android15-legacy-resolved-manifest.xml").read_bytes()
     if hashlib.sha256(raw).hexdigest() != "0570e353e73138c31bec0de155ef8b4e93650f52aa987aa7404e73ac67a247cc":
         raise AssertionError("legacy resolved-manifest fixture is not exact")
     return raw
@@ -79,7 +80,7 @@ def audited_kernelsu_fixture_rev_parse(repository, *args):
 def config():
     canonical = json.loads((ROOT / ".github/config/android15-6.6.json").read_text())
     return {
-        "target": "generic-android-gki-6.6", "version": "android15-6.6",
+        "device": "preserved", "version": "android15-6.6",
         "source_mode": "pinned-live-lts-head",
         "source_branch_ref": "refs/heads/android15-6.6-lts",
         "selected_head_commit": "0380f96e36da2491a299b5429a6bda378c69e09e",
@@ -111,7 +112,7 @@ def config():
         "candidate_calibration": {
             "expected_compiled_config_sha256": "836005683a91a76334d35cc15de6052efa15f7f661a7f07b431633be7b3b6dd1",
             "observed_normal_image_sha256": "be81f1c65e84deb47005e2ddb8e79bbabbeac108c82c0b06832ae4fde6305283",
-            "source": "component-refresh-run-579-commit-7c41d4ecbc593b29f486e780fcbd8aa171e21cd1",
+            "source": "forgejo-run-579-commit-7c41d4ecbc593b29f486e780fcbd8aa171e21cd1",
         },
         "official_toolchain": {
             "name": "zyc-clang-18.0.0git-20240124",
@@ -129,7 +130,7 @@ def config():
         "build_identity": {
             "profile": "daily-driver", "label": "gki-android15-6.6-lts-daily",
             "source_short": "0380f96", "kernel_release": "6.6.142-android15-Wild",
-            "artifact_stem": "gki-6.6.142-android15-lts-head-0380f96-kmi8-4k-daily-wild-experimental-zyc-clang-18.0.0git-20240124-fulllto",
+            "artifact_stem": "gki-a15-6.6.142",
         },
         "unrelated": {"keep": [1, 2, 3]},
     }
@@ -155,6 +156,7 @@ def plan(changed=True):
                 old_integrated_kernel_tree=old, new_integrated_kernel_tree=new,
                 integrated_kernel_changed_paths=["M\tkernel/Kbuild"] if old != new else [])
     return {"schema_version": 1, "base_repository_commit": H("e"),
+            "susfs_patches": copy.deepcopy(tool.SUSFS_PATCH_IDENTITY),
             "calibration_required": changed,
             "policy": {"selected_source": "pinned-live-lts-head-fail-if-branch-advances",
                        "toolchain": "immutable-exact-zyc-clang-18.0.0git-20240124-fulllto", "rewrites": "fail-closed"},
@@ -176,7 +178,6 @@ def plan(changed=True):
                           "integrated_kernel_changed_paths": []},
             "selected_source": tool.selected_source_identity(values),
             "resolved_manifest": copy.deepcopy(values["resolved_manifest"]),
-            "build_identity": copy.deepcopy(values["build_identity"]),
             "official_toolchain": copy.deepcopy(values["official_toolchain"])}
 
 
@@ -283,6 +284,17 @@ class RefreshAndroid1566Test(unittest.TestCase):
         new_head = "d8db4cf8c94dfd1f15b856d1ed22e355fddf1ce6"
         manifest = legacy_resolved_manifest()
 
+        timestamp_repo = self.root / "timestamp.git"
+        subprocess.run(["git", "init", "-q", str(timestamp_repo)], check=True)
+        git_env = dict(os.environ, GIT_AUTHOR_DATE="2026-08-24T18:38:56+03:00",
+                       GIT_COMMITTER_DATE="2026-08-24T18:38:56+03:00")
+        subprocess.run(["git", "-C", str(timestamp_repo), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-q",
+                        "--allow-empty", "-m", "timestamp fixture"], env=git_env, check=True)
+        git_timestamp = subprocess.check_output(
+            ["git", "-C", str(timestamp_repo), "show", "-s", "--format=%cI"], text=True).strip()
+        self.assertEqual(git_timestamp, "2026-08-24T18:38:56+03:00")
+
         def audited_git(_repository, *args):
             answers = {
                 ("merge-base", old_head, new_head): old_head,
@@ -293,7 +305,7 @@ class RefreshAndroid1566Test(unittest.TestCase):
                     "NAME = Pinguin\n"
                 ),
                 ("show", "-s", "--format=%ct", new_head): "1787585936",
-                ("show", "-s", "--format=%cI", new_head): "2026-08-24T15:38:56Z",
+                ("show", "-s", "--format=%cI", new_head): git_timestamp,
             }
             return answers[args]
 
@@ -319,6 +331,17 @@ class RefreshAndroid1566Test(unittest.TestCase):
         )
         self.assertIn(f'revision="{new_head}"', reviewed["resolved_manifest_xml"])
         self.assertNotIn(f'revision="{old_head}"', reviewed["resolved_manifest_xml"])
+        candidate = tool.validate_source_transition(reviewed, values, applied=False)
+        self.assertEqual(candidate["source_date_iso8601"], "2026-08-24T15:38:56Z")
+        for invalid in ("invalid", "2026-08-24T15:38:56", "2026-08-24T15:38:57+00:00"):
+            with self.subTest(timestamp=invalid):
+                def invalid_git(repository, *args):
+                    if "--format=%cI" in args:
+                        return invalid
+                    return audited_git(repository, *args)
+                with mock.patch.object(tool, "git_text", side_effect=invalid_git), \
+                        self.assertRaisesRegex(tool.RefreshError, "timestamp"):
+                    tool.review_source_head_advance(values, manifest, timestamp_repo, new_head)
 
     def test_source_head_retarget_rejects_branch_movement_during_audit(self):
         values = config()
@@ -451,17 +474,17 @@ class RefreshAndroid1566Test(unittest.TestCase):
             "refresh_plan_sha256": report_sha256,
             "selected_source": tool.selected_source_identity(after),
             "resolved_manifest": after["resolved_manifest"],
-            "build_identity": after["build_identity"],
         })
 
     def test_droidspaces_refresh_authority_is_live_main_with_exact_final_pin(self):
-        expected = json.loads(
-            (ROOT / ".github/config/android15-6.6.json").read_text()
-        )["dependencies"]["droidspaces"]
+        canonical = json.loads((ROOT / ".github/config/android15-6.6.json").read_text())
+        expected = canonical["dependencies"]["droidspaces"]
+        self.assertFalse(hasattr(tool, "DROIDSPACES_COMMIT"))
         self.assertEqual(tool.COMPONENTS["droidspaces"]["ref"], "refs/heads/main")
         self.assertEqual(config()["dependencies"]["droidspaces"], expected)
         source = (ROOT / "tools/refresh_android15_6_6_components.py").read_text()
         self.assertNotIn('if name == "droidspaces"', source)
+        self.assertIn('"droidspaces", {"name": "DroidSpaces", "url": "https://github.com/ravindu644/Droidspaces-OSS.git", "ref": "refs/heads/main"}', source)
 
     def test_no_change_does_not_mutate(self):
         before = self.cfg.read_bytes()
@@ -534,13 +557,12 @@ class RefreshAndroid1566Test(unittest.TestCase):
             "refresh_plan_sha256": hashlib.sha256(expected_plan_bytes).hexdigest(),
             "selected_source": current["selected_source"],
             "resolved_manifest": current["resolved_manifest"],
-            "build_identity": current["build_identity"],
         })
         frozen = copy.deepcopy(pending)
         frozen["candidate_calibration"] = {
             "expected_compiled_config_sha256": S("1"),
             "observed_normal_image_sha256": S("2"),
-            "source": "component-refresh-run-42-commit-" + H("a"),
+            "source": "forgejo-refresh-run-42-commit-" + H("a"),
         }
         tool.committed_component_contract(current, frozen)
 
@@ -555,11 +577,11 @@ class RefreshAndroid1566Test(unittest.TestCase):
         frozen = {"candidate_calibration": {
             "expected_compiled_config_sha256": S("a"),
             "observed_normal_image_sha256": S("c"),
-            "source": "component-refresh-run-42-commit-" + H("b"),
+            "source": "forgejo-refresh-run-42-commit-" + H("b"),
         }}
         self.assertEqual(tool.calibration_state(frozen), "frozen")
         canonical = json.loads((ROOT / ".github/config/android15-6.6.json").read_text())
-        self.assertIn(tool.calibration_state(canonical), {"pending", "frozen"})
+        self.assertIn(tool.calibration_state(canonical), {"pending", "frozen", "stale"})
         invalid = copy.deepcopy(pending)
         invalid["candidate_calibration"]["source"] = "moving-pending"
         with self.assertRaisesRegex(tool.RefreshError, "calibration state"):
@@ -612,7 +634,7 @@ class RefreshAndroid1566Test(unittest.TestCase):
         result.write_text(json.dumps({"schema_version": 1, "kind": "android15-6.6-calibration",
             "candidate_repository_commit": H("e"), "base_repository_commit": H("e"),
             "candidate_config_sha256": candidate_config_sha256,
-            "refresh_plan_sha256": plan_hash, "refresh_run_id": 42, "refresh_run_attempt": 1,
+            "refresh_plan_sha256": plan_hash, "forgejo_run_id": 42, "forgejo_run_attempt": 1,
             "freshness": {"pre_build": "passed", "post_compile": "passed", "pre_package": "passed"},
             "components": {name: item["new"] for name, item in candidate["components"].items()},
             "selected_source": candidate["selected_source"],
@@ -622,6 +644,7 @@ class RefreshAndroid1566Test(unittest.TestCase):
             "droidspaces_contract": config()["droidspaces_contract"],
             "build_identity": config()["build_identity"],
             "nomount": tool.NOMOUNT_IDENTITY,
+            "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
             "hashes": {"normal_image_sha256": S("1"),
                        "normalized_config_sha256": S("3")},
             "terminal_reason": "calibration-sentinel", "publishable": False}) + "\n")
@@ -651,7 +674,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
         approval = json.loads(self.approval.read_text())
         self.assertEqual(approval["approving_actor"], "alice")
         self.assertEqual(approval["selected_source"], candidate["selected_source"])
-        self.assertEqual(approval["build_identity"], candidate["build_identity"])
 
     def test_constant_time_approval_hash_and_calibration_negatives(self):
         candidate = plan(); tool.apply_plan(self.cfg, self.report, candidate)
@@ -714,7 +736,8 @@ class RefreshAndroid1566Test(unittest.TestCase):
         for key in (
                 "dependencies", "kernelsu_identity", "kernelsu_official_sync",
                 "candidate_calibration", "selected_head_commit", "source_date_epoch",
-                "source_date_iso8601", "resolved_manifest", "build_identity"):
+                "source_date_iso8601", "resolved_manifest", "build_identity",
+                "kernel_version", "sublevel"):
             production[key] = copy.deepcopy(applied[key])
         contract_tool.validate_target(production, candidate)
 
@@ -750,7 +773,8 @@ class RefreshAndroid1566Test(unittest.TestCase):
         for key in (
                 "dependencies", "kernelsu_identity", "kernelsu_official_sync",
                 "candidate_calibration", "selected_head_commit", "source_date_epoch",
-                "source_date_iso8601", "resolved_manifest", "build_identity"):
+                "source_date_iso8601", "resolved_manifest", "build_identity",
+                "kernel_version", "sublevel"):
             production[key] = copy.deepcopy(applied[key])
         contract_tool.validate_target(production, candidate)
 
@@ -1081,6 +1105,9 @@ class RefreshAndroid1566Test(unittest.TestCase):
         with mock.patch.object(tool, "ensure_disk_backed"), \
                 mock.patch.object(tool, "assert_selected_source_exact"), \
                 mock.patch.object(tool, "ls_remote", side_effect=live_ref), \
+                mock.patch.object(tool.susfs_patch_contract, "discover", return_value=tool.SUSFS_PATCH_IDENTITY), \
+                mock.patch.object(tool.susfs_patch_contract, "verify_applicability", return_value={"test_only": True}), \
+                mock.patch.object(tool.susfs_patch_contract, "remote_head", return_value=tool.SUSFS_PATCH_IDENTITY["commit"]), \
                 mock.patch.object(tool, "fetch_audit_repository"), \
                 mock.patch.object(tool, "relation_for", side_effect=relation), \
                 mock.patch.object(

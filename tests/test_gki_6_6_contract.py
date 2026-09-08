@@ -11,7 +11,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = ROOT / ".github/config/android15-6.6.json"
 TOOL = ROOT / "tools/gki_6_6_contract.py"
-WORK = ROOT / "tests" / f".gki-6.6-contract-test-{os.getpid()}"
+WORK = pathlib.Path(os.environ.get("TMPDIR", ROOT / "tests")) / f".gki-6.6-contract-test-{os.getpid()}"
 
 SPEC = importlib.util.spec_from_file_location("gki_6_6_contract", TOOL)
 if SPEC is None or SPEC.loader is None:

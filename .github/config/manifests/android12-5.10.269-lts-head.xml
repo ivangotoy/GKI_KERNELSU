@@ -5,7 +5,7 @@
   <default remote="aosp" revision="master-kernel-build-2021" sync-j="4"/>
 
   <project name="kernel/build" path="build" revision="dbfab7e0de2e04316b526ef938b1140d7a5fd40d" upstream="master-kernel-build-2021" dest-branch="master-kernel-build-2021"/>
-  <project name="kernel/common" path="common" revision="0f5ad2fa63ab5634b4f66a9b501ced6b7e501f92" upstream="android12-5.10-lts" dest-branch="android12-5.10-lts"/>
+  <project name="kernel/common" path="common" revision="47f3be4bebff8671abd30840f753d09c358f032b" upstream="android12-5.10-lts" dest-branch="android12-5.10-lts"/>
   <project name="kernel/common-modules/virtual-device" path="common-modules/virtual-device" revision="a89e3169b6f22716d9b9c80fd1e0034bfd3fd492" upstream="android12-5.10" dest-branch="android12-5.10"/>
   <project name="kernel/configs" revision="c10b7ea022edc356d37c092d7ca46bcb860f8a90" upstream="master-kernel-build-2021" dest-branch="master-kernel-build-2021"/>
   <project name="kernel/hikey-modules" path="hikey-modules" revision="2e97927f068cd9d92a4b8039ef64c4467ca8985b" upstream="android12-5.10" dest-branch="android12-5.10"/>

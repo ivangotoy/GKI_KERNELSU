@@ -7,7 +7,7 @@ readonly WORKSPACE
 readonly HOST_HOME="${HOME:?HOME must be set}"
 readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
 readonly KERNEL_CACHE="${GKI_KERNEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/kernel-5.10}"
-readonly TOOLCHAIN_CACHE="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain}"
+readonly TOOLCHAIN_CACHE="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain/zyc17}"
 readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:-${HOST_CACHE_ROOT}/gki/sandbox-5.10-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}-$$}"
 readonly SANDBOX_HOMES="${SANDBOX_ROOT}/homes"
 readonly SANDBOX_HOME="${SANDBOX_HOMES}/gki"
@@ -18,6 +18,8 @@ readonly TRUST_ROOT="${SANDBOX_ROOT}/trust"
 readonly BOUND_PLAN_COPY="${TRUST_ROOT}/refresh-plan.json"
 readonly SANDBOX_PLAN="/review/refresh-plan.json"
 readonly SANDBOX_RESULT="/review/output/calibration.json"
+readonly PATCH_REJECTS_ROOT="${GKI_PATCH_REJECTS_ROOT:-}"
+readonly SANDBOX_PATCH_REJECTS="/review/patch-rejects"
 
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -54,6 +56,11 @@ reject_credentials() {
   done
 }
 
+[[ -n "${GKI_CCACHE_DIR:-}" ]] || fail "compiler cache is required; refusing uncached fallback"
+[[ "$GKI_CCACHE_DIR" = /* && -d "$GKI_CCACHE_DIR" && ! -L "$GKI_CCACHE_DIR" && -O "$GKI_CCACHE_DIR" ]] ||
+  fail "compiler cache directory is missing or unsafe"
+[[ "${GKI_CCACHE_EXPECT_EMPTY:-}" == true || "${GKI_CCACHE_EXPECT_EMPTY:-}" == false ]] ||
+  fail "compiler cache initial-state contract is missing"
 command -v bwrap >/dev/null || fail "bubblewrap is required"
 command -v findmnt >/dev/null || fail "findmnt is required"
 [[ "$(git -C "$WORKSPACE" rev-parse --show-toplevel)" == "$WORKSPACE" ]] ||
@@ -71,15 +78,34 @@ reject_ram_backed "$KERNEL_CACHE"
 reject_ram_backed "$TOOLCHAIN_CACHE"
 reject_ram_backed "$HOST_HOME"
 
+PATCH_REJECT_ARGS=()
+PATCH_REJECT_ENV_ARGS=()
+if [[ -n "$PATCH_REJECTS_ROOT" ]]; then
+  [[ "$PATCH_REJECTS_ROOT" = /* && ! -L "$PATCH_REJECTS_ROOT" ]] ||
+    fail "patch-reject staging path is unsafe"
+  case "$PATCH_REJECTS_ROOT/" in
+    "$SANDBOX_ROOT/"*) fail "patch-reject staging cannot be inside the disposable sandbox" ;;
+  esac
+  install -d -m 700 -- "$PATCH_REJECTS_ROOT"
+  [[ -d "$PATCH_REJECTS_ROOT" && -O "$PATCH_REJECTS_ROOT" ]] ||
+    fail "patch-reject staging directory is unsafe"
+  [[ -z "$(find "$PATCH_REJECTS_ROOT" -mindepth 1 -print -quit)" ]] ||
+    fail "patch-reject staging directory is not empty"
+  reject_ram_backed "$PATCH_REJECTS_ROOT"
+  PATCH_REJECT_ARGS=("--bind" "$PATCH_REJECTS_ROOT" "$SANDBOX_PATCH_REJECTS")
+  PATCH_REJECT_ENV_ARGS=(--setenv GKI_PATCH_REJECTS_DIR "$SANDBOX_PATCH_REJECTS")
+fi
+
 cleanup() {
-  rm -rf -- "$TRUST_ROOT" "$SANDBOX_ROOT"
+  rm -rf -- "$SANDBOX_ROOT"
 }
+mkdir -- "$SANDBOX_ROOT" || fail "sandbox root already exists or cannot be acquired"
 trap cleanup EXIT
 
-[[ ! -e "$SANDBOX_ROOT" ]] || fail "sandbox root already exists"
 mkdir -p -- \
-  "$SANDBOX_HOME/.cache/gki/kernel-5.10" \
-  "$SANDBOX_HOME/.cache/gki/toolchain" \
+  "$SANDBOX_HOME/Downloads/$(basename "$WORKSPACE")" \
+  "$SANDBOX_HOME/Downloads/GKI-toolchain-cache" \
+  "$SANDBOX_HOME/gki-kernel-cache" \
   "$SANDBOX_TMP" \
   "$SANDBOX_TOOLCHAIN_UPPER" \
   "$SANDBOX_TOOLCHAIN_WORK" \
@@ -145,8 +171,6 @@ if [[ -n "${GKI_CCACHE_DIR:-}" ]]; then
   [[ "${GKI_CCACHE_EXPECT_EMPTY:-}" == true || "${GKI_CCACHE_EXPECT_EMPTY:-}" == false ]] ||
     fail "compiler cache initial-state contract is missing"
   reject_ram_backed "$GKI_CCACHE_DIR"
-  [[ "$(ccache --version | sed -n '1s/^ccache version //p')" == 4.13.6 ]] ||
-    fail "ccache 4.13.6 is required"
   if [[ "$GKI_CCACHE_EXPECT_EMPTY" == true ]]; then
     [[ -z "$(find "$GKI_CCACHE_DIR" -mindepth 1 -print -quit)" ]] ||
       fail "first compiler-cache build did not receive an empty cache"
@@ -154,6 +178,14 @@ if [[ -n "${GKI_CCACHE_DIR:-}" ]]; then
     [[ -n "$(find "$GKI_CCACHE_DIR" -mindepth 1 -print -quit)" ]] ||
       fail "cached compiler build did not reuse a populated cache"
   fi
+  # Use disposable disk scratch: the supplied cache must remain empty until
+  # setup_compiler_cache checks its initial state inside the sandbox.
+  mkdir -p -m 700 -- "$SANDBOX_ROOT/ccache-probe/tmp"
+  CCACHE_DIR="$SANDBOX_ROOT/ccache-probe" \
+    CCACHE_TEMPDIR="$SANDBOX_ROOT/ccache-probe/tmp" \
+    CCACHE_BASEDIR="$HOST_HOME" CCACHE_COMPILERCHECK=content CCACHE_NOHASHDIR=true \
+    python3 "$WORKSPACE/tools/ccache_contract.py" /usr/bin/ccache >/dev/null ||
+    fail "ccache required-interface preflight failed; refusing uncached fallback"
   CCACHE_BIND_ARGS=("--bind" "$GKI_CCACHE_DIR" "/review/ccache")
   CCACHE_ENV_ARGS=(
     --setenv GKI_CCACHE_DIR /review/ccache
@@ -170,6 +202,7 @@ for path in /etc/ssl /etc/ca-certificates /etc/pki /etc/resolv.conf /etc/hosts \
   [[ -e "$path" ]] && ETC_ARGS+=(--ro-bind "$path" "$path")
 done
 
+NOMOUNT_CACHE="$(python3 "$WORKSPACE/tools/nomount_contract.py" cache-dir "$WORKSPACE/.github/config/nomount.json")"
 set +e
 bwrap \
   --die-with-parent \
@@ -191,12 +224,14 @@ bwrap \
   "${RESULT_BIND_ARGS[@]}" \
   "${CACHE_REFERENCE_ARGS[@]}" \
   "${CCACHE_BIND_ARGS[@]}" \
+  "${PATCH_REJECT_ARGS[@]}" \
   "--ro-bind" "$KERNEL_CACHE" "/home/gki/.cache/gki/kernel-5.10" \
   "--overlay-src" "$TOOLCHAIN_CACHE" \
-  "--overlay" "$SANDBOX_TOOLCHAIN_UPPER" "$SANDBOX_TOOLCHAIN_WORK" "/home/gki/.cache/gki/toolchain" \
+  "--overlay" "$SANDBOX_TOOLCHAIN_UPPER" "$SANDBOX_TOOLCHAIN_WORK" "/home/gki/.cache/gki/toolchain/zyc17" \
   "--bind" "$SANDBOX_TMP" "/tmp" \
   --proc /proc \
   --dev /dev \
+  --ro-bind "$NOMOUNT_CACHE" /review/nomount-cache \
   --clearenv \
   --setenv HOME /home/gki \
   --setenv TMPDIR /tmp \
@@ -208,15 +243,17 @@ bwrap \
   --setenv SHELL /bin/bash \
   --setenv CI true \
   --setenv PYTHONDONTWRITEBYTECODE 1 \
+  --setenv GKI_NOMOUNT_CACHE_DIR /review/nomount-cache \
   --setenv GITHUB_TOKEN "" \
-  --setenv GKI_AUTOMATION_TOKEN "" \
+  --setenv FORGEJO_TOKEN "" \
   --setenv GITHUB_WORKSPACE "$WORKSPACE" \
   --setenv GITHUB_RUN_ID "${GITHUB_RUN_ID:-0}" \
   --setenv GITHUB_RUN_ATTEMPT "${GITHUB_RUN_ATTEMPT:-1}" \
-  --setenv GKI_KERNEL_CACHE_DIR /home/gki/.cache/gki/kernel-5.10 \
-  --setenv GKI_TOOLCHAIN_CACHE_DIR /home/gki/.cache/gki/toolchain \
+  "${PATCH_REJECT_ENV_ARGS[@]}" \
   "${CALIBRATION_ENV_ARGS[@]}" \
   "${CACHE_REFERENCE_ENV_ARGS[@]}" \
+  --setenv GKI_KERNEL_CACHE_DIR /home/gki/.cache/gki/kernel-5.10 \
+  --setenv GKI_TOOLCHAIN_CACHE_DIR /home/gki/.cache/gki/toolchain/zyc17 \
   "${CCACHE_ENV_ARGS[@]}" \
   --chdir "$WORKSPACE" \
   /usr/bin/bash -c 'set -Euo pipefail; reject(){ ! git config --show-origin --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null | grep .; }; reject || exit 97; /usr/bin/bash ./build-gki-5.10.sh; rc=$?; reject || exit 98; exit "$rc"'

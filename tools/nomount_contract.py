@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Validate and stage the exact shared NoMount v2.0.0 contract."""
+"""Validate and stage the exact shared NoMount dev snapshot contract."""
 
+import os
+import re
+import tempfile
 import hashlib
 import json
 import pathlib
@@ -12,20 +15,30 @@ import zipfile
 
 
 EXPECTED_CONTRACT = {
-    "schema_version": 1,
+    "schema_version": 2,
     "repository": "https://github.com/maxsteeel/nomount.git",
-    "tag": "v2.0.0",
-    "tag_ref": "refs/tags/v2.0.0",
-    "commit": "b8d268353b4e7ecc53c67d1816a626b7d6579201",
-    "kernel_source_tree": "f092832e80ea071eb4be31eab02c68d7897cca3e",
-    "module_asset_url": (
-        "https://github.com/maxsteeel/nomount/releases/download/v2.0.0/"
-        "NoMount-v2.0.0-release.zip"
-    ),
-    "module_asset_sha256": (
-        "874d4c97d2b44a675f23edeadba27739e2f6a2a76ae1021a03dc699fc80817e2"
-    ),
-    "module_artifact_name": "NoMount-v2.0.0-release",
+    "source_ref": "refs/heads/dev",
+    "commit": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
+    "kernel_source_tree": "15981d75406f840d408bad5edfcd2b2352e91929",
+    "module_asset_path": "resources/nomount/NoMount-v2.0.0-dev-f7f7caa-411.zip",
+    "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/34186834674/NoMount-v2.0.0-dev-f7f7caa-411.zip",
+    "module_asset_sha256": "9dab72bb9240bddd0b561e1e4e08c0983180c86f543a04cb373dd51e6ba24c85",
+    "module_asset_size": 245686,
+    "module_artifact_name": "NoMount-v2.0.0-dev-f7f7caa-411",
+    "module_properties": {
+        "id": "nomount",
+        "metamodule": "true",
+        "version": "v2.0.0 (411-f7f7caa-dev)",
+        "versionCode": "411"
+    },
+    "module_build": {
+        "run_id": 34186834674,
+        "artifact_id": 10040822242,
+        "run_url": "https://github.com/maxsteeel/nomount/actions/runs/34186834674",
+        "head_sha": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
+        "head_branch": "dev",
+        "conclusion": "success"
+    }
 }
 MAKEFILE_ENTRY = "obj-$(CONFIG_NOMOUNT) += nomount/"
 KCONFIG_ENTRY = 'source "fs/nomount/Kconfig"'
@@ -41,14 +54,88 @@ class ContractError(RuntimeError):
     pass
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ContractError(f"duplicate NoMount contract key: {key}")
+        result[key] = value
+    return result
+
+
+def is_exact_contract(data: dict) -> bool:
+    # JSON representation also distinguishes integer IDs from bools/floats.
+    return isinstance(data, dict) and json.dumps(data, sort_keys=True) == json.dumps(
+        EXPECTED_CONTRACT, sort_keys=True
+    )
+
+
 def load_contract(path: pathlib.Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object)
     except (OSError, json.JSONDecodeError) as error:
         raise ContractError(f"cannot read NoMount contract: {error}") from error
-    if data != EXPECTED_CONTRACT:
-        raise ContractError("NoMount identity is not the exact pinned v2.0.0 release")
+    if not is_exact_contract(data):
+        raise ContractError("NoMount identity is not the exact pinned dev snapshot")
     return data
+
+
+def pending_identity_label(contract: dict) -> str:
+    digest = hashlib.sha256(json.dumps(contract, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return f"nomount-{contract['commit'][:7]}-{digest}-pending"
+
+
+def cache_root() -> pathlib.Path:
+    """Resolve only the explicit public user cache; never download during import."""
+    default = pathlib.Path(os.environ.get("XDG_CACHE_HOME", str(pathlib.Path.home() / ".cache"))) / "gki/nomount"
+    root = pathlib.Path(os.environ.get("GKI_NOMOUNT_CACHE_DIR", str(default)))
+    if not root.is_absolute() or root.resolve() != root:
+        raise ContractError("NoMount cache must be absolute and free of symlinks")
+    parent = root
+    while not parent.exists():
+        parent = parent.parent
+    fs = subprocess.check_output(["findmnt", "-n", "-o", "FSTYPE", "--target", str(parent)], text=True).strip()
+    source = subprocess.check_output(["findmnt", "-n", "-o", "SOURCE", "--target", str(parent)], text=True).strip().split("[", 1)[0]
+    if fs not in ("ext4", "xfs") or not re.fullmatch(r"/dev/(?:nvme[0-9]+n[0-9]+p[0-9]+|sd[a-z]+[0-9]+|vd[a-z]+[0-9]+|mmcblk[0-9]+p[0-9]+)", os.path.realpath(source)):
+        raise ContractError("NoMount cache must use a supported physical disk filesystem")
+    return root
+
+
+def cached_asset(contract: dict) -> pathlib.Path:
+    if not is_exact_contract(contract):
+        raise ContractError("unvalidated NoMount contract")
+    root = cache_root()
+    asset = root / pathlib.PurePosixPath(contract["module_asset_path"]).name
+    if root.is_symlink() or asset.is_symlink() or not asset.is_file():
+        raise ContractError("NoMount prerequisite missing or unsafe; run tools/nomount_contract.py fetch .github/config/nomount.json")
+    if root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o022:
+        raise ContractError("NoMount cache must be owned and not writable by others")
+    verify_module_asset(contract, asset)
+    return asset
+
+
+def fetch_asset(contract: dict) -> pathlib.Path:
+    """Explicit setup operation: download exactly the upstream pin into disk cache."""
+    if not is_exact_contract(contract):
+        raise ContractError("unvalidated NoMount contract")
+    root = cache_root()
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o022:
+        raise ContractError("NoMount cache must be owned and not writable by others")
+    target = root / pathlib.PurePosixPath(contract["module_asset_path"]).name
+    if target.exists() or target.is_symlink():
+        return cached_asset(contract)
+    # curl refuses non-HTTPS redirects; the bounded result is checked before installation.
+    with tempfile.TemporaryDirectory(prefix="fetch-", dir=root) as directory:
+        download = pathlib.Path(directory) / "module.zip"
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                        "--proto", "=https", "--proto-redir", "=https", "--max-time", "120",
+                        "--max-filesize", str(contract["module_asset_size"]),
+                        "--output", str(download), contract["module_asset_url"]], check=True)
+        verify_module_asset(contract, download)
+        # Hard-link installation refuses overwriting a concurrent or existing input.
+        os.link(download, target)
+    return cached_asset(contract)
 
 
 def source_git_identity(repository: pathlib.Path) -> tuple[str, str]:
@@ -61,18 +148,23 @@ def source_git_identity(repository: pathlib.Path) -> tuple[str, str]:
             text=True,
         ).strip()
         dirty = subprocess.check_output(
-            ["git", "-C", str(repository), "status", "--porcelain", "--untracked-files=all"],
+            ["git", "-C", str(repository), "status", "--porcelain", "--untracked-files=all", "--ignored=matching"],
             text=True,
+        )
+        index_flags = subprocess.check_output(
+            ["git", "-C", str(repository), "ls-files", "-v"], text=True
         )
     except (OSError, subprocess.CalledProcessError) as error:
         raise ContractError(f"cannot verify NoMount checkout: {error}") from error
     if dirty:
         raise ContractError("NoMount source checkout is dirty")
+    if any(line[:1] != "H" for line in index_flags.splitlines()):
+        raise ContractError("NoMount source index hides tracked changes")
     return head, source_tree
 
 
 def verify_source(contract: dict, repository: pathlib.Path, kernel_root: pathlib.Path) -> None:
-    if contract != EXPECTED_CONTRACT:
+    if not is_exact_contract(contract):
         raise ContractError("unvalidated NoMount contract")
     head, source_tree = source_git_identity(repository)
     if head != contract["commit"]:
@@ -146,6 +238,9 @@ def validate_module_structure(path: pathlib.Path) -> None:
                     or ".." in pure.parts
                     or "\\" in name
                     or name.endswith("/")
+                    or str(pure) != name
+                    or ":" in name
+                    or "\x00" in info.orig_filename
                 ):
                     raise ContractError(f"unsafe NoMount module ZIP path: {name}")
                 if pure.suffix.lower() == ".zip":
@@ -161,27 +256,29 @@ def validate_module_structure(path: pathlib.Path) -> None:
             if archive.testzip() is not None:
                 raise ContractError("NoMount module ZIP CRC validation failed")
             properties = _module_properties(archive)
-            if properties.get("id") != "nomount":
-                raise ContractError("NoMount module id is not nomount")
-            if properties.get("metamodule") != "true":
-                raise ContractError("NoMount module is not metamodule=true")
-            if properties.get("version") != "v2.0.0":
-                raise ContractError("NoMount module version is not v2.0.0")
+            for key, expected in EXPECTED_CONTRACT["module_properties"].items():
+                if properties.get(key) != expected:
+                    raise ContractError(f"NoMount module {key} is not {expected}")
     except (OSError, zipfile.BadZipFile) as error:
         raise ContractError(f"invalid NoMount module ZIP: {error}") from error
 
 
 def verify_module_asset(contract: dict, archive: pathlib.Path) -> None:
-    if contract != EXPECTED_CONTRACT:
+    if not is_exact_contract(contract):
         raise ContractError("unvalidated NoMount contract")
     try:
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if archive.stat().st_size != contract["module_asset_size"]:
+            raise ContractError("NoMount module asset size differs from the pin")
+        payload = archive.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
     except OSError as error:
         raise ContractError(f"cannot read NoMount module asset: {error}") from error
     if digest != contract["module_asset_sha256"]:
         raise ContractError(
             f"NoMount module SHA-256 is {digest}, expected {contract['module_asset_sha256']}"
         )
+    if len(payload) != contract["module_asset_size"]:
+        raise ContractError("NoMount module size mismatch")
     validate_module_structure(archive)
 
 
@@ -207,13 +304,29 @@ def stage_module(contract: dict, archive: pathlib.Path, destination: pathlib.Pat
 def main(argv: list[str]) -> int:
     if len(argv) < 3:
         raise SystemExit(
-            "usage: nomount_contract.py validate CONTRACT | "
+            "usage: nomount_contract.py fetch CONTRACT | validate CONTRACT | "
             "verify-source CONTRACT REPOSITORY KERNEL_ROOT | "
-            "stage-module CONTRACT ARCHIVE DESTINATION"
+            "stage-module CONTRACT ARCHIVE DESTINATION | "
+            "stage-cached CONTRACT ARCHIVE_COPY DESTINATION"
         )
     command = argv[1]
     contract = load_contract(pathlib.Path(argv[2]))
+    if command == "cache-dir" and len(argv) == 3:
+        print(cached_asset(contract).parent)
+        return 0
+    if command == "fetch" and len(argv) == 3:
+        print(fetch_asset(contract))
+        return 0
     if command == "validate" and len(argv) == 3:
+        cached_asset(contract)
+        return 0
+    if command == "stage-cached" and len(argv) == 5:
+        asset = cached_asset(contract)
+        output = pathlib.Path(argv[3])
+        # Exclusive creation preserves an existing staging input.
+        with output.open("xb") as stream:
+            stream.write(asset.read_bytes())
+        stage_module(contract, output, pathlib.Path(argv[4]))
         return 0
     if command == "verify-source" and len(argv) == 5:
         verify_source(contract, pathlib.Path(argv[3]), pathlib.Path(argv[4]))

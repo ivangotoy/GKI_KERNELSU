@@ -14,6 +14,13 @@ import zipfile
 from typing import Any
 
 
+TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
+if TOOLS_DIR not in sys.path:
+    sys.path.insert(0, TOOLS_DIR)
+import nomount_contract
+import susfs_patch_contract
+
+
 class AuditError(RuntimeError):
     """Cached output differs from the clean-build evidence contract."""
 
@@ -29,7 +36,6 @@ POLICY = {
     "runtime_claim": False,
 }
 ROOT_SYMBOLS = {"CONFIG_NOMOUNT", "CONFIG_KSU", "CONFIG_KSU_SUSFS", "CONFIG_BBG"}
-NOMOUNT_KEYS = {"schema_version", "repository", "tag", "tag_ref", "commit", "kernel_source_tree", "module_artifact_name", "module_asset_url", "module_asset_sha256"}
 
 
 def _load_json(path: pathlib.Path) -> dict[str, Any]:
@@ -175,16 +181,17 @@ def _validate_feature_audit(value: Any) -> dict[str, Any]:
     return audit
 
 
+def _validate_susfs(value):
+    expected = susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1])
+    if value != expected:
+        raise AuditError("cache snapshot susfs_patches identity mismatch")
+    return value
+
+
 def _validate_nomount(value: Any) -> dict[str, Any]:
-    identity = _expect_dict(value, NOMOUNT_KEYS, "nomount_identity")
-    if identity["schema_version"] != 1 or identity["repository"] != "https://github.com/maxsteeel/nomount.git" or identity["tag"] != "v2.0.0" or identity["tag_ref"] != "refs/tags/v2.0.0":
-        raise AuditError("cache snapshot nomount_identity policy is invalid")
-    for key in ("commit", "kernel_source_tree"):
-        if not isinstance(identity[key], str) or COMMIT_RE.fullmatch(identity[key]) is None:
-            raise AuditError(f"cache snapshot nomount_identity {key} is invalid")
-    if not isinstance(identity["module_asset_sha256"], str) or SHA256_RE.fullmatch(identity["module_asset_sha256"]) is None or not isinstance(identity["module_artifact_name"], str) or not identity["module_artifact_name"] or not isinstance(identity["module_asset_url"], str) or not identity["module_asset_url"].startswith("https://"):
-        raise AuditError("cache snapshot nomount_identity module identity is invalid")
-    return identity
+    if not nomount_contract.is_exact_contract(value):
+        raise AuditError("cache snapshot nomount_identity is not the shared exact snapshot")
+    return value
 
 
 def _validate_wild(value: Any) -> dict[str, Any]:
@@ -205,12 +212,12 @@ def _validate_wild(value: Any) -> dict[str, Any]:
     observed_disabled = contract["observed_disabled"]
     valid_symbol_list = lambda items: (
         isinstance(items, list)
-        and bool(items)
         and len(items) == len(set(items))
         and all(isinstance(item, str) and CONFIG_RE.fullmatch(item) for item in items)
     )
     if (
         contract["status"] != "satisfied"
+        or not required_builtin
         or not valid_symbol_list(required_builtin)
         or not valid_symbol_list(required_disabled)
         or set(required_builtin) & set(required_disabled)
@@ -226,13 +233,14 @@ def _validate_wild(value: Any) -> dict[str, Any]:
 
 
 def _validate_compiled(compiled: Any) -> dict[str, Any]:
-    value = _expect_dict(compiled, {"config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "wild_full_contract"}, "compiled_config")
+    value = _expect_dict(compiled, {"config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract"}, "compiled_config")
     if not isinstance(value["config_sha256"], str) or SHA256_RE.fullmatch(value["config_sha256"]) is None:
         raise AuditError("cache snapshot config SHA-256 schema is invalid")
     _validate_selected_symbols(value["selected_symbols"])
     _validate_compiler_identity(value["compiler_identity"])
     _validate_feature_audit(value["feature_audit"])
     _validate_nomount(value["nomount_identity"])
+    _validate_susfs(value["susfs_patches"])
     _validate_wild(value["wild_full_contract"])
     return value
 
@@ -288,6 +296,7 @@ def _normalize_provenance(source: dict[str, Any]) -> dict[str, Any]:
             "susfs": dep("susfs", "SUSFS"),
             "baseband_guard": dep("baseband_guard", "Baseband-guard"),
             "nomount": _commit(nomount_commit, "nomount"),
+            "susfs_patches_sha256": susfs_patch_contract.identity_digest(_validate_susfs(deps.get("susfs_patches"))),
         },
         "selected_linker": {"version": linker["version"]},
     }
@@ -300,9 +309,15 @@ def _validate_provenance(value: Any) -> dict[str, Any]:
     _sha(provenance["image_sha256"], "Image")
     if not isinstance(provenance["kernel_release"], str) or not provenance["kernel_release"] or "\n" in provenance["kernel_release"]:
         raise AuditError("cache snapshot provenance kernel release is invalid")
-    deps = _expect_dict(provenance["dependencies"], {"kernelsu_next", "susfs", "baseband_guard", "nomount"}, "provenance.dependencies")
+    deps = _expect_dict(provenance["dependencies"], {"kernelsu_next", "susfs", "baseband_guard", "nomount", "susfs_patches_sha256"}, "provenance.dependencies")
     for key, commit in deps.items():
-        _commit(commit, key)
+        if key == "susfs_patches_sha256":
+            _sha(commit, key)
+            expected = susfs_patch_contract.identity_digest(susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1]))
+            if commit != expected:
+                raise AuditError("cache snapshot SUSFS patch provenance mismatch")
+        else:
+            _commit(commit, key)
     linker = _expect_dict(provenance["selected_linker"], {"version"}, "provenance.selected_linker")
     if not isinstance(linker["version"], str) or not linker["version"] or "\n" in linker["version"]:
         raise AuditError("cache snapshot provenance linker identity is invalid")
@@ -329,7 +344,7 @@ def _validate_package(package: Any) -> dict[str, Any]:
 
 def build_snapshot(compiled_config_path: pathlib.Path, provenance_path: pathlib.Path, package_path: pathlib.Path) -> dict[str, Any]:
     raw_compiled = _load_json(compiled_config_path)
-    compiled = {key: raw_compiled.get(key) for key in ("config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "wild_full_contract")}
+    compiled = {key: raw_compiled.get(key) for key in ("config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract")}
     snapshot = {"schema_version": 2, "policy": POLICY, "compiled_config": compiled, "provenance": _normalize_provenance(_load_json(provenance_path)), "package": _package_evidence(package_path)}
     _validate_snapshot_schema(snapshot)
     return snapshot

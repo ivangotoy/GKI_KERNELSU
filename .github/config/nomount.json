@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "repository": "https://github.com/maxsteeel/nomount.git",
+  "source_ref": "refs/heads/dev",
+  "commit": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
+  "kernel_source_tree": "15981d75406f840d408bad5edfcd2b2352e91929",
+  "module_asset_path": "resources/nomount/NoMount-v2.0.0-dev-f7f7caa-411.zip",
+  "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/34186834674/NoMount-v2.0.0-dev-f7f7caa-411.zip",
+  "module_asset_sha256": "9dab72bb9240bddd0b561e1e4e08c0983180c86f543a04cb373dd51e6ba24c85",
+  "module_asset_size": 245686,
+  "module_artifact_name": "NoMount-v2.0.0-dev-f7f7caa-411",
+  "module_properties": {
+    "id": "nomount",
+    "metamodule": "true",
+    "version": "v2.0.0 (411-f7f7caa-dev)",
+    "versionCode": "411"
+  },
+  "module_build": {
+    "run_id": 34186834674,
+    "artifact_id": 10040822242,
+    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/34186834674",
+    "head_sha": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
+    "head_branch": "dev",
+    "conclusion": "success"
+  }
+}
