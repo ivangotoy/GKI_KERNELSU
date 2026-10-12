@@ -11,10 +11,11 @@ That grant does **not** relicense third-party material. Files copied from, deriv
 | Component | Source | Use in this snapshot |
 |---|---|---|
 | WildKernels GKI KernelSU SUSFS | https://github.com/WildKernels/GKI_KernelSU_SUSFS | Upstream baseline and build logic; no repository-wide license was declared upstream when this snapshot was prepared. |
+| Android Clang prebuilts | https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 | Manifest-pinned official `clang-r510928` for Android 15; upstream toolchain terms apply. |
 | Android Common Kernel | https://android.googlesource.com/kernel/common | GKI 5.10 and 6.6 kernel source selected by the pinned manifests. |
 | KernelSU-Next | https://github.com/KernelSU-Next/KernelSU-Next | Kernel root integration. |
 | SUSFS | https://gitlab.com/simonpunk/susfs4ksu | Kernel filesystem-hiding integration. |
-| NoMount | https://github.com/maxsteeel/nomount | Built-in NoMount v2 integration. |
+| NoMount | https://github.com/maxsteeel/nomount | Built-in NoMount v2.1.0 integration. |
 | AnyKernel3 | https://github.com/osm0sis/AnyKernel3 | Flashable package framework. |
 | Baseband Guard | https://github.com/vc-teahouse/Baseband-guard | Baseband protection integration. |
 | DroidSpaces | https://github.com/ravindu644/Droidspaces-OSS | Namespace and container feature integration. |
@@ -26,6 +27,6 @@ Because the WildKernels upstream baseline did not declare a repository-wide lice
 
 ## NoMount and SUSFS source distribution
 
-NoMount module binaries, including `lkmloader`, are not bundled in this source snapshot or either kernel release ZIP. The exact upstream module is a separately fetched validation prerequisite; its URL, size and SHA-256 are documented in BUILDING.md and the unchanged NoMount contract. Fetching it does not grant a new license to third-party material. NoMount kernel source is fetched at the pinned upstream commit and retains its upstream terms.
+NoMount module binaries, including `lkmloader`, are not bundled in this source snapshot or either kernel release ZIP. The exact upstream module is a separately fetched validation prerequisite; its URL, size and SHA-256 are documented in BUILDING.md and the NoMount contract. Fetching it does not grant a new license to third-party material. NoMount kernel source is fetched at the pinned upstream commit and retains its upstream terms.
 
 The two bundled SUSFS coexistence patches come from https://gitlab.com/pershoot/susfs4ksu.git at commits `4f438ef502a64188a0c84cf1e86caa277583c4b9` and `4719dc0a051a7a3adaedeb59f95b841727be0b67`. Their original authorship headers and byte identities are retained; the contract records source commits, patch hashes and resulting blob identities. The original-contribution license does not relicense those patches or upstream source.

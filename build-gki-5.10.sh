@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WildKernels current changes reviewed through 29c6aaa7e25d12d87346446ba2db31c684659ba1 (2026-09-07).
+# WildKernels current changes reviewed through e0ecd61219baaa0c3eae821246e31136302fd0dc (2026-10-01).
 # Preserve compiler/Full-LTO, device, cache and single-Image exceptions; build/runtime evidence remains pending.
 set -Eeuo pipefail
 umask 022
@@ -16,12 +16,12 @@ readonly SUBLEVEL="269"
 readonly OS_PATCH_LEVEL="lts-head"
 readonly FEATURE_SET="FULL"
 readonly WILDKERNELS_FEATURE_REVIEW_COMMIT="785114abfa66dd8a86aa01a3f61a5942f238f3d7"
-readonly WILDKERNELS_UPDATES_THROUGH_COMMIT="29c6aaa7e25d12d87346446ba2db31c684659ba1"
+readonly WILDKERNELS_UPDATES_THROUGH_COMMIT="e0ecd61219baaa0c3eae821246e31136302fd0dc"
 readonly LTO_MODE="full"
 readonly KMI_GENERATION="9"
 readonly SOURCE_MODE="pinned-live-lts-head"
 readonly SOURCE_BRANCH_REF="refs/heads/android12-5.10-lts"
-readonly SELECTED_HEAD_COMMIT="47f3be4bebff8671abd30840f753d09c358f032b"
+readonly SELECTED_HEAD_COMMIT="d72835a035c6abebc8128a3850df7bac67eee580"
 readonly SELECTED_KERNEL_VERSION="5.10.269"
 readonly PATCHLEVEL_BASELINE_TAG="android12-5.10-2026-07_r1"
 readonly PATCHLEVEL_BASELINE_TAG_REF="refs/tags/android12-5.10-2026-07_r1"
@@ -30,26 +30,27 @@ readonly PATCHLEVEL_BASELINE_PEELED_COMMIT="b14525331e0d5d335b037d6ed17d40424ed4
 readonly MANIFEST_BRANCH="common-android12-5.10-lts"
 readonly MANIFEST_HEAD="f35a23f32bd0f831b07036b5d5e9ac11e715868e"
 readonly RESOLVED_MANIFEST_RELATIVE_PATH=".github/config/manifests/android12-5.10.269-lts-head.xml"
-readonly RESOLVED_MANIFEST_SHA256="de367d652dd7b5a88f42bac0fe056428484544edbef4ae869b5e27b7aa09323a"
+readonly RESOLVED_MANIFEST_SHA256="d2aecef180f37c88f7313ce1e2c4a8298bb6c00d577f3855dc1da6bf06f1d865"
 readonly RESOLVED_MANIFEST_PROJECT_COUNT="11"
-readonly KERNELSU_COMMIT="e04e94415d466349df24c43920967df25012fd58"
-readonly KERNELSU_BASE_COMMIT="e801e16b515e0c7be7c2eb6ca8be4d63551d4786"
-readonly EXPECTED_KERNELSU_VERSION="33260"
-readonly KERNELSU_TAG="v3.3.0"
-readonly KERNELSU_TAG_OBJECT="3b18216f71df189ab3d1b1ce0bdb21be1268e771"
-readonly KERNELSU_TAG_COMMIT="3b18216f71df189ab3d1b1ce0bdb21be1268e771"
+readonly KERNELSU_COMMIT="6929c16375c0bf71974bef3d79e48485a8d0d54a"
+readonly KERNELSU_BASE_COMMIT="0a77550cce8118d64528a2e7313e4b855914a452"
+readonly EXPECTED_KERNELSU_VERSION="33342"
+readonly KERNELSU_TAG="v3.4.1"
+readonly KERNELSU_TAG_OBJECT="8f902aeb16033024143ae36cf711df902cf02fae"
+readonly KERNELSU_TAG_COMMIT="8f902aeb16033024143ae36cf711df902cf02fae"
 readonly KERNELSU_OFFICIAL_REPOSITORY="https://github.com/KernelSU-Next/KernelSU-Next.git"
 readonly KERNELSU_OFFICIAL_BRANCH="dev"
+readonly KERNELSU_MANAGER_SOURCE_COMMIT="234f6e040fcbca18b16d2398e1aa225712ec99ad"
 readonly KERNELSU_MANAGER_WORKFLOW="build-manager-ci.yml"
 readonly KERNELSU_MANAGER_RUN_ID="31454435629"
 readonly KERNELSU_MANAGER_URL="https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/31454435629"
 readonly KERNELSU_SETUP_SHA256="bc4f9618deedded6b663d79b5eb72b85fd1e0a125b101201353d7bdbf581aae7"
-readonly SUSFS_COMMIT="7373f8d8cbaee0742d3a18b0ab44d0a51d32cf78"
+readonly SUSFS_COMMIT="82f08351fadb8b19dd6591bd14634d02ad832145"
 readonly KERNEL_PATCHES_COMMIT="e837952feeff6a9241211d6363ef0ceee4c51b93"
 readonly ANYKERNEL_COMMIT="e1e9dce98430c5c6f231f7094a8c7f4ecaf50948"
 readonly BASEBAND_GUARD_COMMIT="a54e0dc6cf0aff4dd87fec49644a02d2eb612905"
 readonly BASEBAND_GUARD_SETUP_SHA256="73d0474bb46b7e413da8f247af09b139e0d49dd8006d2b64fa9ef04676d630b7"
-readonly DROIDSPACES_COMMIT="77954561f559e13fa8839d464b1669a990fb8240"
+readonly DROIDSPACES_COMMIT="b48a01de6b7d5f346f7c5028ac7959ddb3561237"
 readonly FUSE_BPF_BACKPORT_SOURCE_COMMIT="f5f4199c102aa676998b42abff60d071385c1c0c"
 readonly FUSE_BPF_BACKPORT_5_10_BASE_COMMIT="88b7179fcdb59ade839972bb6042e2b986e7cd57"
 readonly FUSE_BPF_BACKPORT_5_10_TIP_COMMIT="0e2836ce690b97127589efde0178ebc0d6a918e4"
@@ -66,8 +67,8 @@ readonly PAHOLE_TAG="v1.31"
 readonly PAHOLE_TAG_REF="refs/tags/v1.31"
 readonly PAHOLE_TAG_OBJECT="4d202bc8faa53ada367b7ac5f10db9efc62ec898"
 readonly PAHOLE_COMMIT="1f2805b6eef104df3125143c949b391f6122e5b9"
-readonly FIXED_BUILD_DATE="2026-09-03 07:17:42 UTC"
-readonly FIXED_SOURCE_DATE_EPOCH="1788419862"
+readonly FIXED_BUILD_DATE="2026-10-06 20:12:34 UTC"
+readonly FIXED_SOURCE_DATE_EPOCH="1791317554"
 readonly CACHE_DIR="${GKI_KERNEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/kernel-5.10}"
 readonly TOOLCHAIN_NAME="zyc-clang-17.0.0-20230725"
 readonly TOOLCHAIN_REPOSITORY_COMMIT="5015c4dc17e5c46277781a21807c0c1a28f7d363"
@@ -83,10 +84,10 @@ readonly TOOLCHAIN_ARCHIVE_URL="https://github.com/ZyCromerZ/Clang/releases/down
 readonly OUTPUT_NAME="gki-a12-5.10.269.zip"
 readonly PROVENANCE_NAME="${OUTPUT_NAME%.zip}.provenance.json"
 readonly EXPECTED_KERNEL_RELEASE="5.10.269-android12-Wild"
-readonly CONFIG_HASH_CALIBRATION_SOURCE="forgejo-refresh-run-644-commit-a2d53b00f974dc5b9f0cfe355e8360dcd1259db7"
+readonly CONFIG_HASH_CALIBRATION_SOURCE="forgejo-refresh-run-777-commit-bd810fb914f7bb7beb6210f66414d049df80b000"
 readonly CALIBRATION_SHA256="0000000000000000000000000000000000000000000000000000000000000000"
-readonly EXPECTED_NORMAL_IMAGE_SHA256="fcde6b3691a0267a0129738f464b7cb95417e51d520a64f189661ca746596d76"
-readonly EXPECTED_NORMALIZED_CONFIG_SHA256="03ad226c92be5a82ad08baa7635d02b7817411e5ca359e59765a030e157a49e8"
+readonly EXPECTED_NORMAL_IMAGE_SHA256="834bd7e797a5b5c314254758893559b54056035e5fbebc25365d6a17f58c2559"
+readonly EXPECTED_NORMALIZED_CONFIG_SHA256="0311702843413325557c783403a4eb9fa4a60f338969f463b38a3371b50c039b"
 readonly CLEAN_FLAGS_COMMIT_SUBJECT="Wild: Clean Dirty Flag"
 readonly MAX_NETWORK_ATTEMPTS="5"
 readonly NETWORK_RETRY_DELAY="5"
@@ -94,11 +95,11 @@ readonly MAX_SYNC_ATTEMPTS="5"
 readonly INIT_TIMEOUT="5m"
 readonly SYNC_TIMEOUT="15m"
 readonly SYNC_RETRY_DELAY="5"
-readonly HOST_CLANG_SHA256="f974310b4ccab9484d1f42b6b837e155a4d248367a0f6418dbb915294445130b"
-readonly HOST_CLANGXX_SHA256="955bd814c506adcea90adb82ad5aca6c2271ce60db5519d702e7cd60818b39aa"
-readonly HOST_LLD_SHA256="aabfecb621bbf23625fffd8d21be00d8a928e60aba60298e1b32b70afd954bcf"
-readonly HOST_CLANG_VERSION="clang version 22.1.8"
-readonly HOST_LLD_VERSION="LLD 22.1.8 (compatible with GNU linkers)"
+readonly HOST_CLANG_SHA256="ea47045f5972b743ec57a6757e80cf3ddc652ee38929947051d9598bb489ff24"
+readonly HOST_CLANGXX_SHA256="fdc52142be6e833aceebde32e8bb40217ae1b499db695dc5571117ad589167f8"
+readonly HOST_LLD_SHA256="c6f5310961879d0fca51441ea0ea9aab3c1bbf59110bbe260d857ca732863f3a"
+readonly HOST_CLANG_VERSION="clang version 23.1.1"
+readonly HOST_LLD_VERSION="LLD 23.1.1 (compatible with GNU linkers)"
 readonly HOST_CC_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang"
 readonly HOST_CXX_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang++"
 
@@ -114,16 +115,23 @@ readonly BBG_CONTRACT_TOOL="${WORKSPACE}/tools/baseband-guard-contract.py"
 readonly NOMOUNT_CONTRACT="${WORKSPACE}/.github/config/nomount.json"
 readonly NOMOUNT_CONTRACT_TOOL="${WORKSPACE}/tools/nomount_contract.py"
 readonly KERNEL_PATCHES_FRESHNESS_TOOL="${WORKSPACE}/tools/kernel_patches_semantic_freshness.py"
-BUILD_DIR="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-5.10.269-lts-head-47f3be4-zyc-clang17-fulllto}"
+BUILD_DIR="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-5.10.269-lts-head-d72835a-zyc-clang17-fulllto}"
+if [[ "${1:-}" == --source-only ]]; then
+  [[ "$#" == 2 ]] || { echo 'ERROR: --source-only requires a new disk directory' >&2; exit 1; }
+  BUILD_DIR="$2"
+fi
+readonly SOURCE_ONLY="$([[ "${1:-}" == --source-only ]] && echo 1 || echo 0)"
 readonly BUILD_DIR
 readonly CLEANUP_BUILD_DIR_ALLOWLIST="$BUILD_DIR"
+if [[ "$SOURCE_ONLY" == 0 ]]; then
 case "$BUILD_DIR" in
-  /*/gki-build-5.10.269-lts-head-47f3be4-zyc-clang17-fulllto) ;;
+  /*/gki-build-5.10.269-lts-head-d72835a-zyc-clang17-fulllto) ;;
   *)
     printf 'ERROR: GKI_BUILD_ROOT must be absolute and retain the canonical build basename\n' >&2
     exit 1
     ;;
 esac
+fi
 BUILD_LOCK="${BUILD_DIR}.lock"
 readonly BUILD_LOCK
 BUILD_DIR_OWNED="0"
@@ -201,7 +209,6 @@ readonly PSTORE_AUDIT_TEMPLATE="${WORKSPACE}/${OUTPUT_NAME%.zip}.pstore-audit-te
 readonly BBG_SOURCE_CONTRACT="${WORKSPACE}/${OUTPUT_NAME%.zip}.bbg-source-contract.json"
 readonly BBG_SOURCE_CONTRACT_STAGED="${BUILD_DIR}/${OUTPUT_NAME%.zip}.bbg-source-contract.json"
 readonly BBG_RUNTIME_TEMPLATE="${WORKSPACE}/${OUTPUT_NAME%.zip}.bbg-runtime-template.json"
-readonly STATIC_PATCH="${WORKSPACE}/.github/actions/kernelsu/patches/static.patch"
 readonly BTF_PATCH_DIR="${WORKSPACE}/.github/actions/btf/patches"
 readonly BTF_KABI_PATCH="${BTF_PATCH_DIR}/0001-ANDROID-GKI-rework-the-ANDROID_KABI_USE-macro-to-not.patch"
 readonly BTF_LIBBPF_PATCH="${BTF_PATCH_DIR}/0001-libbpf-remove-feature-detection-BTF.patch"
@@ -418,6 +425,7 @@ load_nomount_contract() {
   require_file "$NOMOUNT_CONTRACT"
   require_file "$NOMOUNT_CONTRACT_TOOL"
   python3 "$NOMOUNT_CONTRACT_TOOL" validate "$NOMOUNT_CONTRACT"
+  if [[ "$SOURCE_ONLY" == 0 ]]; then
   python3 - "$WORKSPACE" <<'PYTHON'
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "tools"))
@@ -425,6 +433,7 @@ import refresh_android12_components as refresh
 if refresh.calibration_is_stale((pathlib.Path(sys.argv[1]) / "build-gki-5.10.sh").read_text()):
     raise SystemExit("ERROR: build-contract calibration is stale; run the Android12 refresh workflow")
 PYTHON
+  fi
   local values
   mapfile -t values < <(python3 - "$NOMOUNT_CONTRACT" <<'PY'
 import json, sys
@@ -602,7 +611,7 @@ assert_kernel_patches_freshness() {
     die "kernel_patches live ref response was malformed: $ref"
   if [[ "$actual" != "$KERNEL_PATCHES_COMMIT" ]]; then
     python3 "$KERNEL_PATCHES_FRESHNESS_TOOL" \
-      --repository "$repository" --live "$actual" --workspace "$WORKSPACE" ||
+      --repository "$repository" --live "$actual" --workspace "$WORKSPACE" --target android12-5.10 ||
       die "kernel_patches semantic freshness failed: retained $KERNEL_PATCHES_COMMIT; live $actual"
   fi
 }
@@ -689,13 +698,13 @@ assert_selected_lts_head() {
 assert_source_contract() {
   [[ "$SOURCE_MODE" == "pinned-live-lts-head" &&
       "$SOURCE_BRANCH_REF" == "refs/heads/android12-5.10-lts" &&
-      "$SELECTED_HEAD_COMMIT" == "47f3be4bebff8671abd30840f753d09c358f032b" &&
+      "$SELECTED_HEAD_COMMIT" == "d72835a035c6abebc8128a3850df7bac67eee580" &&
       "$SELECTED_KERNEL_VERSION" == "5.10.269" &&
       "$KMI_GENERATION" == "9" ]] ||
     die "selected Android 12/5.10 live LTS source identity changed"
   [[ "$MANIFEST_BRANCH" == "common-android12-5.10-lts" &&
       "$MANIFEST_HEAD" == "f35a23f32bd0f831b07036b5d5e9ac11e715868e" &&
-      "$RESOLVED_MANIFEST_SHA256" == "de367d652dd7b5a88f42bac0fe056428484544edbef4ae869b5e27b7aa09323a" &&
+      "$RESOLVED_MANIFEST_SHA256" == "d2aecef180f37c88f7313ce1e2c4a8298bb6c00d577f3855dc1da6bf06f1d865" &&
       "$RESOLVED_MANIFEST_PROJECT_COUNT" == "11" ]] ||
     die "selected Android 12/5.10 resolved manifest identity changed"
   [[ "$PATCHLEVEL_BASELINE_TAG" == "android12-5.10-2026-07_r1" &&
@@ -721,14 +730,16 @@ assert_latest_component_refs() {
       "$PATCHLEVEL_BASELINE_PEELED_COMMIT"
     assert_remote_tag_identity pahole "$PAHOLE_REPOSITORY" \
       "$PAHOLE_TAG_REF" "$PAHOLE_TAG_OBJECT" "$PAHOLE_COMMIT"
-    assert_remote_ref_head NoMount "$NOMOUNT_REPOSITORY" \
-      "$NOMOUNT_SOURCE_REF" "$NOMOUNT_COMMIT"
   fi
+  python3 "$WORKSPACE/tools/nomount_refresh.py" --contract "$NOMOUNT_CONTRACT" ||
+    die "NoMount consumed-pair freshness failed at $phase"
   assert_kernelsu_freshness
   assert_remote_tag_identity KernelSU-Next-tag https://github.com/pershoot/KernelSU-Next.git \
     "refs/tags/${KERNELSU_TAG}" "$KERNELSU_TAG_OBJECT" "$KERNELSU_TAG_COMMIT"
-  assert_remote_ref_head KernelSU-Next-official-sync "$KERNELSU_OFFICIAL_REPOSITORY" \
-    "refs/heads/${KERNELSU_OFFICIAL_BRANCH}" "$KERNELSU_BASE_COMMIT"
+  python3 "$WORKSPACE/tools/kernelsu_official_freshness.py" \
+    --workspace "$WORKSPACE" --family android12 --phase "$phase" \
+    --output "$BUILD_DIR/kernelsu-official-freshness.json" ||
+    die "KernelSU official consumed-input freshness failed at $phase"
   assert_remote_tag_identity KernelSU-Next-official-tag "$KERNELSU_OFFICIAL_REPOSITORY" \
     "refs/tags/${KERNELSU_TAG}" "$KERNELSU_TAG_OBJECT" "$KERNELSU_TAG_COMMIT"
   python3 "$WORKSPACE/tools/susfs_patch_contract.py" freshness "$WORKSPACE" >/dev/null
@@ -1093,6 +1104,7 @@ set_fixed_timestamp() {
     die "selected kernel/common commit epoch does not match the fixed source epoch"
 
   export SOURCE_DATE_EPOCH="$FIXED_SOURCE_DATE_EPOCH"
+  export KBUILD_BUILD_USER=build-user KBUILD_BUILD_HOST=build-host
   export KBUILD_BUILD_TIMESTAMP
   KBUILD_BUILD_TIMESTAMP="$(date -u -d "@${SOURCE_DATE_EPOCH}" \
     '+%a %b %d %H:%M:%S UTC %Y')"
@@ -1228,12 +1240,11 @@ setup_kernelsu() {
     "s/^KSU_VERSION_TAG_FALLBACK := v0.0.1$/KSU_VERSION_TAG_FALLBACK := ${KERNELSU_TAG}/" \
     "$kbuild"
   KERNELSU_VERSION="$ksu_version"
+  python3 "$WORKSPACE/tools/kernelsu_kbuild_context.py" adapt \
+    "$BUILD_DIR" "$KERNELSU_COMMIT" "$KERNELSU_VERSION" "$KERNELSU_TAG"
 
-  cp "$STATIC_PATCH" "$KERNEL_DIR/KernelSU-Next/static.patch"
-  (
-    cd "$KERNEL_DIR/KernelSU-Next"
-    apply_patch_required static.patch -p1
-  )
+  python3 "$WORKSPACE/tools/selinux_hide_compat.py" --linkage \
+    "$KERNEL_DIR/KernelSU-Next/kernel/feature/selinux_hide.c"
   set_config CONFIG_KSU y
 }
 
@@ -1277,6 +1288,10 @@ CONFIGS
     grep -Fq 'set_nameidata(nd, old_dfd, fake_filename)' fs/namei.c ||
       die "required android12-5.10 set_nameidata form is absent"
   )
+  python3 "$WORKSPACE/tools/susfs_statfs_context.py" adapt \
+    "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT"
+  python3 "$WORKSPACE/tools/susfs_read_context.py" adapt \
+    "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT" "$KERNELSU_COMMIT"
   require_file "$COMMON_DIR/fs/susfs.c"
   grep -Fq 'SUSFS_BUILD_IDENTITY=' "$COMMON_DIR/fs/susfs.c" &&
     die "SUSFS compiled identity marker already exists"
@@ -1612,7 +1627,6 @@ CONFIGS
 setup_btf() {
   stage "WildKernels Android 12/5.10 BTF toolchain"
   local build_config="${COMMON_DIR}/build.config.gki.aarch64"
-  local submodule_head expected_submodule_head
 
   require_file "$build_config"
   if ! grep -Eq '^ADDITIONAL_HOST_TOOLS=.*[[:space:]]dd([[:space:]"]|$)' \
@@ -1622,6 +1636,11 @@ setup_btf() {
   fi
   grep -Eq '^ADDITIONAL_HOST_TOOLS=.*[[:space:]]dd([[:space:]"]|$)' \
     "$build_config" || die "dd was not exposed to the hermetic host tools"
+  if [[ "$SOURCE_ONLY" == 1 ]]; then
+    set_config CONFIG_DEBUG_INFO_BTF y
+    return
+  fi
+  local submodule_head expected_submodule_head
 
   require_command cmake
   require_command gcc
@@ -1714,6 +1733,7 @@ clean_kernel_flags() {
   stage "r7 clean-kernel-flags"
   local setlocalversion="${COMMON_DIR}/scripts/setlocalversion"
   sed -i 's/-dirty//' "$setlocalversion"
+  [[ "$SOURCE_ONLY" == 1 ]] && return
   git -C "$COMMON_DIR" config user.name "github-actions[bot]"
   git -C "$COMMON_DIR" config user.email \
     "github-actions[bot]@users.noreply.github.com"
@@ -1756,6 +1776,18 @@ assert_common_derived_lineage() {
     die "kernel/common derived commit subject is unexpected: $subject"
 }
 
+prepare_experimental_source_config() {
+  local build_config="${COMMON_DIR}/build.config.common"
+  local old_setting="CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/clang-r416183b/bin"
+  local new_setting="CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/${TOOLCHAIN_NAME}/bin"
+  require_file "$build_config"
+  grep -qxF "$old_setting" "$build_config" ||
+    die "legacy clang-r416183b build-config setting is absent"
+  sed -i "s#^CLANG_PREBUILT_BIN=.*#${new_setting}#" "$build_config"
+  grep -qxF "$new_setting" "$build_config" ||
+    die "experimental toolchain build-config override failed"
+}
+
 prepare_experimental_toolchain() {
   stage "prepare pinned experimental ZyC Clang 17 toolchain"
   local archive="${TOOLCHAIN_CACHE_DIR}/${TOOLCHAIN_ARCHIVE_NAME}"
@@ -1766,9 +1798,6 @@ prepare_experimental_toolchain() {
   local tree_digest_file="${BUILD_DIR}/toolchain-tree.sha256"
   local observed_tree_sha256
   local toolchain_root="${KERNEL_DIR}/prebuilts-master/clang/host/linux-x86/${TOOLCHAIN_NAME}"
-  local build_config="${COMMON_DIR}/build.config.common"
-  local old_setting="CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/clang-r416183b/bin"
-  local new_setting="CLANG_PREBUILT_BIN=prebuilts-master/clang/host/linux-x86/${TOOLCHAIN_NAME}/bin"
 
   mkdir -p -- "$TOOLCHAIN_CACHE_DIR"
   df -hT "$TOOLCHAIN_CACHE_DIR"
@@ -1892,12 +1921,7 @@ PY
   [[ "$("$CLANG_BIN/ld.lld" --version | sed -n '1p')" == "$TOOLCHAIN_LLD_VERSION" ]] ||
     die "experimental ld.lld version mismatch"
 
-  require_file "$build_config"
-  grep -qxF "$old_setting" "$build_config" ||
-    die "legacy clang-r416183b build-config setting is absent"
-  sed -i "s#^CLANG_PREBUILT_BIN=.*#${new_setting}#" "$build_config"
-  grep -qxF "$new_setting" "$build_config" ||
-    die "experimental toolchain build-config override failed"
+  prepare_experimental_source_config
 }
 
 setup_compiler_cache() {
@@ -1998,8 +2022,7 @@ pathlib.Path(os.environ["CCACHE_OUTPUT"]).write_text(
 PY
 }
 
-prepare_legacy_build() {
-  stage "prepare legacy thin-LTO build"
+prepare_legacy_source_config() {
   local build_config="${COMMON_DIR}/build.config.gki"
   require_file "$build_config"
   grep -q check_defconfig "$build_config" ||
@@ -2008,6 +2031,11 @@ prepare_legacy_build() {
   if grep -q check_defconfig "$build_config"; then
     die "check_defconfig removal failed"
   fi
+}
+
+prepare_legacy_build() {
+  stage "prepare legacy thin-LTO build"
+  prepare_legacy_source_config
 
   local clang_entry="${KERNEL_DIR}/prebuilts-master/clang/host/linux-x86/${TOOLCHAIN_NAME}/bin/clang"
   [[ -x "$clang_entry" ]] || die "ZyC ${TOOLCHAIN_NAME} is missing"
@@ -2168,10 +2196,16 @@ assert_component_identities() {
     die "KernelSU integrated version code is absent from Kbuild"
   grep -qxF "KSU_VERSION_TAG_FALLBACK := ${KERNELSU_TAG}" "$kbuild" ||
     die "KernelSU integrated version tag is absent from Kbuild"
+  python3 "$WORKSPACE/tools/kernelsu_kbuild_context.py" verify \
+    "$BUILD_DIR" "$KERNELSU_COMMIT" "$KERNELSU_VERSION" "$KERNELSU_TAG"
 
   cmp -s "$SUSFS_DIR/kernel_patches/include/linux/susfs.h" \
     "$COMMON_DIR/include/linux/susfs.h" ||
     die "integrated SUSFS version header differs from pinned source"
+  python3 "$WORKSPACE/tools/susfs_statfs_context.py" verify \
+    "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT"
+  python3 "$WORKSPACE/tools/susfs_read_context.py" verify \
+    "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT" "$KERNELSU_COMMIT"
   actual_susfs_version="$(extract_quoted_define \
     "$COMMON_DIR/include/linux/susfs.h" SUSFS_VERSION)"
   [[ "$SUSFS_VERSION" == "$actual_susfs_version" ]] ||
@@ -2225,6 +2259,7 @@ write_calibration_result() {
   [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] || die "calibration run id is malformed"
   [[ "${GITHUB_RUN_ATTEMPT:-1}" =~ ^[0-9]+$ ]] || die "calibration run attempt is malformed"
 
+  CAL_KERNELSU_FRESHNESS="$BUILD_DIR/kernelsu-official-freshness.json" \
   CAL_OUTPUT="$candidate" \
   CAL_PLAN="$plan_file" \
   CAL_EXPECTED_PLAN_SHA256="${GKI_REFRESH_PLAN_SHA256:?}" \
@@ -2252,6 +2287,13 @@ write_calibration_result() {
   CAL_KERNELSU_TAG_COMMIT="$KERNELSU_TAG_COMMIT" \
   CAL_SUSFS_PATCH_CONTRACT="$WORKSPACE/.github/config/susfs-patches.json" \
   CAL_NOMOUNT_CONTRACT="$NOMOUNT_CONTRACT" \
+  CAL_HOST_CLANG_SHA256="$HOST_CLANG_SHA256" \
+  CAL_HOST_CLANGXX_SHA256="$HOST_CLANGXX_SHA256" \
+  CAL_HOST_LLD_SHA256="$HOST_LLD_SHA256" \
+  CAL_HOST_CLANG_VERSION="$HOST_CLANG_VERSION" \
+  CAL_HOST_LLD_VERSION="$HOST_LLD_VERSION" \
+  CAL_HOST_CC_COMMAND="$HOST_CC_COMMAND" \
+  CAL_HOST_CXX_COMMAND="$HOST_CXX_COMMAND" \
   CAL_TOOLCHAIN_NAME="$TOOLCHAIN_NAME" \
   CAL_TOOLCHAIN_VERSION="$TOOLCHAIN_CLANG_VERSION" \
   CAL_NORMAL_HASH="$normal_hash" \
@@ -2270,9 +2312,17 @@ plan = json.loads(plan_bytes)
 actual_plan_sha256 = hashlib.sha256(plan_bytes).hexdigest()
 if not hmac.compare_digest(actual_plan_sha256, os.environ["CAL_EXPECTED_PLAN_SHA256"]):
     raise SystemExit("generated refresh-plan hash changed during calibration")
+host_contract = {key.lower(): os.environ["CAL_" + key] for key in (
+    "HOST_CLANG_SHA256", "HOST_CLANGXX_SHA256", "HOST_LLD_SHA256",
+    "HOST_CLANG_VERSION", "HOST_LLD_VERSION", "HOST_CC_COMMAND", "HOST_CXX_COMMAND",
+)}
+if plan.get("host_contract") != host_contract:
+    raise SystemExit("calibration host contract differs from reviewed plan")
 result = {
+    "host_contract": host_contract,
     "schema_version": 1,
     "kind": "android12-gki-calibration",
+    "official_kernel_freshness": json.loads(pathlib.Path(os.environ["CAL_KERNELSU_FRESHNESS"]).read_text()),
     "candidate_repository_commit": os.environ["CAL_REPOSITORY_COMMIT"],
     "base_repository_commit": plan["base_repository_commit"],
     "refresh_plan_sha256": actual_plan_sha256,
@@ -2379,6 +2429,7 @@ package_anykernel() {
   cp "$NORMAL_IMAGE" "$ANYKERNEL_DIR/Image"
   python3 "$WORKSPACE/tools/gki_archive_provenance.py" \
     --family android12 --workspace "$WORKSPACE" --image "$NORMAL_IMAGE" \
+    --kernelsu-freshness "$BUILD_DIR/kernelsu-official-freshness.json" \
     --output "$ANYKERNEL_DIR/gki-provenance.json"
 
   safe_remove_tree "$ANYKERNEL_DIR/.git"
@@ -2531,7 +2582,8 @@ PY
   PROV_NORMAL_RELEASE="$normal_release" \
   PROV_KERNELSU_VERSION="$KERNELSU_VERSION" \
   PROV_KERNELSU_TAG="$KERNELSU_TAG" \
-  PROV_KERNELSU_PATCH="$STATIC_PATCH" \
+  PROV_SELINUX_HIDE_HELPER="$WORKSPACE/tools/selinux_hide_compat.py" \
+  PROV_KERNELSU_SOURCE="$KERNEL_DIR/KernelSU-Next" \
   PROV_KERNELSU_SETUP_SCRIPT="$KERNELSU_SETUP_SCRIPT" \
   PROV_SUSFS_VERSION="$SUSFS_VERSION" \
   PROV_SUSFS_HEADER="$COMMON_DIR/include/linux/susfs.h" \
@@ -2583,6 +2635,7 @@ PY
   PROV_KERNELSU_TAG_COMMIT="$KERNELSU_TAG_COMMIT" \
   PROV_KERNELSU_OFFICIAL_REPOSITORY="$KERNELSU_OFFICIAL_REPOSITORY" \
   PROV_KERNELSU_OFFICIAL_BRANCH="$KERNELSU_OFFICIAL_BRANCH" \
+  PROV_KERNELSU_MANAGER_SOURCE_COMMIT="$KERNELSU_MANAGER_SOURCE_COMMIT" \
   PROV_KERNELSU_MANAGER_WORKFLOW="$KERNELSU_MANAGER_WORKFLOW" \
   PROV_KERNELSU_MANAGER_RUN_ID="$KERNELSU_MANAGER_RUN_ID" \
   PROV_KERNELSU_MANAGER_URL="$KERNELSU_MANAGER_URL" \
@@ -2608,6 +2661,10 @@ PY
   PROV_ANYKERNEL_COMMIT="$ANYKERNEL_COMMIT" \
   PROV_BASEBAND_GUARD_COMMIT="$BASEBAND_GUARD_COMMIT" \
   PROV_DROIDSPACES_COMMIT="$DROIDSPACES_COMMIT" \
+  PROV_KERNELSU_FRESHNESS="$BUILD_DIR/kernelsu-official-freshness.json" \
+  PROV_SUSFS_READ_CONTEXT="$BUILD_DIR/susfs-read-context.json" \
+  PROV_SUSFS_STATFS_CONTEXT="$BUILD_DIR/susfs-statfs-context.json" \
+  PROV_KERNELSU_KBUILD_CONTEXT="$BUILD_DIR/kernelsu-kbuild-context.json" \
   PROV_NOMOUNT_REPOSITORY="$NOMOUNT_REPOSITORY" \
   PROV_NOMOUNT_COMMIT="$NOMOUNT_COMMIT" \
   PROV_NOMOUNT_KERNEL_SOURCE_TREE="$NOMOUNT_KERNEL_SOURCE_TREE" \
@@ -2645,6 +2702,34 @@ def file_record(path):
             digest.update(block)
             size += len(block)
     return {"sha256": digest.hexdigest(), "size": size}
+
+def selinux_hide_linkage_identity():
+    import runpy
+    import subprocess
+
+    helper_path = os.environ["PROV_SELINUX_HIDE_HELPER"]
+    helper = runpy.run_path(helper_path)
+    source_root = pathlib.Path(os.environ["PROV_KERNELSU_SOURCE"])
+    relative = "kernel/feature/selinux_hide.c"
+    original = subprocess.check_output([
+        "git", "-C", str(source_root), "show",
+        os.environ["PROV_KERNELSU_COMMIT"] + ":" + relative,
+    ])
+    form, expected = helper["_linkage_text"](original.decode("utf-8"))
+    integrated = (source_root / relative).read_bytes()
+    if integrated != expected.encode("utf-8"):
+        raise SystemExit("selinux_hide linkage integrated source identity mismatch")
+    return {
+        "helper": {"path": "tools/selinux_hide_compat.py", **file_record(helper_path)},
+        "arguments": ["--linkage"],
+        "source_path": relative,
+        "source_form": form,
+        "behavior": {"legacy": "legacy-adapted", "conditional": "conditional-no-op",
+                     "upstream-fixed": "upstream-fixed-no-op",
+                     "legacy-patched": "legacy-already-adapted-no-op"}[form],
+        "original_sha256": hashlib.sha256(original).hexdigest(),
+        "integrated_sha256": hashlib.sha256(integrated).hexdigest(),
+    }
 
 archive_path = pathlib.Path(os.environ["PROV_ARCHIVE"])
 with zipfile.ZipFile(archive_path) as archive:
@@ -2698,6 +2783,7 @@ if refresh_approval_path.exists():
     ):
         raise SystemExit("invalid tracked refresh approval evidence")
 manifest = {
+    "official_kernel_freshness": json.loads(pathlib.Path(os.environ["PROV_KERNELSU_FRESHNESS"]).read_text()),
     "schema_version": 3,
     "repository": {"commit": os.environ["PROV_REPOSITORY_COMMIT"]},
     "compiler_identity": compiled_config_inventory["compiler_identity"],
@@ -2746,7 +2832,7 @@ manifest = {
         },
         "WildKernels-selected-updates": {
             "reviewed_through_commit": os.environ["PROV_WILDKERNELS_UPDATES_THROUGH_COMMIT"],
-            "scope": "Android 12/5.10 current WildKernels changes reviewed through 29c6aaa7e25d12d87346446ba2db31c684659ba1 (2026-09-07); preserved compiler/Full-LTO, device, cache and single-Image exceptions; refreshed artifact/source postconditions and build/runtime evidence remain pending",
+            "scope": "Android 12/5.10 current WildKernels changes reviewed through e0ecd61219baaa0c3eae821246e31136302fd0dc (2026-10-01); preserved compiler/Full-LTO, device, cache and single-Image exceptions; refreshed artifact/source postconditions and build/runtime evidence remain pending",
         },
         "KernelSU-Next": {
             "commit": os.environ["PROV_KERNELSU_COMMIT"],
@@ -2762,7 +2848,7 @@ manifest = {
                 "workflow": os.environ["PROV_KERNELSU_MANAGER_WORKFLOW"],
                 "run_id": int(os.environ["PROV_KERNELSU_MANAGER_RUN_ID"]),
                 "run_url": os.environ["PROV_KERNELSU_MANAGER_URL"],
-                "source_commit": os.environ["PROV_KERNELSU_BASE_COMMIT"],
+                "source_commit": os.environ["PROV_KERNELSU_MANAGER_SOURCE_COMMIT"],
             },
             "version_tag_object": os.environ["PROV_KERNELSU_TAG_OBJECT"],
             "version_tag_commit": os.environ["PROV_KERNELSU_TAG_COMMIT"],
@@ -2774,6 +2860,9 @@ manifest = {
             "setup_branch": "gki-android12-5.10",
         },
         "susfs_patches": json.load(open(os.environ["PROV_SUSFS_PATCH_CONTRACT"], encoding="utf-8")),
+        "susfs_statfs_context": json.load(open(os.environ["PROV_SUSFS_STATFS_CONTEXT"], encoding="utf-8")),
+        "susfs_read_context": json.load(open(os.environ["PROV_SUSFS_READ_CONTEXT"], encoding="utf-8")),
+        "kernelsu_kbuild_context": json.load(open(os.environ["PROV_KERNELSU_KBUILD_CONTEXT"], encoding="utf-8")),
         "kernel_patches": {"commit": os.environ["PROV_KERNEL_PATCHES_COMMIT"]},
         "AnyKernel3": {
             "commit": os.environ["PROV_ANYKERNEL_COMMIT"],
@@ -2882,7 +2971,7 @@ manifest = {
             "version_code": int(os.environ["PROV_KERNELSU_VERSION"]),
             "version_tag": os.environ["PROV_KERNELSU_TAG"],
             "manager_url": os.environ["PROV_KERNELSU_MANAGER_URL"],
-            "local_static_patch": file_record(os.environ["PROV_KERNELSU_PATCH"]),
+            "selinux_hide_linkage": selinux_hide_linkage_identity(),
         },
         "SUSFS": {
             "integration": "version header copied from pinned repository",
@@ -2987,6 +3076,22 @@ PY
 }
 
 main() {
+  if [[ "${SOURCE_ONLY:-0}" == 1 ]]; then
+    verify_file_sha256 "$PINNED_MANIFEST" "$RESOLVED_MANIFEST_SHA256"
+    python3 "$WORKSPACE/tools/refresh_source_contract.py" prepare "$PINNED_MANIFEST" "$BUILD_DIR"
+    export TMPDIR="$BUILD_DIR/tmp" PYTHONPYCACHEPREFIX="$BUILD_DIR/pycache"
+    python3 "$WORKSPACE/tools/kernelsu_official_freshness.py" \
+      --workspace "$WORKSPACE" --family android12 --phase pre_build \
+      --output "$BUILD_DIR/kernelsu-official-freshness.json"
+    load_nomount_contract
+    clone_exact_repository kernel_patches "$KERNEL_PATCHES_DIR" \
+      https://github.com/WildKernels/kernel_patches.git "$KERNEL_PATCHES_COMMIT"
+    clone_exact_repository AnyKernel3 "$ANYKERNEL_DIR" \
+      https://github.com/WildKernels/AnyKernel3.git "$ANYKERNEL_COMMIT"
+    pin_common_head
+    set_fixed_timestamp
+    extract_and_assert_target
+  else
   [[ -n "${GKI_CCACHE_DIR:-}" ]] || die "compiler cache is required; refusing uncached fallback"
   [[ "$GKI_CCACHE_DIR" = /* && -d "$GKI_CCACHE_DIR" && ! -L "$GKI_CCACHE_DIR" && -O "$GKI_CCACHE_DIR" ]] ||
     die "compiler cache directory is missing or unsafe"
@@ -2995,7 +3100,6 @@ main() {
   [[ "$FEATURE_SET" == "FULL" ]] || die "feature set must remain FULL"
   [[ "$LTO_MODE" == "full" ]] || die "LTO mode must be full"
   preflight_host_compilers
-  require_file "$STATIC_PATCH"
   verify_file_sha256 "$BTF_KABI_PATCH" \
     "f07f7b0c3656d70fb82ac1c548d7ac37a2f641b3afc4e2e28713d946fa740776"
   verify_file_sha256 "$BTF_LIBBPF_PATCH" \
@@ -3040,8 +3144,8 @@ main() {
     die "refusing to overwrite existing output: $BBG_RUNTIME_TEMPLATE"
 
   assert_source_contract
-  assert_latest_component_refs pre_build
   prepare_build_dir
+  assert_latest_component_refs pre_build
   printf 'Build directory: %s\n' "$BUILD_DIR"
   setup_build_environment
   seed_kernel_source
@@ -3049,6 +3153,7 @@ main() {
   pin_common_head
   set_fixed_timestamp
   extract_and_assert_target
+  fi
   apply_kernel_fixes
   setup_kernelsu
   setup_susfs
@@ -3069,6 +3174,14 @@ main() {
   remove_protected_exports
   clean_kernel_flags
   assert_no_rejects
+  if [[ "$SOURCE_ONLY" == 1 ]]; then
+    prepare_experimental_source_config
+    prepare_legacy_source_config
+    python3 "$WORKSPACE/tools/kernelsu_kbuild_context.py" preflight \
+      "$BUILD_DIR" "$KERNELSU_COMMIT" "$KERNELSU_VERSION" "$KERNELSU_TAG"
+    python3 "$WORKSPACE/tools/refresh_source_contract.py" finish "$PINNED_MANIFEST" "$BUILD_DIR"
+    return
+  fi
   prepare_experimental_toolchain
   prepare_legacy_build
   build_normal_kernel

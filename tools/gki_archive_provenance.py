@@ -9,17 +9,28 @@ import pathlib
 import subprocess
 
 try:
+    from . import kernelsu_official_freshness as official_freshness
     from . import refresh_android12_components as android12
     from . import gki_6_6_contract as android15
 except ImportError:
+    import kernelsu_official_freshness as official_freshness
     import refresh_android12_components as android12
     import gki_6_6_contract as android15
 
 
-def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path) -> dict:
+def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path, source_root: pathlib.Path | None = None, kernelsu_freshness: pathlib.Path | None = None) -> dict:
+    if kernelsu_freshness is None:
+        raise ValueError("provenance requires all three freshness phases")
     if family == "android15":
         profile = json.loads((workspace / ".github/config/android15-6.6.json").read_text())
         android15.validate_target(profile)
+        try:
+            from .susfs_source_context import load_evidence
+        except ImportError:
+            from susfs_source_context import load_evidence
+        if source_root is None:
+            raise ValueError("Android15 provenance requires source adapter evidence")
+        source_context = load_evidence(source_root, profile["dependencies"]["susfs"], profile["selected_head_commit"])
         identity = {"profile": profile}
         filename = profile["build_identity"]["artifact_stem"] + ".zip"
     elif family == "android12":
@@ -46,11 +57,19 @@ def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path) -> dic
         }
     else:
         raise ValueError("unsupported Android family")
+    phases = None
+    if kernelsu_freshness is not None:
+        phases = json.loads(kernelsu_freshness.read_text())
+        official_freshness.validate_phases(phases, *official_freshness.workspace_tuple(workspace, family),
+                                          workspace=workspace, family=family,
+                                          expected_commit=None)
     digest = hashlib.sha256()
     with image.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return {
+        **({"susfs_source_context": source_context} if family == "android15" else {}),
+        **({official_freshness.FIELD: phases} if phases is not None else {}),
         "schema_version": 1,
         "kind": "gki-archive-provenance",
         "family": family,
@@ -72,9 +91,11 @@ def main() -> None:
     parser.add_argument("--family", choices=("android12", "android15"), required=True)
     parser.add_argument("--workspace", type=pathlib.Path, required=True)
     parser.add_argument("--image", type=pathlib.Path, required=True)
+    parser.add_argument("--source-root", type=pathlib.Path)
+    parser.add_argument("--kernelsu-freshness", type=pathlib.Path, required=True)
     parser.add_argument("--output", type=pathlib.Path, required=True)
     args = parser.parse_args()
-    data = provenance(args.family, args.workspace, args.image)
+    data = provenance(args.family, args.workspace, args.image, args.source_root, args.kernelsu_freshness)
     with args.output.open("x", encoding="utf-8") as stream:
         stream.write(json.dumps(data, indent=2, sort_keys=True) + "\n")
     args.output.chmod(0o644)

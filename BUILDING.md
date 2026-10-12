@@ -7,13 +7,15 @@ This snapshot has exactly two direct build entry points:
 
 Run either script from the repository root on a Linux host with the required Android kernel build tools. Builds are large; `HOME` and `XDG_CACHE_HOME` must resolve to disk-backed storage. The scripts reject unsupported or RAM-backed storage. Use the family-neutral `GKI_BUILD_ROOT`, `GKI_KERNEL_CACHE_DIR`, `GKI_TOOLCHAIN_CACHE_DIR`, `GKI_BAZEL_CACHE_DIR`, `GKI_LOCK_DIR`, and `GKI_OUTPUT_DIR` overrides where applicable to select explicit disk-backed locations.
 
-The 5.10 entry point downloads and validates the pinned ZyC Clang 17 archive in `GKI_TOOLCHAIN_CACHE_DIR`. The 6.6 entry point requires `GKI_TOOLCHAIN_CACHE_DIR` to contain the extracted pinned ZyC Clang 18.0.0git-20240124 tree; it validates the compiler and linker hashes and versions before overlaying them onto Kleaf's frozen `clang-r510928` layout.
+The 5.10 entry point downloads and validates the pinned ZyC Clang 17 archive in `GKI_TOOLCHAIN_CACHE_DIR`. The 6.6 entry point uses the official Android `clang-r510928` prebuilt from the pinned manifest. It verifies the Git commit/tree, clean source, compiler/linker hashes, versions and Kleaf selectors. Both families retain Full LTO.
 
 The 6.6 builder also requires an existing Android 15/6.6 repo source cache at `${XDG_CACHE_HOME:-$HOME/.cache}/gki/kernel-6.6`, or at `GKI_KERNEL_CACHE_DIR`. The resolver checks ownership, disk storage, symlink safety, the kernel Makefile and manifest family before use; it never modifies that cache. If the default is absent, it searches only immediate `gki-kernel-cache*` entries under the generic cache root and requires exactly one suitable match. The build verifies the copied source against the pinned immutable manifest before compiling.
 
 Each successful build writes `gki-a12-<actual-version>.zip` or `gki-a15-<actual-version>.zip`, a flashable archive and provenance/config records to the repository root by default; GKI 6.6 can instead use `GKI_OUTPUT_DIR`. Cache-correctness, compiler-cache (5.10), runtime-validation, pstore-audit, and Baseband Guard contract records are generated alongside the build outputs. Generated archives, kernel Images, evidence records, and historical binaries must remain untracked.
 
-The reviewed source baseline produced Android 12 5.10.269 from commit `dceafd90846d6e91c7b26b52bd0f5fbdb7e0348a` and Android 15 6.6.142 from commit `25396810b0eb7d859d19e11c486ccc42ffd62272`. This public projection adapts the reviewed implementation at `a09c1f08d2817b69e1bfe3ad976a61799a803434` for generic paths and source distribution. Historical calibration hashes are preserved, not regenerated. No kernels were built or boot-tested from this projection.
+This public projection adapts the frozen source at `eed8ec93bcb89ed35cbfd596331230dc85807e9e`. Android 12 remains 5.10.269 at `d72835a035c6abebc8128a3850df7bac67eee580`; Android 15 is 6.6.144 at `712c2cd5cdc1c35470b3142e46622c0a8decc7c4`. The existing binaries were verified from private builds. The two refresh reports and approvals preserve their original source, calibration, run and hash identities byte-for-byte; they do not attest a build of this public checkout. No kernels were built or boot-tested from this projection. Public release naming is `gki-20261012`, titled “GKI KernelSU + SUSFS”.
+
+Public direct builds require the live three-phase component proofs and source-adapter evidence. Private snapshot/freeze authority is not distributed. The Android 15 build epoch follows the validated UTC patch month; a month change requires calibration rather than silently reusing historical hashes. The `--source-only NEW_DISK_DIRECTORY` entry mode exercises source integration without compiling; the destination must be new, owned disk scratch.
 
 The optional disk-isolated launchers are `tools/run-gki-5.10-sandbox.sh` and `tools/run-gki-6.6-sandbox.sh`. Their sandbox home is `/home/gki`; their temporary directory is a bind from verified disk-backed storage.
 
@@ -39,12 +41,12 @@ Before building or running the host validator, explicitly fetch the exact upstre
 python3 tools/nomount_contract.py fetch .github/config/nomount.json
 ```
 
-The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/gki/nomount`; `GKI_NOMOUNT_CACHE_DIR` selects another absolute disk-backed user cache. Setup requires curl and findmnt, rejects symlinks and unsupported storage, and verifies the ZIP size, SHA-256, structure and module properties before installing it. An existing invalid file fails validation instead of being replaced. Imports never fetch or require module bytes; build/preflight validation consumes the verified cache prerequisite.
+The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/gki/nomount`; `GKI_NOMOUNT_CACHE_DIR` selects another absolute disk-backed user cache. Setup requires curl and findmnt, rejects symlinks and unsupported storage, and verifies the ZIP size, SHA-256, structure and module properties before installing it. An existing invalid file fails validation instead of being replaced. Imports never fetch or require module bytes; build/preflight validation consumes the verified cache prerequisite. A reviewed component refresh validates candidate module bytes in its scratch input directory and updates the source contract; it does not vendor module ZIPs or populate the public build cache. Fetch the newly approved contract explicitly before building.
 
-Upstream URL: https://nightly.link/maxsteeel/nomount/actions/runs/34186834674/NoMount-v2.0.0-dev-f7f7caa-411.zip
+Upstream URL: https://nightly.link/maxsteeel/nomount/actions/runs/38221330039/NoMount-v2.1.0-dev-baf22db-544.zip
 
-Size: `245686` bytes. SHA-256: `9dab72bb9240bddd0b561e1e4e08c0983180c86f543a04cb373dd51e6ba24c85`.
-Source commit: `f7f7caaf814b3aa35bedd0bd2166c7b838f40763`; kernel source tree: `15981d75406f840d408bad5edfcd2b2352e91929`.
-The unchanged contract's `module_asset_path` records the canonical source-layout locator; the public helper resolves its filename under the user cache. This source distribution and both kernel ZIPs exclude the module ZIP and `lkmloader`. Only the pinned NoMount kernel source is integrated into the kernel.
+Size: `262502` bytes. SHA-256: `2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb`.
+Source commit: `baf22db687a91f442b28959db5cbd063b7e4a1ed`; kernel source tree: `85a3ffd3b0af244460941652f373b39e8a5f4a4b`.
+The contract's `module_asset_path` records the canonical source-layout locator; the public helper resolves its filename under the user cache. This source distribution and both kernel ZIPs exclude the module ZIP and `lkmloader`. Only the pinned NoMount kernel source is integrated into the kernel.
 
 Tests can use a read-only upstream artifact through `GKI_TEST_NOMOUNT_ASSET`, with `TMPDIR` and `GKI_TEST_DISK_ROOT` pointing to task-owned disk scratch. Populate a scratch `GKI_NOMOUNT_CACHE_DIR` with an exact copy for the host validator; no persistent build caches are needed for tests.

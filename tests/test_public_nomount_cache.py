@@ -49,7 +49,7 @@ class PublicNoMountCacheTests(unittest.TestCase):
                 pathlib.Path(argv[argv.index('--output') + 1]).write_bytes(b'invalid')
             with mock.patch.object(tool.subprocess, 'run', side_effect=download):
                 with self.assertRaises(tool.ContractError):
-                    tool.fetch_asset(tool.EXPECTED_CONTRACT)
+                    tool.fetch_asset(tool.load_contract(ROOT / '.github/config/nomount.json'))
             self.assertEqual(list(pathlib.Path(directory).iterdir()), [])
 
     def test_ram_storage_and_symlinked_roots_are_rejected(self):

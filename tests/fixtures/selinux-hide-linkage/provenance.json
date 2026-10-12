@@ -1,0 +1,30 @@
+{
+  "legacy": {
+    "repository": "https://github.com/pershoot/KernelSU-Next",
+    "commit": "7a893bf2d7058465219fcc55aaad849b5cf15c9e",
+    "path": "kernel/feature/selinux_hide.c",
+    "git_blob": "f2a49cf5cdfaf86725870621096c231fc5f15f31",
+    "sha256": "3d08fa8fc5966cb888d4c873f1dce2b1965978c0fd9f58476d593eace991c078"
+  },
+  "conditional": {
+    "repository": "https://github.com/pershoot/KernelSU-Next",
+    "commit": "d575262c1b40180a0f915544f42d8c4ab34b874b",
+    "path": "kernel/feature/selinux_hide.c",
+    "git_blob": "de917b708ca8e4be04d6e74675abdb7cf5872258",
+    "sha256": "33a3d3aa11ddd327f16667dae1557943881ab1d8460d3aec04de71f960b424db"
+  },
+  "conditional-rewritten": {
+    "repository": "https://github.com/pershoot/KernelSU-Next",
+    "commit": "78f46b1d9c340ca5ea74bcc8ba231349f9d7a6b9",
+    "path": "kernel/feature/selinux_hide.c",
+    "git_blob": "c73cbfa695d2171745fc32646c171b1665dbfbfa",
+    "sha256": "7e7cf2f63d8e8b313b71a88923f98e0598ae04293223bfa65d74a3c6381e2e5b"
+  },
+  "upstream-fixed": {
+    "repository": "https://github.com/pershoot/KernelSU-Next",
+    "commit": "188cf08dae644d6ede3806c258b7af11d36dca93",
+    "path": "kernel/feature/selinux_hide.c",
+    "git_blob": "c248f85d22a64deb63c80ca9955fe2e239a5a231",
+    "sha256": "2014adcc1d315cbe90df085f2d5f4b71c6483dbd00703f8ac461046dcd42e4bc"
+  }
+}

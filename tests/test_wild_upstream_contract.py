@@ -80,10 +80,10 @@ def patch_file_section(patch: str, relative: str) -> str:
 
 
 class WildUpstreamReleaseAndIdentityContractTests(unittest.TestCase):
-    REVIEWED_THROUGH = "29c6aaa7e25d12d87346446ba2db31c684659ba1"
-    ANDROID12_SOURCE_COMMIT = "e04e94415d466349df24c43920967df25012fd58"
-    ANDROID12_BASE_COMMIT = "e801e16b515e0c7be7c2eb6ca8be4d63551d4786"
-    ANDROID12_VERSION = 33260
+    REVIEWED_THROUGH = "e0ecd61219baaa0c3eae821246e31136302fd0dc"
+    ANDROID12_SOURCE_COMMIT = "6929c16375c0bf71974bef3d79e48485a8d0d54a"
+    ANDROID12_BASE_COMMIT = "0a77550cce8118d64528a2e7313e4b855914a452"
+    ANDROID12_VERSION = 33342
     OFFICIAL_REPOSITORY = "https://github.com/KernelSU-Next/KernelSU-Next.git"
     MANAGER_RUN_ID = 31454435629
 
@@ -255,14 +255,14 @@ printf '%s\\n' "$KSUN_DERIVED_VERSION"
         self.assertIn("stale)", preflight)
 
     def test_review_boundary_is_exact_frozen_wildkernels_main(self) -> None:
-        expected = "29c6aaa7e25d12d87346446ba2db31c684659ba1"
+        expected = "e0ecd61219baaa0c3eae821246e31136302fd0dc"
         self.assertEqual(self.REVIEWED_THROUGH, expected)
         self.assertEqual(
             assignment(self.android12, "WILDKERNELS_UPDATES_THROUGH_COMMIT"),
             expected,
         )
         self.assertEqual(self.target["wild_updates_through_commit"], expected)
-        self.assertEqual(self.target["wild_updates_through_date"], "2026-09-07")
+        self.assertEqual(self.target["wild_updates_through_date"], "2026-10-01")
 
     def test_config_line_trimming_preserves_quoted_values_without_xargs(self) -> None:
         host = function_region(
@@ -293,21 +293,14 @@ printf '%s\\n' "$KSUN_DERIVED_VERSION"
 
     def test_android15_applies_selinux_hide_compatibility_after_susfs(self) -> None:
         call = 'python3 "$REPO_ROOT/tools/selinux_hide_compat.py"'
-        argument = '"$KERNEL_DIR/KernelSU-Next/kernel/feature/selinux_hide.c"'
-        self.assertNotIn("selinux_hide_compat.py", self.android12)
-        self.assertEqual(self.android15.count(call), 1)
-        self.assertEqual(self.android15.count(argument), 1)
-        self.assertGreater(
-            self.android15.index(call),
-            self.android15.index(
-                'apply_patch_exact "$COMMON_DIR" '
-                '"$COMMON_DIR/50_add_susfs_in_gki-android15-6.6.patch"'
-            ),
-        )
-        self.assertLess(
-            self.android15.index(call),
-            self.android15.index("\nsetup_nomount\n", self.android15.index(call)),
-        )
+        self.assertIn('selinux_hide_compat.py" --linkage', self.android12)
+        self.assertEqual(self.android15.count(call), 2)
+        linkage = self.android15.index(call + ' --linkage')
+        pointer = self.android15.index(call, linkage + len(call))
+        susfs = self.android15.index('apply_patch_exact "$COMMON_DIR" "$BUILD_ROOT/susfs-source-context.patch"')
+        self.assertLess(linkage, susfs)
+        self.assertLess(susfs, pointer)
+        self.assertLess(pointer, self.android15.index("\nsetup_nomount\n", pointer))
 
     def test_fuse_bpf_explicitly_enables_bpf_syscall_on_both_targets(self) -> None:
         android12_fuse = function_region(
@@ -938,7 +931,7 @@ again:
         self.assertEqual(
             self.target["wild_updates_through_commit"], self.REVIEWED_THROUGH
         )
-        self.assertEqual(self.target["wild_updates_through_date"], "2026-09-07")
+        self.assertEqual(self.target["wild_updates_through_date"], "2026-10-01")
         self.assertEqual(
             self.target["dependencies"]["kernelsu_next"],
             self.refresh["components"]["kernelsu_next"]["new"],
@@ -1011,7 +1004,7 @@ again:
             '"reviewed_through_commit": os.environ["PROV_WILDKERNELS_UPDATES_THROUGH_COMMIT"]',
             '"commit": os.environ["PROV_KERNELSU_COMMIT"]',
             '"official_sync": {',
-            '"source_commit": os.environ["PROV_KERNELSU_BASE_COMMIT"]',
+            '"source_commit": os.environ["PROV_KERNELSU_MANAGER_SOURCE_COMMIT"]',
             '"workflow": os.environ["PROV_KERNELSU_MANAGER_WORKFLOW"]',
             '"run_id": int(os.environ["PROV_KERNELSU_MANAGER_RUN_ID"])',
             '"version_code": int(os.environ["PROV_KERNELSU_VERSION"])',
@@ -1036,7 +1029,7 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
     def test_audited_upstream_and_pahole_identities_are_exact(self) -> None:
         expected = {
             "WILDKERNELS_UPDATES_THROUGH_COMMIT":
-                "29c6aaa7e25d12d87346446ba2db31c684659ba1",
+                "e0ecd61219baaa0c3eae821246e31136302fd0dc",
             "PAHOLE_TAG": "v1.31",
             "PAHOLE_TAG_REF": "refs/tags/v1.31",
             "PAHOLE_TAG_OBJECT": "4d202bc8faa53ada367b7ac5f10db9efc62ec898",
@@ -1242,6 +1235,7 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
                     "calibration_sha256",
                     "selected_source",
                     "resolved_manifest",
+                    "nomount",
                 },
             )
 class WildUpstreamRetryContractTests(unittest.TestCase):
@@ -1321,11 +1315,7 @@ fi
 
     def test_refresh_network_helper_retries_then_fails_closed(self) -> None:
         path = ROOT / "tools/refresh_android12_components.py"
-        spec = importlib.util.spec_from_file_location("refresh_retry_contract", path)
-        self.assertIsNotNone(spec)
-        self.assertIsNotNone(spec.loader)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        from tools import refresh_android12_components as module
         success = mock.Mock(stdout=b"ok", stderr=b"", returncode=0)
         with (
             mock.patch.object(

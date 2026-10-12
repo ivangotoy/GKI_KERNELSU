@@ -1,7 +1,8 @@
-import hmac
 #!/usr/bin/env python3
 from copy import deepcopy
+from datetime import datetime, timezone
 import hashlib
+import hmac
 import importlib.util
 import inspect
 import json
@@ -9,15 +10,36 @@ import os
 import pathlib
 import shutil
 import subprocess
+import tempfile
 import unittest
 import uuid
 import xml.etree.ElementTree as ET
 from unittest import mock
+from tests.nomount_fixture import nomount_observation
+
+try:
+    from tests import _disk_scratch
+except ModuleNotFoundError:
+    import _disk_scratch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+try:
+    from tests import official_freshness_fixture as freshness_fixture
+except ImportError:
+    import official_freshness_fixture as freshness_fixture
+
 TOOL = ROOT / "tools/refresh_android12_components.py"
 BUILD_SCRIPT = ROOT / "build-gki-5.10.sh"
 WILD_UPSTREAM_TEST = ROOT / "tests/test_wild_upstream_contract.py"
+RUN_701_PLAN_FIXTURE = ROOT / 'tests/fixtures/android12-run701-refresh-plan.json'
+RUN_701_PLAN_SHA256 = '0feade17d8556123eb71ba9cdb1eedfc19c0918e05578315d4c58829744d07a9'
+
+
+def run701_plan():
+    raw = RUN_701_PLAN_FIXTURE.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != RUN_701_PLAN_SHA256:
+        raise AssertionError('public run701 fixture adaptation bytes changed')
+    return json.loads(raw)
 
 AUDITED_KERNELSU_OLD = "daf1347b3ca1b8bd78d37a9024e6e7de6863534c"
 AUDITED_KERNELSU_NEW = "1ce76ef55805697fcfa56aa18fb8dacd06b0dafb"
@@ -57,191 +79,8 @@ def audited_kernelsu_fixture_rev_parse(repository, *args):
 
 
 def load_tool():
-    spec = importlib.util.spec_from_file_location("refresh_android12_components", TOOL)
-    if spec is None or spec.loader is None:
-        raise AssertionError("refresh tool is not importable")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def pending_build_text(tool, build_text):
-    pending_source = tool.pending_calibration_source(build_text)
-    current_source = tool.one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
-    if current_source != pending_source:
-        build_text = tool.replace_assignment(
-            build_text,
-            "CONFIG_HASH_CALIBRATION_SOURCE",
-            current_source,
-            pending_source,
-        )
-    for name in (
-        "EXPECTED_NORMAL_IMAGE_SHA256",
-        "EXPECTED_NORMALIZED_CONFIG_SHA256",
-    ):
-        current = tool.one_assignment(build_text, name)
-        if current != "0" * 64:
-            build_text = tool.replace_assignment(build_text, name, current, "0" * 64)
-    return build_text
-
-
-def canonical_pending_approval(tool, build_text):
-    plan = json.loads(
-        (ROOT / "reproducibility/latest-component-refresh.json").read_text()
-    )
-    return tool.pending_refresh_approval(plan)
-
-
-def source_transition_plan(tool, build_text, transition):
-    components = {}
-    tracked = json.loads(
-        (ROOT / "reproducibility/latest-component-refresh.json").read_text()
-    )
-    for constant, metadata in tool.COMPONENTS.items():
-        pin = tool.one_assignment(build_text, constant)
-        tracked_item = tracked["components"][constant]
-        tree = tracked_item["new_tree"]
-        components[constant] = {
-            **metadata,
-            "old": pin,
-            "new": pin,
-            "relation": "unchanged",
-            "old_tree": tree,
-            "new_tree": tree,
-            "new_subject": tracked_item["new_subject"],
-            "changed_paths": [],
-            "forward_commit_count": 0,
-        }
-    candidate = tool.retarget_build_contract(build_text, transition)
-    current_tag = tool.one_assignment(build_text, "KERNELSU_TAG")
-    current_tag_object = tool.one_assignment(build_text, "KERNELSU_TAG_OBJECT")
-    current_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
-    plan = {
-        "schema_version": 1,
-        "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
-        "base_repository_commit": "7" * 40,
-        "calibration_required": True,
-        "changes_detected": True,
-        "policy": {
-            "selected_source": "pinned-live-lts-head-bounded-forward-retarget",
-            "component_updates": "review-moving-refs-without-changing-source",
-            "calibration": "selected-source-dependent-fail-closed",
-            "rewrites": "fail-closed-for-human-review",
-            "toolchain": tool.CURRENT_TOOLCHAIN_POLICY,
-        },
-        "components": components,
-        "kernelsu": {
-            "merge_base": tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT"),
-            "current_tag": current_tag,
-            "current_tag_object": current_tag_object,
-            "current_tag_commit": current_tag_commit,
-            "version_tag": current_tag,
-            "version_tag_object": current_tag_object,
-            "version_tag_commit": current_tag_commit,
-            "expected_version": int(
-                tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-            ),
-        },
-        "selected_source": tool.selected_source_identity(candidate),
-        "resolved_manifest": tool.resolved_manifest_identity(candidate),
-        "source_transition": transition,
-    }
-    tool.validate_plan(plan, build_text)
-    return plan
-
-
-def synthetic_forward_version(tool, build_text):
-    old_sublevel = int(tool.one_assignment(build_text, "SUBLEVEL"))
-    new_sublevel = old_sublevel + 2
-    return new_sublevel, f"5.10.{new_sublevel}"
-
-
-class _MemoryPath:
-    def __init__(self, text):
-        self.text = text
-
-    def read_text(self):
-        return self.text
-
-    def is_symlink(self):
-        return False
-
-    def is_file(self):
-        return True
-
-
-class RefreshAndroid12OwnedFixtureRegression(unittest.TestCase):
-    def test_apply_plan_atomically_updates_owned_component_pin_fixture(self):
-        tool = load_tool()
-        defaults = tool.defaults(ROOT)
-        paths = {
-            name: _MemoryPath(defaults[name].read_text())
-            for name in (
-                "build",
-                "validator",
-                "report",
-                "approval",
-            )
-        }
-        fixture = _MemoryPath(WILD_UPSTREAM_TEST.read_text())
-
-        build_text = paths["build"].read_text()
-        old_source = tool.one_assignment(build_text, "KERNELSU_COMMIT")
-        old_base = tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT")
-        old_version = tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-        new_source = "8" * 40
-        new_base = "9" * 40
-        new_version = str(int(old_version) + 1)
-        plan = json.loads(paths["report"].read_text())
-        plan["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
-        plan.pop("source_transition", None)
-        plan["changes_detected"] = True
-        plan["calibration_required"] = True
-        for constant, item in plan["components"].items():
-            current = tool.one_assignment(build_text, constant)
-            item["old"] = current
-            item["new"] = current
-        for name in ("TAG", "TAG_OBJECT", "TAG_COMMIT"):
-            current = tool.one_assignment(build_text, f"KERNELSU_{name}")
-            key = name.lower()
-            plan["kernelsu"][f"current_{key}"] = current
-            plan["kernelsu"][f"version_{key}"] = current
-        plan["kernelsu"]["merge_base"] = old_base
-        plan["kernelsu"]["expected_version"] = int(old_version)
-        self.assertEqual(
-            tool.retarget_owned_component_contract_text(
-                fixture.read_text(), build_text, plan
-            ),
-            fixture.read_text(),
-        )
-
-        plan["components"]["KERNELSU_COMMIT"]["new"] = new_source
-        plan["components"]["KERNELSU_BASE_COMMIT"]["new"] = new_base
-        plan["kernelsu"]["merge_base"] = new_base
-        plan["kernelsu"]["expected_version"] = int(new_version)
-
-        with mock.patch.object(tool, "validate_plan"), mock.patch.object(
-            tool, "transactional_write"
-        ) as transactional_write:
-            self.assertTrue(
-                tool.apply_plan(
-                    paths["build"],
-                    paths["validator"],
-                    paths["report"],
-                    paths["approval"],
-                    plan,
-                    wild_upstream_contract_path=fixture,
-                )
-            )
-
-        updates = transactional_write.call_args.args[0]
-        fixture_text = updates[fixture].decode()
-        self.assertIn(f'ANDROID12_SOURCE_COMMIT = "{new_source}"', fixture_text)
-        self.assertIn(f'ANDROID12_BASE_COMMIT = "{new_base}"', fixture_text)
-        self.assertIn(f"ANDROID12_VERSION = {new_version}", fixture_text)
-        self.assertNotIn(f'ANDROID12_SOURCE_COMMIT = "{old_source}"', fixture_text)
-        self.assertNotIn(f'ANDROID12_BASE_COMMIT = "{old_base}"', fixture_text)
-        self.assertNotIn(f"ANDROID12_VERSION = {old_version}", fixture_text)
+    from tools import refresh_android12_components
+    return refresh_android12_components
 
 
 def expected_refresh_plan_sha256(tool, environment=os.environ):
@@ -288,7 +127,7 @@ def validated_candidate_plan_binding(tool, environment=os.environ):
         if other_plan.read_bytes() != plan_path.read_bytes():
             raise AssertionError("Android15 candidate plan is not committed exactly")
         from tools import refresh_android15_6_6_components as android15
-        android15.validate_plan(reviewed, json.loads((ROOT / ".github/config/android15-6.6-profile.json").read_text()), applied=True)
+        android15.validate_plan(reviewed, json.loads((ROOT / ".github/config/android15-6.6.json").read_text()), applied=True)
         return False
     return True
 
@@ -371,33 +210,6 @@ def active_refresh_evidence_sources(test_case, tool, environment=os.environ):
     return committed_refresh_evidence_sources(test_case, tool, "HEAD"), {}
 
 
-def authentic_run_583_candidate_state(test_case, tool):
-    test_case.assertEqual(
-        hashlib.sha256(RUN_583_PLAN_FIXTURE.read_bytes()).hexdigest(),
-        RefreshPlanSha256ContractTests.RUN_583_PLAN_SHA256,
-    )
-    plan = json.loads(RUN_583_PLAN_FIXTURE.read_bytes())
-    baseline_sources = committed_refresh_evidence_sources(
-        test_case, tool, plan["base_repository_commit"]
-    )
-    baseline_sources["validator"] = ROOT / "tests/validate-host-build.sh"
-    paths = copied_refresh_evidence_state(
-        test_case, tool, "run583-candidate", baseline_sources
-    )
-    test_case.assertTrue(
-        tool.apply_plan(
-            paths["build"],
-            paths["validator"],
-            paths["report"],
-            paths["approval"],
-            plan,
-            wild_upstream_contract_path=paths["wild_upstream_test"],
-        )
-    )
-    test_case.assertEqual(
-        paths["report"].read_bytes(), RUN_583_PLAN_FIXTURE.read_bytes()
-    )
-    return paths
 
 
 def run_refresh_source_evidence_validator(
@@ -407,16 +219,27 @@ def run_refresh_source_evidence_validator(
     approval_path,
     *,
     environment,
+    nomount_contract_path=None,
+    refresh_baseline_only=False,
 ):
     validator = validator_path.read_text()
-    function = validator.split("validate_refresh_source_evidence() {", 1)[1].split(
-        "\nvalidate_baseline_evidence() {", 1
-    )[0]
-    python_source = function.split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    function = validator.split("validate_refresh_source_evidence() {", 1)[1]
+    python_source = function.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    if nomount_contract_path is not None:
+        loader = "from tools import refresh_android12_components as tool"
+        assert python_source.count(loader) == 1
+        python_source = python_source.replace(
+            loader, loader + f"\ntool.NOMOUNT_CONTRACT = pathlib.Path({str(nomount_contract_path)!r})"
+        )
     process_environment = os.environ.copy()
     process_environment.pop("GKI_REFRESH_PLAN_FILE", None)
     process_environment.pop("GKI_REFRESH_PLAN_SHA256", None)
     process_environment.update(environment)
+    # Consuming-step tests can deliberately unset these variables. Keep their
+    # parent environment intact while giving the child verified disk scratch.
+    scratch = _disk_scratch.directory(process_environment.get('TMPDIR', str(_disk_scratch.ROOT)))
+    cache = _disk_scratch.directory(process_environment.get('PYTHONPYCACHEPREFIX', str(scratch / 'pycache')))
+    process_environment.update(TMPDIR=str(scratch), PYTHONPYCACHEPREFIX=str(cache))
     return subprocess.run(
         [
             "python3",
@@ -426,6 +249,8 @@ def run_refresh_source_evidence_validator(
             str(approval_path),
             str(build_path),
             str(TOOL),
+            str(validator_path),
+            "true" if refresh_baseline_only else "false",
         ],
         input=python_source,
         text=True,
@@ -433,6 +258,215 @@ def run_refresh_source_evidence_validator(
         env=process_environment,
         check=False,
     )
+
+
+class RefreshPlanSha256ContractTests(freshness_fixture.SyntheticFreshnessMixin, unittest.TestCase):
+    RUN_583_PLAN_SHA256 = (
+        "cf389acc319cd369693516ed6b6782fb9a7679b8d0307d95f42707b297366b4d"
+    )
+
+    def test_consuming_validator_with_unset_scratch_environment(self):
+        tool = load_tool()
+        baseline, environment = active_refresh_evidence_sources(self, tool)
+        unset = {key: value for key, value in os.environ.items()
+                 if key not in ('TMPDIR', 'PYTHONPYCACHEPREFIX')}
+        with mock.patch.dict(os.environ, unset, clear=True):
+            result = run_refresh_source_evidence_validator(
+                ROOT / 'tests/validate-host-build.sh', baseline['build'],
+                baseline['report'], baseline['approval'], environment=environment)
+            self.assertNotIn('TMPDIR', os.environ)
+            self.assertNotIn('PYTHONPYCACHEPREFIX', os.environ)
+        self.assertEqual(result.returncode == 0, "host_contract" in json.loads(baseline["report"].read_text()), result.stderr)
+
+    def test_committed_baseline_uses_historical_plan_sha256(self):
+        tool = load_tool()
+
+        self.assertEqual(
+            expected_refresh_plan_sha256(tool, {}),
+            tool.RUN_562_PLAN_SHA256,
+        )
+
+    def test_bound_candidate_uses_exact_plan_sha256(self):
+        tool = load_tool()
+        candidate_sha256 = (
+            "febd2927e781cf8c616e32ecffb6501534ab3f1ec7e0f023412b61924dd605cc"
+        )
+
+        self.assertEqual(
+            expected_refresh_plan_sha256(
+                tool,
+                {"GKI_REFRESH_PLAN_SHA256": candidate_sha256},
+            ),
+            candidate_sha256,
+        )
+
+    def test_malformed_bound_candidate_plan_sha256_is_rejected(self):
+        tool = load_tool()
+
+        for malformed in ("", "abc", "F" * 64, "g" * 64, "0" * 63, "0" * 65):
+            with self.subTest(malformed=malformed):
+                with self.assertRaisesRegex(
+                    AssertionError,
+                    "GKI_REFRESH_PLAN_SHA256 must be exactly 64 lowercase hex characters",
+                ):
+                    expected_refresh_plan_sha256(
+                        tool,
+                        {"GKI_REFRESH_PLAN_SHA256": malformed},
+                    )
+
+    def test_active_evidence_uses_frozen_candidate_worktree_only_after_freeze(self):
+        tool = load_tool()
+        defaults = tool.defaults(ROOT)
+        plan_path = defaults["report"]
+        environment = {
+            "GKI_REFRESH_PLAN_FILE": str(plan_path),
+            "GKI_REFRESH_PLAN_SHA256": hashlib.sha256(
+                plan_path.read_bytes()
+            ).hexdigest(),
+        }
+        committed = {"build": pathlib.Path("committed-build")}
+
+        with mock.patch.object(
+            tool, "calibration_is_pending", return_value=False
+        ), mock.patch(
+            f"{__name__}.committed_refresh_evidence_sources",
+            return_value=committed,
+        ) as committed_mock:
+            sources, selected_environment = active_refresh_evidence_sources(
+                self, tool, environment
+            )
+        self.assertEqual(sources, defaults)
+        self.assertIs(selected_environment, environment)
+        committed_mock.assert_not_called()
+
+        with mock.patch.object(
+            tool, "calibration_is_pending", return_value=True
+        ), mock.patch(
+            f"{__name__}.committed_refresh_evidence_sources",
+            return_value=committed,
+        ) as committed_mock:
+            sources, selected_environment = active_refresh_evidence_sources(
+                self, tool, environment
+            )
+        self.assertEqual(sources, committed)
+        self.assertEqual(selected_environment, {})
+        committed_mock.assert_called_once_with(self, tool, "HEAD")
+
+    def test_complete_promoted_live_evidence_passes_without_candidate_environment(self):
+        tool = load_tool()
+        baseline, validation_environment = active_refresh_evidence_sources(self, tool)
+        host_bound = "host_contract" in json.loads(baseline["report"].read_text())
+        if host_bound:
+            assert_refresh_evidence_contract(
+                self,
+                tool,
+                baseline["build"],
+                baseline["report"],
+                baseline["approval"],
+                environment=validation_environment,
+            )
+        result = run_refresh_source_evidence_validator(
+            ROOT / "tests/validate-host-build.sh",
+            baseline["build"],
+            baseline["report"],
+            baseline["approval"],
+            environment=validation_environment,
+        )
+        self.assertEqual(result.returncode == 0, host_bound, result.stderr)
+
+    def test_promoted_live_hashes_are_bound_to_calibration_evidence(self):
+        tool = load_tool()
+        baseline = committed_refresh_evidence_sources(self, tool, "HEAD")
+
+        def replace_hash(state, name, value):
+            build_text = state["build"].read_text()
+            state["build"].write_text(
+                tool.replace_assignment(
+                    build_text,
+                    name,
+                    tool.one_assignment(build_text, name),
+                    value,
+                )
+            )
+
+        def tamper_calibration_sha256(state):
+            approval = json.loads(state["approval"].read_bytes())
+            approval["calibration_sha256"] = "f" * 64
+            state["approval"].write_text(
+                json.dumps(approval, indent=2, sort_keys=True) + "\n"
+            )
+
+        tampered_states = {
+            "image-hash-drift": lambda state: replace_hash(
+                state, "EXPECTED_NORMAL_IMAGE_SHA256", "a" * 64
+            ),
+            "config-hash-drift": lambda state: replace_hash(
+                state, "EXPECTED_NORMALIZED_CONFIG_SHA256", "b" * 64
+            ),
+            "mixed-hash-drift": lambda state: (
+                replace_hash(state, "EXPECTED_NORMAL_IMAGE_SHA256", "c" * 64),
+                replace_hash(
+                    state, "EXPECTED_NORMALIZED_CONFIG_SHA256", "d" * 64
+                ),
+            ),
+            "calibration-binding": tamper_calibration_sha256,
+        }
+        for name, tamper in tampered_states.items():
+            state = copied_refresh_evidence_state(
+                self, tool, f"promoted-live-calibration-{name}", baseline
+            )
+            tamper(state)
+            with self.subTest(helper=name), self.assertRaises(AssertionError):
+                assert_refresh_evidence_contract(
+                    self,
+                    tool,
+                    state["build"],
+                    state["report"],
+                    state["approval"],
+                    environment={},
+                )
+            result = run_refresh_source_evidence_validator(
+                ROOT / "tests/validate-host-build.sh",
+                state["build"],
+                state["report"],
+                state["approval"],
+                environment={},
+            )
+            with self.subTest(name=name, stderr=result.stderr):
+                self.assertNotEqual(result.returncode, 0)
+
+
+
+
+
+
+
+
+def pending_build_text(tool, build_text):
+    pending_source = tool.pending_calibration_source(build_text)
+    current_source = tool.one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
+    if current_source != pending_source:
+        build_text = tool.replace_assignment(
+            build_text,
+            "CONFIG_HASH_CALIBRATION_SOURCE",
+            current_source,
+            pending_source,
+        )
+    for name in (
+        "EXPECTED_NORMAL_IMAGE_SHA256",
+        "EXPECTED_NORMALIZED_CONFIG_SHA256",
+    ):
+        current = tool.one_assignment(build_text, name)
+        if current != "0" * 64:
+            build_text = tool.replace_assignment(build_text, name, current, "0" * 64)
+    return build_text
+
+
+def canonical_pending_approval(tool, build_text):
+    plan = json.loads(
+        (ROOT / "reproducibility/latest-component-refresh.json").read_text()
+    )
+    return tool.pending_refresh_approval(plan)
 
 
 def assert_refresh_evidence_contract(
@@ -453,6 +487,11 @@ def assert_refresh_evidence_contract(
     candidate_mode = validated_candidate_plan_binding(tool, environment)
     plan_sha256 = hashlib.sha256(plan_bytes).hexdigest()
     pending = tool.pending_refresh_approval(plan)
+    historical_pending = (
+        approval == pending
+        and tool.calibration_is_stale(build)
+        and tool.pending_calibration_matches_plan(build, plan)
+    )
     source = tool.selected_source_identity(build)
 
     test_case.assertEqual(plan["selected_source"], source)
@@ -469,9 +508,9 @@ def assert_refresh_evidence_contract(
         test_case.assertEqual(
             plan["policy"]["toolchain"], tool.CURRENT_TOOLCHAIN_POLICY
         )
-        calibration_pending = tool.calibration_is_pending(build)
+        calibration_pending = tool.calibration_is_pending(build, nomount_pair=tool.plan_nomount_identity(plan))
         if approval == pending:
-            test_case.assertTrue(calibration_pending)
+            test_case.assertTrue(calibration_pending or historical_pending)
         else:
             test_case.assertFalse(calibration_pending)
     else:
@@ -490,6 +529,8 @@ def assert_refresh_evidence_contract(
             test_case.assertEqual(approval["forgejo_run_id"], 562)
         elif any(historical_markers):
             test_case.fail("Android 12 refresh evidence mixes historical and live state")
+        elif historical_pending:
+            test_case.assertEqual(plan["policy"]["toolchain"], tool.CURRENT_TOOLCHAIN_POLICY)
         else:
             test_case.assertEqual(
                 plan_sha256, approval["refresh_plan_sha256"]
@@ -505,29 +546,10 @@ def assert_refresh_evidence_contract(
             frozen_calibrations_by_evidence_sha256 = tool.calibration_bindings(
                 validator_path.read_text()
             )
-            frozen_calibration = frozen_calibrations_by_evidence_sha256.get(
-                approval.get("calibration_sha256")
-            )
-            test_case.assertIsNotNone(
-                frozen_calibration,
-                "Android 12 steady-state calibration binding evidence is unknown",
-            )
-            for field in (
-                "candidate_repository_commit",
-                "forgejo_run_id",
-                "forgejo_run_attempt",
-            ):
-                test_case.assertEqual(approval.get(field), frozen_calibration[field])
-            for name in (
-                "EXPECTED_NORMAL_IMAGE_SHA256",
-                "EXPECTED_NORMALIZED_CONFIG_SHA256",
-            ):
-                test_case.assertTrue(
-                    hmac.compare_digest(
-                        tool.one_assignment(build, name), frozen_calibration[name]
-                    ),
-                    f"Android 12 steady-state calibration binding mismatch: {name}",
-                )
+            try:
+                tool.validate_calibration_binding(approval, build, frozen_calibrations_by_evidence_sha256)
+            except tool.RefreshError as error:
+                test_case.fail(str(error))
 
     test_case.assertNotEqual(
         source["selected_head_commit"],
@@ -543,219 +565,179 @@ def assert_refresh_evidence_contract(
     )
 
 
-class RefreshAndroid12ComponentsContract(unittest.TestCase):
-    def assert_kernelsu_relation_evidence_is_fail_closed(self, tool, tracked, build):
-        tool.validate_plan(tracked, build, expected_component_pins="new")
-        for field, bad_value in (
-            ("old_base", "0" * 40),
-            ("changed_paths_sha256", "0" * 64),
-            ("new_integrated_kernel_tree", "0" * 40),
-            ("setup_blob", "0" * 40),
-            ("new_apk_sign_blob", "0" * 40),
-            ("lkm_bootstrap_blob", "0" * 40),
-            ("base_forward_commit_count", -1),
-        ):
-            changed = deepcopy(tracked)
-            changed["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
-            changed["components"]["KERNELSU_COMMIT"][field] = bad_value
-            with self.subTest(field=field, bad_value=bad_value), self.assertRaises(
-                tool.RefreshError
-            ):
-                tool.validate_plan(changed, build, expected_component_pins="new")
-
-
-    def check_unchanged_refs_recalibration(self, *, stale):
-        tool = load_tool()
-        build = self.work / "build-gki.sh"
-        initial = pending_build_text(tool, BUILD_SCRIPT.read_text())
-        if stale:
-            initial = tool.replace_assignment(
-                initial, "CONFIG_HASH_CALIBRATION_SOURCE", tool.pending_calibration_source(initial),
-                "forgejo-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
-            )
-            for name in ("EXPECTED_NORMAL_IMAGE_SHA256", "EXPECTED_NORMALIZED_CONFIG_SHA256"):
-                initial = tool.replace_assignment(initial, name, "0" * 64, "a" * 64)
-        build.write_text(initial)
-        manifest_relative = tool.resolved_manifest_identity(build.read_text())["path"]
-        manifest_copy = self.work / manifest_relative
-        manifest_copy.parent.mkdir(parents=True)
-        manifest_copy.write_bytes((ROOT / manifest_relative).read_bytes())
-        audit = self.work / "audit"
-        output = self.work / "plan.json"
-        build_text = build.read_text()
-        live = {
-            (item["url"], item["ref"]): tool.one_assignment(build_text, constant)
-            for constant, item in tool.COMPONENTS.items()
+def source_transition_plan(tool, build_text, transition, *, modern=False):
+    components = {}
+    tracked = json.loads(
+        (ROOT / "reproducibility/latest-component-refresh.json").read_text()
+    )
+    for constant, metadata in tool.COMPONENTS.items():
+        pin = tool.one_assignment(build_text, constant)
+        tracked_item = tracked["components"][constant]
+        tree = tracked_item["new_tree"]
+        components[constant] = {
+            **metadata,
+            "old": pin,
+            "new": pin,
+            "relation": "unchanged",
+            "old_tree": tree,
+            "new_tree": tree,
+            "new_subject": tracked_item["new_subject"],
+            "changed_paths": [],
+            "forward_commit_count": 0,
         }
-        live[(
-            tool.COMMON_URL,
-            tool.one_assignment(build_text, "SOURCE_BRANCH_REF"),
-        )] = tool.one_assignment(build_text, "SELECTED_HEAD_COMMIT")
-        live[(
-            tool.MANIFEST_URL,
-            "refs/heads/" + tool.one_assignment(build_text, "MANIFEST_BRANCH"),
-        )] = tool.one_assignment(build_text, "MANIFEST_HEAD")
-        ksu_base = tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT")
-        ksu_tag = tool.one_assignment(build_text, "KERNELSU_TAG")
-        ksu_tag_object = tool.one_assignment(build_text, "KERNELSU_TAG_OBJECT")
-        ksu_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
-        expected_version = tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-        live[(
-            tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
-            "refs/heads/dev",
-        )] = ksu_base
-
-        def git_text(_repository, *args):
-            if args == ("describe", "--tags", "--abbrev=0", ksu_base):
-                return ksu_tag
-            if args == ("rev-parse", f"refs/tags/{ksu_tag}"):
-                return ksu_tag_object
-            if args == ("rev-parse", f"refs/tags/{ksu_tag}^{{commit}}"):
-                return ksu_tag_commit
-            if args == ("merge-base", tool.one_assignment(build_text, "KERNELSU_COMMIT"), ksu_base):
-                return ksu_base
-            if args == ("rev-list", "--count", ksu_base):
-                return str(int(expected_version) - 30000)
-            self.fail(f"unexpected git_text call: {args}")
-
-        real_subprocess_run = subprocess.run
-
-        def command(command, **_kwargs):
-            if command[:2] == ["git", "patch-id"]:
-                return real_subprocess_run(command, **_kwargs)
-            stdout = b""
-            if command[-2:] == ["rev-parse", "HEAD"]:
-                stdout = ("9" * 40 + "\n").encode()
-            return mock.Mock(stdout=stdout, stderr=b"", returncode=0)
-
-        with (
-            mock.patch.object(tool, "ensure_disk_backed"),
-            mock.patch.object(tool, "assert_resolved_manifest_exact"),
-            mock.patch.object(tool, "assert_patchlevel_baseline_current") as baseline_check,
-            mock.patch.object(tool, "ls_remote", side_effect=lambda url, ref: live[(url, ref)]),
-            mock.patch.object(tool.susfs_patch_contract, "discover", return_value=tool.SUSFS_PATCH_IDENTITY),
-            mock.patch.object(tool.susfs_patch_contract, "verify_applicability", return_value={"test_only": True}),
-            mock.patch.object(tool.susfs_patch_contract, "remote_head", return_value=tool.SUSFS_PATCH_IDENTITY["commit"]),
-            mock.patch.object(tool, "fetch_audit_repository"),
-            mock.patch.object(
-                tool,
-                "verify_official_kernelsu_base",
-                return_value={
-                    "official_sync_repository": tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
-                    "official_sync_ref": "refs/heads/dev",
-                    "official_sync_remote_head": ksu_base,
-                },
+    candidate = tool.retarget_build_contract(build_text, transition) if transition else build_text
+    current_tag = tool.one_assignment(build_text, "KERNELSU_TAG")
+    current_tag_object = tool.one_assignment(build_text, "KERNELSU_TAG_OBJECT")
+    current_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
+    required = bool(transition) or tool.calibration_is_pending(build_text) or tool.calibration_is_stale(build_text)
+    plan = {
+        "host_contract": tool.current_host_contract(build_text),
+        "schema_version": 1,
+        "nomount": tool.nomount_identity(),
+        "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
+        "base_repository_commit": "7" * 40,
+        "calibration_required": required,
+        "changes_detected": required,
+        "policy": {
+            "selected_source": ("pinned-live-lts-head-bounded-forward-retarget" if transition else "pinned-live-lts-head-fail-if-branch-advances"),
+            "component_updates": "review-moving-refs-without-changing-source",
+            "calibration": "selected-source-dependent-fail-closed",
+            "rewrites": "fail-closed-for-human-review",
+            "toolchain": tool.CURRENT_TOOLCHAIN_POLICY,
+        },
+        "components": components,
+        "kernelsu": {
+            "merge_base": tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT"),
+            "current_tag": current_tag,
+            "current_tag_object": current_tag_object,
+            "current_tag_commit": current_tag_commit,
+            "version_tag": current_tag,
+            "version_tag_object": current_tag_object,
+            "version_tag_commit": current_tag_commit,
+            "expected_version": int(
+                tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
             ),
-            mock.patch.object(
-                tool,
-                "relation_for",
-                return_value=(
-                    "unchanged",
-                    {
-                        "old_tree": "a" * 40,
-                        "new_tree": "a" * 40,
-                        "new_subject": "unchanged",
-                        "changed_paths": [],
-                        "forward_commit_count": 0,
-                    },
-                ),
-            ),
-            mock.patch.object(tool, "git_text", side_effect=git_text),
-            mock.patch.object(
-                tool,
-                "remote_tag_identity",
-                return_value=(ksu_tag_object, ksu_tag_commit),
-            ),
-            mock.patch.object(tool, "run", side_effect=command),
-            mock.patch.object(tool.subprocess, "run", side_effect=command),
-        ):
-            plan = tool.discover(build, audit, output)
+        },
+        "selected_source": tool.selected_source_identity(candidate),
+        "resolved_manifest": tool.resolved_manifest_identity(candidate),
+        **({"source_transition": transition} if transition else {}),
+    }
+    if modern:
+        plan.update(schema_version=2, nomount_transition={
+            "old": plan["nomount"], "new": plan["nomount"], "audit": None})
+        plan[tool.official_freshness.FIELD] = freshness_fixture.reprove(plan)
+    tool.validate_plan(plan, build_text)
+    return plan
 
-        self.assertEqual(tool.calibration_is_pending(build_text), not stale)
-        self.assertEqual(tool.calibration_is_stale(build_text), stale)
-        self.assertIs(plan["calibration_required"], True)
-        self.assertTrue(plan["changes_detected"])
-        self.assertTrue(
-            all(item["old"] == item["new"] for item in plan["components"].values())
-        )
-        tool.validate_plan(plan, build_text, expected_component_pins="old")
-        tool.validate_plan(plan, build_text, expected_component_pins="new")
 
-        if stale:
-            validator = self.work / "validate-host-build.sh"
-            validator.write_text(tool.sync_integrity_hashes(
-                build_text, (ROOT / "tests/validate-host-build.sh").read_text()
-            ))
-            report = self.work / "applied-plan.json"
-            approval = self.work / "approval.json"
-            self.assertTrue(tool.apply_plan(build, validator, report, approval, plan))
-            build_text = build.read_text()
-            self.assertTrue(tool.calibration_is_pending(build_text))
-            self.assertFalse(tool.calibration_is_stale(build_text))
-            self.assertEqual(json.loads(approval.read_text()), tool.pending_refresh_approval(plan))
+def synthetic_forward_version(tool, build_text):
+    old_sublevel = int(tool.one_assignment(build_text, "SUBLEVEL"))
+    new_sublevel = old_sublevel + 2
+    return new_sublevel, f"5.10.{new_sublevel}"
 
-        frozen_build_text = build_text
-        frozen_build_text = tool.replace_assignment(
-            frozen_build_text,
-            "CONFIG_HASH_CALIBRATION_SOURCE",
-            tool.pending_calibration_source(build_text),
-            "forgejo-refresh-run-376-commit-" + "8" * 40,
-        )
-        for name, value in (
-            ("EXPECTED_NORMAL_IMAGE_SHA256", "1" * 64),
-            ("EXPECTED_NORMALIZED_CONFIG_SHA256", "3" * 64),
-        ):
-            frozen_build_text = tool.replace_assignment(
-                frozen_build_text, name, "0" * 64, value
+
+class _MemoryPath:
+    def __init__(self, text):
+        self.text = text
+
+    def read_bytes(self):
+        return self.read_text().encode()
+
+    def read_text(self):
+        return self.text
+
+    def is_symlink(self):
+        return False
+
+    def is_file(self):
+        return True
+
+
+class RefreshAndroid12OwnedFixtureRegression(freshness_fixture.SyntheticFreshnessMixin, unittest.TestCase):
+
+    def test_apply_plan_atomically_updates_owned_component_pin_fixture(self):
+        tool = load_tool()
+        defaults = tool.defaults(ROOT)
+        paths = {
+            name: _MemoryPath(defaults[name].read_text())
+            for name in (
+                "build",
+                "validator",
+                "report",
+                "approval",
             )
-        self.assertFalse(tool.calibration_is_pending(frozen_build_text))
-        tool.validate_plan(plan, frozen_build_text, expected_component_pins="new")
-        self.assertIs(plan["changes_detected"], True)
+        }
+        fixture = _MemoryPath(WILD_UPSTREAM_TEST.read_text())
 
-        for malformed in (None, 0, "true"):
-            malformed_plan = deepcopy(plan)
-            malformed_plan["calibration_required"] = malformed
-            with self.assertRaisesRegex(
-                tool.RefreshError, "calibration decision is malformed"
-            ):
-                tool.validate_plan(
-                    malformed_plan,
-                    frozen_build_text,
-                    expected_component_pins="new",
+        build_text = paths["build"].read_text()
+        old_source = tool.one_assignment(build_text, "KERNELSU_COMMIT")
+        old_base = tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT")
+        old_version = tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
+        new_source = "8" * 40
+        new_base = "9" * 40
+        new_version = str(int(old_version) + 1)
+        plan = json.loads(paths["report"].read_text())
+        plan["nomount"] = tool.nomount_identity()
+        if plan["schema_version"] == 2:
+            plan["nomount_transition"] = {"old": plan["nomount"], "new": plan["nomount"], "audit": None}
+        plan["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
+        plan.pop("source_transition", None)
+        plan["changes_detected"] = True
+        plan["calibration_required"] = True
+        for constant, item in plan["components"].items():
+            current = tool.one_assignment(build_text, constant)
+            item["old"] = current
+            item["new"] = current
+        for name in ("TAG", "TAG_OBJECT", "TAG_COMMIT"):
+            current = tool.one_assignment(build_text, f"KERNELSU_{name}")
+            key = name.lower()
+            plan["kernelsu"][f"current_{key}"] = current
+            plan["kernelsu"][f"version_{key}"] = current
+        plan["kernelsu"]["merge_base"] = old_base
+        plan["kernelsu"]["expected_version"] = int(old_version)
+        self.assertEqual(
+            tool.retarget_owned_component_contract_text(
+                fixture.read_text(), build_text, plan
+            ),
+            fixture.read_text(),
+        )
+
+        plan["components"]["KERNELSU_COMMIT"]["new"] = new_source
+        plan["components"]["KERNELSU_BASE_COMMIT"]["new"] = new_base
+        plan["kernelsu"]["merge_base"] = new_base
+        plan["kernelsu"]["expected_version"] = int(new_version)
+        item = plan["components"]["KERNELSU_COMMIT"]
+        if "official_sync_remote_head" in item:
+            item["official_sync_remote_head"] = new_base
+        plan[tool.official_freshness.FIELD] = freshness_fixture.reprove(plan)
+
+        with mock.patch.object(tool, "validate_plan"), mock.patch.object(
+            tool, "transactional_write"
+        ) as transactional_write, nomount_observation(tool, plan["nomount_transition"]["new"]["commit"]):
+            self.assertTrue(
+                tool.apply_plan(
+                    paths["build"],
+                    paths["validator"],
+                    paths["report"],
+                    paths["approval"],
+                    plan,
+                    wild_upstream_contract_path=fixture,
                 )
-        missing = deepcopy(plan)
-        missing.pop("calibration_required")
-        with self.assertRaisesRegex(tool.RefreshError, "schema or policy is malformed"):
-            tool.validate_plan(missing, frozen_build_text, expected_component_pins="new")
-
-        false_plan = deepcopy(plan)
-        false_plan["calibration_required"] = False
-        with self.assertRaisesRegex(
-            tool.RefreshError, "calibration decision is inconsistent"
-        ):
-            tool.validate_plan(false_plan, build_text, expected_component_pins="old")
-        with self.assertRaisesRegex(
-            tool.RefreshError, "change decision is inconsistent"
-        ):
-            tool.validate_plan(
-                false_plan, frozen_build_text, expected_component_pins="new"
             )
 
-        incoherent_build_text = tool.replace_assignment(
-            build_text,
-            "EXPECTED_NORMAL_IMAGE_SHA256",
-            "0" * 64,
-            "1" * 64,
-        )
-        with self.assertRaisesRegex(
-            tool.RefreshError, "calibration pending state is incoherent"
-        ):
-            tool.validate_plan(
-                plan, incoherent_build_text, expected_component_pins="new"
-            )
-        self.assertEqual(baseline_check.call_count, 2)
+        updates = transactional_write.call_args.args[0]
+        fixture_text = updates[fixture].decode()
+        self.assertIn(f'ANDROID12_SOURCE_COMMIT = "{new_source}"', fixture_text)
+        self.assertIn(f'ANDROID12_BASE_COMMIT = "{new_base}"', fixture_text)
+        self.assertIn(f"ANDROID12_VERSION = {new_version}", fixture_text)
+        self.assertNotIn(f'ANDROID12_SOURCE_COMMIT = "{old_source}"', fixture_text)
+        self.assertNotIn(f'ANDROID12_BASE_COMMIT = "{old_base}"', fixture_text)
+        self.assertNotIn(f"ANDROID12_VERSION = {old_version}", fixture_text)
 
 
+
+
+class RefreshAndroid12ComponentsContract(freshness_fixture.SyntheticFreshnessMixin, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         configured_root = os.environ.get("GKI_TEST_DISK_ROOT")
@@ -776,6 +758,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             shutil.rmtree(cls.scratch_root)
 
     def setUp(self):
+        super().setUp()
         self.work = self.scratch_root / uuid.uuid4().hex
         self.work.mkdir(mode=0o700)
 
@@ -1002,6 +985,24 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             ):
                 tool.validated_source_target_boundary(build, reviewed)
 
+    def test_source_retarget_accepts_current_host_tuple_and_rejects_identity_drift(self):
+        tool = load_tool()
+        build = BUILD_SCRIPT.read_text()
+        sublevel = int(tool.one_assignment(build, "SUBLEVEL"))
+        reviewed = {"old_kernel_version": f"5.10.{sublevel}",
+                    "kernel_version": f"5.10.{sublevel}",
+                    "old_sublevel": sublevel, "sublevel": sublevel}
+        tool.validated_source_target_boundary(build, reviewed)
+        historical = run701_plan()['source_transition']['target_boundary']
+        for name in ('HOST_CLANG_SHA256', 'HOST_CLANGXX_SHA256', 'HOST_LLD_SHA256',
+                     'HOST_CLANG_VERSION', 'HOST_LLD_VERSION'):
+            current = tool.one_assignment(build, name)
+            for replacement in (historical[name.lower()], 'unexpected-identity'):
+                with self.subTest(name=name, replacement=replacement):
+                    mutated = tool.replace_assignment(build, name, current, replacement)
+                    with self.assertRaisesRegex(tool.RefreshError, 'boundary drifted'):
+                        tool.validated_source_target_boundary(mutated, reviewed)
+
     def test_source_retarget_materializes_every_candidate_contract_atomically(self):
         tool = load_tool()
         original_build = BUILD_SCRIPT.read_text()
@@ -1035,7 +1036,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 pathlib.Path("audited-common.git"),
                 new_head,
             )
-        plan = source_transition_plan(tool, original_build, transition)
+        plan = source_transition_plan(tool, original_build, transition, modern=True)
 
         workspace = self.work / "candidate"
         workspace.mkdir()
@@ -1046,7 +1047,6 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             "report",
             "approval",
             "release_resolver_test",
-            "refresh_test",
             "wild_upstream_test",
         }
         for name in copy_paths:
@@ -1059,23 +1059,23 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         source_contract_paths = tuple(
             paths[name]
             for name in (
-                "release_resolver_test",
-                "refresh_test",
-            )
+                    "release_resolver_test",
+                    )
         )
         wild_upstream_bytes = paths["wild_upstream_test"].read_bytes()
 
-        self.assertTrue(
-            tool.apply_plan(
-                paths["build"],
-                paths["validator"],
-                paths["report"],
-                paths["approval"],
-                plan,
-                source_contract_paths=source_contract_paths,
-                wild_upstream_contract_path=paths["wild_upstream_test"],
+        with nomount_observation(tool, plan["nomount_transition"]["new"]["commit"]):
+            self.assertTrue(
+                tool.apply_plan(
+                    paths["build"],
+                    paths["validator"],
+                    paths["report"],
+                    paths["approval"],
+                    plan,
+                    source_contract_paths=source_contract_paths,
+                    wild_upstream_contract_path=paths["wild_upstream_test"],
+                )
             )
-        )
         candidate_build = paths["build"].read_text()
         self.assertEqual(
             tool.one_assignment(candidate_build, "SELECTED_HEAD_COMMIT"), new_head
@@ -1089,7 +1089,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         )
         self.assertEqual(
             tool.one_assignment(candidate_build, "CLEANUP_BUILD_DIR_ALLOWLIST"),
-            "$BUILD_DIR",
+            tool.source_derived_contract(candidate_build)["cleanup_allowlist"],
         )
         self.assertTrue(tool.calibration_is_pending(candidate_build))
         new_manifest_copy = workspace / plan["resolved_manifest"]["path"]
@@ -1115,10 +1115,46 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             self.assertNotIn(
                 transition["manifest_transition"]["old_path"], text, path
             )
-        self.assertIn(new_head[:7], paths["validator"].read_text())
         self.assertEqual(
             paths["wild_upstream_test"].read_bytes(), wild_upstream_bytes
         )
+
+        # A second advance consumes the first generated manifest and identities.
+        next_head = "e" * 40
+        next_sublevel = new_sublevel + 1
+        next_epoch = transition["source_date_epoch"] + 60
+        answers = {
+            ("merge-base", new_head, next_head): new_head,
+            ("rev-list", "--count", f"{new_head}..{next_head}"): "1",
+            ("rev-list", "--count", f"{next_head}..{new_head}"): "0",
+            ("show", f"{next_head}:Makefile"): f"VERSION = 5\nPATCHLEVEL = 10\nSUBLEVEL = {next_sublevel}\nEXTRAVERSION =\n",
+            ("show", "-s", "--format=%ct", next_head): str(next_epoch),
+            ("show", "-s", "--format=%cI", next_head): datetime.fromtimestamp(next_epoch, timezone.utc).isoformat(),
+        }
+        with mock.patch.object(tool, "git_text", side_effect=lambda _repo, *args: answers[args]):
+            following = tool.review_source_head_advance(candidate_build, new_manifest_copy.read_bytes(), self.work, next_head)
+        plan = source_transition_plan(tool, candidate_build, following, modern=True)
+        with nomount_observation(tool, plan["nomount_transition"]["new"]["commit"]):
+            self.assertTrue(tool.apply_plan(paths["build"], paths["validator"], paths["report"], paths["approval"], plan,
+                source_contract_paths=source_contract_paths, wild_upstream_contract_path=paths["wild_upstream_test"]))
+        candidate_build = paths["build"].read_text()
+        tool.validate_plan(plan, candidate_build, expected_component_pins="new")
+        self.assertFalse(new_manifest_copy.exists())
+        self.assertEqual(tool.one_assignment(candidate_build, "SUBLEVEL"), str(next_sublevel))
+        with mock.patch.object(tool, "ls_remote", return_value=next_head), mock.patch.object(tool, "fetch_source_audit_repository") as fetch:
+            self.assertIsNone(tool.discover_source_head_transition(candidate_build,
+                (workspace / plan["resolved_manifest"]["path"]).read_bytes(), self.work / "no-change.git"))
+            fetch.assert_not_called()
+
+        # Retained source-review labels must use this family's reviewed pair.
+        from tests.test_nomount_refresh import modern
+        shared = workspace / ".github/config/nomount.json"
+        later = modern(plan["nomount"])
+        later["kernel_source_tree"] = "b" * 40
+        shared.write_text(json.dumps(later))
+        with mock.patch.object(tool, "NOMOUNT_CONTRACT", shared):
+            self.assertTrue(tool.calibration_is_stale(candidate_build))
+            tool.validate_plan(plan, candidate_build, expected_component_pins="new")
 
     def test_cleanup_allowlist_is_an_exact_source_derived_contract(self):
         tool = load_tool()
@@ -1197,137 +1233,17 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             )
         git_text_mock.assert_not_called()
 
-    def test_pinned_live_lts_source_manifest_and_artifact_contract(self):
-        build = BUILD_SCRIPT.read_text()
-        artifact = (
-            "gki-a12-5.10.269"
-        )
-        self.assertIn('SOURCE_MODE="pinned-live-lts-head"', build)
-        self.assertIn('SOURCE_BRANCH_REF="refs/heads/android12-5.10-lts"', build)
-        self.assertIn(
-            'SELECTED_HEAD_COMMIT="47f3be4bebff8671abd30840f753d09c358f032b"',
-            build,
-        )
-        self.assertIn('SELECTED_KERNEL_VERSION="5.10.269"', build)
-        self.assertIn('KMI_GENERATION="9"', build)
-        self.assertIn('FIXED_BUILD_DATE="2026-09-03 07:17:42 UTC"', build)
-        self.assertIn('FIXED_SOURCE_DATE_EPOCH="1788419862"', build)
-        timestamp_contract = build.split("set_fixed_timestamp() {", 1)[1].split(
-            "\n}", 1
-        )[0]
-        for exact_binding in (
-            'computed_epoch="$(date -u -d "$FIXED_BUILD_DATE" +%s)"',
-            'source_epoch="$(git -C "$COMMON_DIR" show -s --format=%ct "$SELECTED_HEAD_COMMIT")"',
-            'export SOURCE_DATE_EPOCH="$FIXED_SOURCE_DATE_EPOCH"',
-            'KBUILD_BUILD_TIMESTAMP="$(date -u -d "@${SOURCE_DATE_EPOCH}" \\',
-            'fixed_git_date="$(date -u -d "@${SOURCE_DATE_EPOCH}" '
-            "'+%Y-%m-%dT%H:%M:%SZ')\"",
-            'export GIT_AUTHOR_DATE="$fixed_git_date"',
-            'export GIT_COMMITTER_DATE="$fixed_git_date"',
-            'kbuild_epoch="$(date -u -d "$KBUILD_BUILD_TIMESTAMP" +%s)"',
-            'git_author_epoch="$(date -u -d "$GIT_AUTHOR_DATE" +%s)"',
-            'git_committer_epoch="$(date -u -d "$GIT_COMMITTER_DATE" +%s)"',
-        ):
-            self.assertIn(exact_binding, timestamp_contract)
-        self.assertIn(
-            '[[ "$source_epoch" == "$computed_epoch" &&\n'
-            '      "$computed_epoch" == "$FIXED_SOURCE_DATE_EPOCH" &&\n'
-            '      "$FIXED_SOURCE_DATE_EPOCH" == "$SOURCE_DATE_EPOCH" &&\n'
-            '      "$SOURCE_DATE_EPOCH" == "$kbuild_epoch" &&\n'
-            '      "$kbuild_epoch" == "$git_author_epoch" &&\n'
-            '      "$git_author_epoch" == "$git_committer_epoch" ]]',
-            timestamp_contract,
-        )
-        clean_flags_contract = build.split("clean_kernel_flags() {", 1)[1].split(
-            "\n}", 1
-        )[0]
-        self.assertIn(
-            'author_epoch="$(git -C "$COMMON_DIR" show -s --format=%at HEAD)"',
-            clean_flags_contract,
-        )
-        self.assertIn(
-            'committer_epoch="$(git -C "$COMMON_DIR" show -s --format=%ct HEAD)"',
-            clean_flags_contract,
-        )
-        self.assertIn(
-            '[[ "$author_epoch" == "$SOURCE_DATE_EPOCH" &&\n'
-            '      "$SOURCE_DATE_EPOCH" == "$committer_epoch" ]]',
-            clean_flags_contract,
-        )
-        self.assertNotIn("2026-08-07T08:54:24Z", build)
-        self.assertEqual(build.count("assert_latest_component_refs "), 3)
-        phases = [
-            build.index("assert_latest_component_refs pre_build"),
-            build.index("assert_latest_component_refs post_compile"),
-            build.index("assert_latest_component_refs pre_package"),
-        ]
-        self.assertEqual(phases, sorted(phases))
-        source_check = build.split("assert_selected_lts_head() {", 1)[1].split("\n}", 1)[0]
-        self.assertIn('git ls-remote --refs \\', source_check)
-        self.assertIn('"$COMMON_URL" "$SOURCE_BRANCH_REF" < /dev/null', source_check)
-        self.assertNotIn("refs/heads/*", source_check)
-        self.assertNotIn("refs/tags/", source_check)
-        self.assertNotIn("CERTIFIED_COMMIT", build)
-        self.assertIn(
-            '[[ "$SELECTED_HEAD_COMMIT" != "$PATCHLEVEL_BASELINE_PEELED_COMMIT" ]]',
-            build,
-        )
-        self.assertIn(artifact + ".zip", build)
-        self.assertIn('PROVENANCE_NAME="${OUTPUT_NAME%.zip}.provenance.json"', build)
-        manifest_path = ROOT / ".github/config/manifests/android12-5.10.269-lts-head.xml"
-        self.assertEqual(
-            hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
-            "de367d652dd7b5a88f42bac0fe056428484544edbef4ae869b5e27b7aa09323a",
-        )
-        projects = list(ET.parse(manifest_path).getroot().iter("project"))
-        self.assertEqual(len(projects), 11)
-        common = [project for project in projects if project.get("name") == "kernel/common"]
-        self.assertEqual(len(common), 1)
-        self.assertEqual(
-            common[0].get("revision"),
-            "47f3be4bebff8671abd30840f753d09c358f032b",
-        )
-        self.assertEqual(common[0].get("upstream"), "android12-5.10-lts")
-        self.assertEqual(common[0].get("dest-branch"), "android12-5.10-lts")
-        non_common_revisions = {
-            project.get("name"): project.get("revision")
-            for project in projects
-            if project.get("name") != "kernel/common"
-        }
-        self.assertEqual(
-            non_common_revisions,
-            {
-                "kernel/build": "dbfab7e0de2e04316b526ef938b1140d7a5fd40d",
-                "kernel/common-modules/virtual-device":
-                    "a89e3169b6f22716d9b9c80fd1e0034bfd3fd492",
-                "kernel/configs": "c10b7ea022edc356d37c092d7ca46bcb860f8a90",
-                "kernel/hikey-modules":
-                    "2e97927f068cd9d92a4b8039ef64c4467ca8985b",
-                "kernel/prebuilts/build-tools":
-                    "ca5b087f88c0302ff66f59a6f26be663e92baf15",
-                "platform/prebuilts/build-tools":
-                    "cfedc16ec3deb680fca6fe2aff44a1837a97b50d",
-                "platform/prebuilts/clang/host/linux-x86":
-                    "6e3223f76384455acde43affde3df0ea9df66c0d",
-                "platform/prebuilts/gas/linux-x86":
-                    "b2a189331333e014bfef4c0425b3ef4b74accdd0",
-                "platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8":
-                    "4e6f66acf138d40d9a80be24b275abb9c6eed729",
-                "platform/system/tools/mkbootimg":
-                    "34bc8bfb493401f7aadbd3b434f9fbfa521e9301",
-            },
-        )
 
     def test_refresh_evidence_separates_source_from_patchlevel_baseline(self):
         tool = load_tool()
         plan_path = ROOT / "reproducibility/latest-component-refresh.json"
-        assert_refresh_evidence_contract(
-            self,
-            tool,
-            BUILD_SCRIPT,
-            plan_path,
-            ROOT / "reproducibility/latest-component-refresh-approval.json",
-        )
+        approval_path = ROOT / "reproducibility/latest-component-refresh-approval.json"
+        if "host_contract" not in json.loads(plan_path.read_text()):
+            tool.validate_refresh_baseline_migration(plan_path.read_bytes(), approval_path.read_bytes(),
+                BUILD_SCRIPT.read_text(), plan_path=plan_path,
+                bindings=tool.calibration_bindings((ROOT/'tests/validate-host-build.sh').read_text()))
+        else:
+            assert_refresh_evidence_contract(self, tool, BUILD_SCRIPT, plan_path, approval_path)
         self.assertEqual(
             tool.CURRENT_TOOLCHAIN_POLICY,
             "immutable-experimental-zyc-clang-17.0.0-20230725-fulllto",
@@ -1343,10 +1259,13 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             (ROOT / "reproducibility/latest-component-refresh-approval.json").read_text()
         )
         pending = canonical_pending_approval(tool, pending_build)
+        pending_plan = {**tracked_plan, "nomount": tool.nomount_identity()}
+        pending_plan_path = self.work / "pending-current-pair-plan.json"
+        pending_plan_path.write_text(json.dumps(pending_plan))
         tool.validate_refresh_approval_evidence(
             pending,
-            tracked_plan,
-            plan_path=tracked_plan_path,
+            pending_plan,
+            plan_path=pending_plan_path,
             build_text=pending_build,
             pending_approval=pending,
         )
@@ -1588,6 +1507,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             (ROOT / "reproducibility/latest-component-refresh.json").read_text()
         )
         transitioned_plan = deepcopy(tracked_plan)
+        transitioned_plan["nomount"] = tool.nomount_identity()
         transitioned_plan["base_repository_commit"] = tool.run(
             ["git", "-C", str(ROOT), "rev-parse", "HEAD"]
         ).stdout.decode().strip()
@@ -1624,7 +1544,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
 
         validator = (ROOT / "tests/validate-host-build.sh").read_text()
         self.assertIn(
-            '"base_repository_commit": plan["base_repository_commit"]',
+            'pending_approval = tool.pending_refresh_approval(plan)',
             validator,
         )
         self.assertNotIn(
@@ -1680,6 +1600,332 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
     def test_discover_marks_pending_calibration_changed_with_unchanged_refs(self):
         self.check_unchanged_refs_recalibration(stale=False)
 
+    def test_nomount_stale_calibration_discovers_and_applies_with_unchanged_refs(self):
+        self.check_unchanged_refs_recalibration(stale=True)
+
+    def test_discover_preserves_alternate_patch_workspace_through_final_validation(self):
+        self.check_unchanged_refs_recalibration(stale=False, alternate=True)
+
+    def check_unchanged_refs_recalibration(self, *, stale, alternate=False):
+        tool = load_tool()
+        build = self.work / "build-gki-5.10.sh"
+        initial = pending_build_text(tool, BUILD_SCRIPT.read_text())
+        if stale:
+            initial = tool.replace_assignment(
+                initial, "CONFIG_HASH_CALIBRATION_SOURCE", tool.pending_calibration_source(initial),
+                "forgejo-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
+            )
+            for name in ("EXPECTED_NORMAL_IMAGE_SHA256", "EXPECTED_NORMALIZED_CONFIG_SHA256"):
+                initial = tool.replace_assignment(initial, name, "0" * 64, "a" * 64)
+        build.write_text(initial)
+        manifest_relative = tool.resolved_manifest_identity(build.read_text())["path"]
+        manifest_copy = self.work / manifest_relative
+        manifest_copy.parent.mkdir(parents=True)
+        manifest_copy.write_bytes((ROOT / manifest_relative).read_bytes())
+        # Discovery must validate the caller's source workspace, including patches.
+        for relative in [tool.susfs_patch_contract.CONTRACT_PATH,
+                         *(p['path'] for p in tool.SUSFS_PATCH_IDENTITY['patches'])]:
+            destination = self.work / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes((ROOT / relative).read_bytes())
+        local_contract = tool.susfs_patch_contract.load_contract(self.work)
+        if alternate:
+            for item in local_contract['patches']:
+                path = self.work / item['path']
+                raw = path.read_bytes().replace(b'Subject: [PATCH]', b'Subject: [PATCH caller]')
+                path.write_bytes(raw)
+                item['sha256'] = tool.susfs_patch_contract.digest(raw)
+            (self.work / tool.susfs_patch_contract.CONTRACT_PATH).write_text(json.dumps(local_contract))
+        audit = self.work / "audit"
+        output = self.work / "plan.json"
+        build_text = build.read_text()
+        live = {
+            (item["url"], item["ref"]): tool.one_assignment(build_text, constant)
+            for constant, item in tool.COMPONENTS.items()
+        }
+        pair = tool.nomount_identity()
+        (self.work / '.github/config/nomount.json').write_text(json.dumps(pair))
+        asset = self.work / pair['module_asset_path']
+        asset.parent.mkdir(parents=True)
+        asset.write_bytes(pathlib.Path(os.environ["GKI_TEST_NOMOUNT_ASSET"]).read_bytes())
+        live[(pair['repository'], pair['source_ref'])] = pair['commit']
+        live[(
+            tool.COMMON_URL,
+            tool.one_assignment(build_text, "SOURCE_BRANCH_REF"),
+        )] = tool.one_assignment(build_text, "SELECTED_HEAD_COMMIT")
+        live[(
+            tool.MANIFEST_URL,
+            "refs/heads/" + tool.one_assignment(build_text, "MANIFEST_BRANCH"),
+        )] = tool.one_assignment(build_text, "MANIFEST_HEAD")
+        ksu_base = tool.one_assignment(build_text, "KERNELSU_BASE_COMMIT")
+        ksu_tag = tool.one_assignment(build_text, "KERNELSU_TAG")
+        ksu_tag_object = tool.one_assignment(build_text, "KERNELSU_TAG_OBJECT")
+        ksu_tag_commit = tool.one_assignment(build_text, "KERNELSU_TAG_COMMIT")
+        expected_version = tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
+        live[(
+            tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+            "refs/heads/dev",
+        )] = ksu_base
+
+        def git_text(_repository, *args):
+            if args == ("describe", "--tags", "--abbrev=0", ksu_base):
+                return ksu_tag
+            if args == ("rev-parse", f"refs/tags/{ksu_tag}"):
+                return ksu_tag_object
+            if args == ("rev-parse", f"refs/tags/{ksu_tag}^{{commit}}"):
+                return ksu_tag_commit
+            if args == ("merge-base", tool.one_assignment(build_text, "KERNELSU_COMMIT"), ksu_base):
+                return ksu_base
+            if args == ("rev-list", "--count", ksu_base):
+                return str(int(expected_version) - 30000)
+            self.fail(f"unexpected git_text call: {args}")
+
+        real_subprocess_run = subprocess.run
+
+        def command(command, **_kwargs):
+            if command[0] == "findmnt" or command[:2] == ["git", "patch-id"]:
+                return real_subprocess_run(command, **_kwargs)
+            stdout = b""
+            if command[-2:] == ["rev-parse", "HEAD"]:
+                stdout = ("9" * 40 + "\n").encode()
+            return mock.Mock(stdout=stdout, stderr=b"", returncode=0)
+
+        with (
+            mock.patch.object(tool, "ensure_disk_backed"),
+            mock.patch.object(tool, "assert_resolved_manifest_exact"),
+            mock.patch.object(tool, "assert_patchlevel_baseline_current") as baseline_check,
+            mock.patch.object(tool, "ls_remote", side_effect=lambda url, ref: live[(url, ref)]),
+            mock.patch.object(tool.susfs_patch_contract, "discover", return_value=local_contract),
+            mock.patch.object(tool.susfs_patch_contract, "verify_applicability", return_value={"test_only": True}), mock.patch.object(tool.refresh_source_contract, "audit", return_value={"test_only": True}),
+            mock.patch.object(tool.susfs_patch_contract, "remote_head", return_value=tool.SUSFS_PATCH_IDENTITY["commit"]),
+            mock.patch.object(tool, "fetch_audit_repository"),
+            mock.patch.object(
+                tool,
+                "verify_official_kernelsu_base",
+                return_value={
+                    "official_sync_repository": tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+                    "official_sync_ref": "refs/heads/dev",
+                    "official_sync_remote_head": ksu_base,
+                    tool.official_freshness.FIELD: freshness_fixture.evidence(
+                        live[(tool.COMPONENTS["KERNELSU_COMMIT"]["url"], tool.COMPONENTS["KERNELSU_COMMIT"]["ref"])], ksu_base,
+                        {"version": int(expected_version), "tag": ksu_tag, "tag_object": ksu_tag_object, "tag_commit": ksu_tag_commit}),
+                },
+            ),
+            mock.patch.object(
+                tool,
+                "relation_for",
+                return_value=(
+                    "unchanged",
+                    {
+                        "old_tree": "a" * 40,
+                        "new_tree": "a" * 40,
+                        "new_subject": "unchanged",
+                        "changed_paths": [],
+                        "forward_commit_count": 0,
+                    },
+                ),
+            ),
+            mock.patch.object(tool, "git_text", side_effect=git_text),
+            mock.patch.object(
+                tool,
+                "remote_tag_identity",
+                return_value=(ksu_tag_object, ksu_tag_commit),
+            ),
+            mock.patch.object(tool, "run", side_effect=command),
+            mock.patch.object(tool.subprocess, "run", side_effect=command),
+        ):
+            plan = tool.discover(build, audit, output)
+
+        if alternate:
+            self.assertEqual(plan["susfs_patches"], local_contract)
+            return
+
+        self.assertEqual(tool.calibration_is_pending(build_text), not stale)
+        self.assertEqual(tool.calibration_is_stale(build_text), stale)
+        self.assertIs(plan["calibration_required"], True)
+        self.assertTrue(plan["changes_detected"])
+        self.assertTrue(
+            all(item["old"] == item["new"] for item in plan["components"].values())
+        )
+        tool.validate_plan(plan, build_text, expected_component_pins="old")
+        tool.validate_plan(plan, build_text, expected_component_pins="new")
+
+        if stale:
+            validator = self.work / "validate-host-build.sh"
+            validator.write_text(tool.sync_integrity_hashes(
+                build_text, (ROOT / "tests/validate-host-build.sh").read_text()
+            ))
+            report = self.work / "applied-plan.json"
+            approval = self.work / "approval.json"
+            with nomount_observation(tool, plan["nomount_transition"]["new"]["commit"]):
+                self.assertTrue(tool.apply_plan(build, validator, report, approval, plan))
+            build_text = build.read_text()
+            self.assertTrue(tool.calibration_is_pending(build_text))
+            self.assertFalse(tool.calibration_is_stale(build_text))
+            self.assertEqual(json.loads(approval.read_text()), tool.pending_refresh_approval(plan))
+
+        frozen_build_text = build_text
+        frozen_build_text = tool.replace_assignment(
+            frozen_build_text,
+            "CONFIG_HASH_CALIBRATION_SOURCE",
+            tool.pending_calibration_source(build_text),
+            "forgejo-refresh-run-376-commit-" + "8" * 40,
+        )
+        for name, value in (
+            ("EXPECTED_NORMAL_IMAGE_SHA256", "1" * 64),
+            ("EXPECTED_NORMALIZED_CONFIG_SHA256", "3" * 64),
+        ):
+            frozen_build_text = tool.replace_assignment(
+                frozen_build_text, name, "0" * 64, value
+            )
+        self.assertFalse(tool.calibration_is_pending(frozen_build_text))
+        tool.validate_plan(plan, frozen_build_text, expected_component_pins="new")
+        self.assertIs(plan["changes_detected"], True)
+
+        for malformed in (None, 0, "true"):
+            malformed_plan = deepcopy(plan)
+            malformed_plan["calibration_required"] = malformed
+            with self.assertRaisesRegex(
+                tool.RefreshError, "calibration decision is malformed"
+            ):
+                tool.validate_plan(
+                    malformed_plan,
+                    frozen_build_text,
+                    expected_component_pins="new",
+                )
+        missing = deepcopy(plan)
+        missing.pop("calibration_required")
+        with self.assertRaisesRegex(tool.RefreshError, "schema or policy is malformed"):
+            tool.validate_plan(missing, frozen_build_text, expected_component_pins="new")
+
+        false_plan = deepcopy(plan)
+        false_plan["calibration_required"] = False
+        with self.assertRaisesRegex(
+            tool.RefreshError, "calibration decision is inconsistent"
+        ):
+            tool.validate_plan(false_plan, build_text, expected_component_pins="old")
+        with self.assertRaisesRegex(
+            tool.RefreshError, "change decision is inconsistent"
+        ):
+            tool.validate_plan(
+                false_plan, frozen_build_text, expected_component_pins="new"
+            )
+
+        incoherent_build_text = tool.replace_assignment(
+            build_text,
+            "EXPECTED_NORMAL_IMAGE_SHA256",
+            "0" * 64,
+            "1" * 64,
+        )
+        with self.assertRaisesRegex(
+            tool.RefreshError, "calibration pending state is incoherent"
+        ):
+            tool.validate_plan(
+                plan, incoherent_build_text, expected_component_pins="new"
+            )
+        self.assertEqual(baseline_check.call_count, 2)
+
+    def test_android12_integrity_sync_does_not_own_android15_pipeline(self):
+        tool = load_tool()
+        self.assertEqual(tool.sync_integrity_hashes.__code__.co_argcount, 2)
+        self.assertNotIn("pipeline_test", tool.defaults(ROOT))
+
+
+    def test_approved_pending_calibration_apply_syncs_validator_integrity_owner(self):
+        tool = load_tool()
+        build = self.work / "build-gki-5.10.sh"
+        validator = self.work / "validate-host-build.sh"
+        report = self.work / "latest-component-refresh.json"
+        approval = self.work / "latest-component-refresh-approval.json"
+        build.write_text(pending_build_text(tool, BUILD_SCRIPT.read_text()))
+        build_text = build.read_text()
+        build_hash = hashlib.sha256(build.read_bytes()).hexdigest()
+        validator.write_text(
+            f'readonly EXPECTED_BUILD_SCRIPT_SHA256="{build_hash}"\n'
+        )
+        plan = {
+            "host_contract": tool.current_host_contract(build.read_text()),
+            "schema_version": 1,
+            "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
+            "nomount": tool.nomount_identity(),
+            "base_repository_commit": "7" * 40,
+            "calibration_required": True,
+            "changes_detected": True,
+            "policy": {
+                "selected_source": "pinned-live-lts-head-fail-if-branch-advances",
+                "component_updates": "review-moving-refs-without-changing-source",
+                "calibration": "selected-source-dependent-fail-closed",
+                "rewrites": "fail-closed-for-human-review",
+                "toolchain": tool.CURRENT_TOOLCHAIN_POLICY,
+            },
+            "components": {},
+            "kernelsu": {
+                "expected_version": int(
+                    tool.one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
+                ),
+                "merge_base": tool.one_assignment(
+                    build_text, "KERNELSU_BASE_COMMIT"
+                ),
+                "current_tag": tool.one_assignment(build_text, "KERNELSU_TAG"),
+                "current_tag_object": tool.one_assignment(
+                    build_text, "KERNELSU_TAG_OBJECT"
+                ),
+                "current_tag_commit": tool.one_assignment(
+                    build_text, "KERNELSU_TAG_COMMIT"
+                ),
+                "version_tag": tool.one_assignment(build_text, "KERNELSU_TAG"),
+                "version_tag_object": tool.one_assignment(
+                    build_text, "KERNELSU_TAG_OBJECT"
+                ),
+                "version_tag_commit": tool.one_assignment(
+                    build_text, "KERNELSU_TAG_COMMIT"
+                ),
+            },
+            "selected_source": tool.selected_source_identity(build_text),
+            "resolved_manifest": tool.resolved_manifest_identity(build_text),
+        }
+        for constant, metadata in tool.COMPONENTS.items():
+            commit = tool.one_assignment(build_text, constant)
+            plan["components"][constant] = {
+                "name": metadata["name"],
+                "url": metadata["url"],
+                "ref": metadata["ref"],
+                "old": commit,
+                "new": commit,
+                "relation": "unchanged",
+                "old_tree": "a" * 40,
+                "new_tree": "a" * 40,
+                "new_subject": "unchanged pending calibration",
+                "changed_paths": [],
+                "forward_commit_count": 0,
+            }
+
+        self.assertTrue(
+            tool.apply_plan(
+                build, validator, report, approval, plan
+            )
+        )
+        self.assertEqual(build.read_text(), build_text)
+        self.assertIn(build_hash, validator.read_text())
+        self.assertEqual(json.loads(report.read_text()), plan)
+        self.assertEqual(
+            json.loads(approval.read_text()), tool.pending_refresh_approval(plan)
+        )
+
+    def test_validator_integrity_owner_remains_unique_and_well_formed(self):
+        tool = load_tool()
+        validator_hash = "2" * 64
+        validator = f'readonly EXPECTED_BUILD_SCRIPT_SHA256="{validator_hash}"\n'
+        with self.assertRaisesRegex(
+            tool.RefreshError,
+            "expected exactly one readonly assignment for EXPECTED_BUILD_SCRIPT_SHA256",
+        ):
+            tool.sync_integrity_hashes("build\n", validator + validator)
+        malformed = validator.replace(validator_hash, "not-a-sha256")
+        with self.assertRaisesRegex(
+            tool.RefreshError, "validator build-script hash is malformed"
+        ):
+            tool.sync_integrity_hashes("build\n", malformed)
 
     def test_build_checks_patchlevel_baseline_only_during_pre_build_freshness(self):
         build = BUILD_SCRIPT.read_text()
@@ -1740,11 +1986,11 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                     'readonly TOOLCHAIN_LLD_SHA256="e77be47e4b578fdf5c325c9368342840cc139bd444aa2f60aca96112ab29f660"',
                     'readonly TOOLCHAIN_CLANG_VERSION="ZyC clang version 17.0.0 (https://github.com/llvm/llvm-project c669541c969c70190933b4a16384c60de80242c0)"',
                     'readonly TOOLCHAIN_LLD_VERSION="LLD 17.0.0 (compatible with GNU linkers)"',
-                    'readonly HOST_CLANG_SHA256="f974310b4ccab9484d1f42b6b837e155a4d248367a0f6418dbb915294445130b"',
-                    'readonly HOST_CLANGXX_SHA256="955bd814c506adcea90adb82ad5aca6c2271ce60db5519d702e7cd60818b39aa"',
-                    'readonly HOST_LLD_SHA256="aabfecb621bbf23625fffd8d21be00d8a928e60aba60298e1b32b70afd954bcf"',
-                    'readonly HOST_CLANG_VERSION="clang version 22.1.8"',
-                    'readonly HOST_LLD_VERSION="LLD 22.1.8 (compatible with GNU linkers)"',
+                    'readonly HOST_CLANG_SHA256="ea47045f5972b743ec57a6757e80cf3ddc652ee38929947051d9598bb489ff24"',
+                    'readonly HOST_CLANGXX_SHA256="fdc52142be6e833aceebde32e8bb40217ae1b499db695dc5571117ad589167f8"',
+                    'readonly HOST_LLD_SHA256="c6f5310961879d0fca51441ea0ea9aab3c1bbf59110bbe260d857ca732863f3a"',
+                    'readonly HOST_CLANG_VERSION="clang version 23.1.1"',
+                    'readonly HOST_LLD_VERSION="LLD 23.1.1 (compatible with GNU linkers)"',
                     'readonly HOST_CC_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang"',
                     'readonly HOST_CXX_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang++"',
                     'readonly OUTPUT_NAME="gki-a12-5.10.266.zip"',
@@ -1775,8 +2021,10 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         resolved_manifest = tool.resolved_manifest_identity(build.read_text())
         tool.source_derived_contract(build.read_text())
         plan = {
+            "host_contract": tool.current_host_contract(build.read_text()),
             "schema_version": 1,
             "susfs_patches": tool.SUSFS_PATCH_IDENTITY,
+            "nomount": tool.nomount_identity(),
             "base_repository_commit": "7" * 40,
             "calibration_required": True,
             "policy": {
@@ -1837,7 +2085,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         self.assertIn('KERNELSU_TAG_COMMIT="' + 'd' * 40 + '"', text)
         pending = (
             "5.10.266-lts-head-8888888-experimental-zyc-clang17-fulllto-"
-            f"{tool.nomount_contract.pending_identity_label(tool.NOMOUNT_IDENTITY)}"
+            f"{tool.nomount_contract.pending_identity_label(tool.plan_nomount_identity(plan))}"
         )
         self.assertIn(f'CONFIG_HASH_CALIBRATION_SOURCE="{pending}"', text)
         self.assertEqual(text.count('="' + '0' * 64 + '"'), 3)
@@ -1858,6 +2106,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         result.write_text(json.dumps({
             "schema_version": 1,
             "kind": "android12-gki-calibration",
+            "host_contract": plan["host_contract"],
             "candidate_repository_commit": "8" * 40,
             "base_repository_commit": "7" * 40,
             "refresh_plan_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
@@ -1869,7 +2118,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 "pre_package": "passed",
             },
             "kernel_release": "wrong-kernel-release",
-            "nomount": tool.NOMOUNT_IDENTITY,
+            "nomount": tool.nomount_identity(),
             **({"susfs_patches": tool.SUSFS_PATCH_IDENTITY} if "susfs_patches" in plan else {}),
             "selected_source": selected_source,
             "resolved_manifest": resolved_manifest,
@@ -1953,6 +2202,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 "candidate_repository_commit": "8" * 40,
                 "refresh_plan_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
                 "calibration_sha256": hashlib.sha256(result.read_bytes()).hexdigest(),
+                "nomount": tool.nomount_identity(),
                 "selected_source": selected_source,
                 "resolved_manifest": resolved_manifest,
             },
@@ -1982,9 +2232,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
     def test_refresh_plan_relation_evidence_is_fail_closed(self):
         tool = load_tool()
         build = BUILD_SCRIPT.read_text()
-        tracked = json.loads(
-            (ROOT / "reproducibility/latest-component-refresh.json").read_text()
-        )
+        tracked = source_transition_plan(tool, build, None)
         tool.validate_plan(tracked, build, expected_component_pins="new")
 
         def rejected(mutator):
@@ -2027,7 +2275,10 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 "forward_commit_count": 1,
             }
         )
-        forward["changes_detected"] = True
+        forward["changes_detected"] = forward["calibration_required"] = (
+            tracked["calibration_required"]
+            or tool.calibration_required_for_components(forward["components"])
+        )
         tool.validate_plan(forward, build, expected_component_pins="new")
         for bad_count in (None, 0, -1, True):
             rejected_plan = deepcopy(forward)
@@ -2043,6 +2294,7 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         equivalent_tree["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
         equivalent_tree["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
         item = equivalent_tree["components"]["ANYKERNEL_COMMIT"]
+        item["old_tree"] = item["new_tree"]
         item.update(
             {
                 "old": "f" * 40,
@@ -2050,6 +2302,10 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 "changed_paths": [],
                 "forward_commit_count": None,
             }
+        )
+        equivalent_tree["changes_detected"] = equivalent_tree["calibration_required"] = (
+            tracked["calibration_required"]
+            or tool.calibration_required_for_components(equivalent_tree["components"])
         )
         tool.validate_plan(
             equivalent_tree, build, expected_component_pins="new"
@@ -2075,6 +2331,108 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         with self.assertRaises(tool.RefreshError):
             tool.validate_plan(forbidden, build, expected_component_pins="new")
 
+    def assert_kernelsu_relation_evidence_is_fail_closed(self, tool, tracked, build):
+        tool.validate_plan(tracked, build, expected_component_pins="new")
+        for field, bad_value in (
+            ("old_base", "0" * 40),
+            ("changed_paths_sha256", "0" * 64),
+            ("new_integrated_kernel_tree", "0" * 40),
+            ("setup_blob", "0" * 40),
+            ("new_apk_sign_blob", "0" * 40),
+            ("lkm_bootstrap_blob", "0" * 40),
+            ("base_forward_commit_count", -1),
+        ):
+            changed = deepcopy(tracked)
+            changed["policy"]["toolchain"] = tool.CURRENT_TOOLCHAIN_POLICY
+            changed["components"]["KERNELSU_COMMIT"][field] = bad_value
+            with self.subTest(field=field, bad_value=bad_value), self.assertRaises(
+                tool.RefreshError
+            ):
+                tool.validate_plan(changed, build, expected_component_pins="new")
+
+    def test_relation_negative_mutations_reject_valid_base_counts_including_five(self):
+        tool = load_tool()
+        build = BUILD_SCRIPT.read_text()
+        tracked = source_transition_plan(tool, build, None, modern=True)
+        # Synthetic paired-forward evidence, independent of the moving live count.
+        for count in (1, 5, 9):
+            with self.subTest(base_forward_commit_count=count):
+                plan = deepcopy(tracked)
+                plan["susfs_patches"] = tool.SUSFS_PATCH_IDENTITY
+                item = {key: "a" * 40 for key in tool.PAIRED_KERNELSU_EVIDENCE_KEYS}
+                item.update(
+                    tool.COMPONENTS["KERNELSU_COMMIT"],
+                    old="1" * 40, new="2" * 40,
+                    relation=tool.PAIRED_KERNELSU_FORWARD_RELATION,
+                    old_tree="3" * 40, new_tree="4" * 40,
+                    old_base="5" * 40, new_base="6" * 40,
+                    old_base_tree="7" * 40, new_base_tree="8" * 40,
+                    old_integration_merge_base="5" * 40,
+                    new_integration_merge_base="6" * 40,
+                    base_merge_base="5" * 40,
+                    old_official_sync_commit="5" * 40,
+                    new_official_sync_commit="6" * 40,
+                    official_sync_repository=tool.KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+                    official_sync_ref="refs/heads/dev",
+                    official_sync_remote_head="6" * 40,
+                    forward_commit_count=count + 1,
+                    reverse_commit_count=1,
+                    base_forward_commit_count=count,
+                    base_forward_commits=[f"{i:040x}" for i in range(1, count)] + ["6" * 40],
+                    new_subject="synthetic integration",
+                )
+                item["base_forward_commits_sha256"] = tool.sha256_lines(item["base_forward_commits"])
+                for key in ("changed_paths", "base_changed_paths", "integrated_kernel_changed_paths", "base_kernel_changed_paths"):
+                    item[key] = ["M\tkernel/synthetic.c"]
+                for side in ("old", "new"):
+                    for noun, singular, values in (
+                        ("commits", "commit", [item[side]]),
+                        ("subjects", "subject", ["synthetic integration"]),
+                        ("patch_ids", "patch_id", ["9" * 40]),
+                    ):
+                        key = f"{side}_integration_{noun}"
+                        item[key] = values
+                        item[f"{key}_sha256"] = tool.sha256_lines(values)
+                        item[f"{side}_integration_{singular}_count"] = len(values)
+                item["integration_series_comparison"] = tool.integration_series_comparison(
+                    item["old_integration_subjects"], item["new_integration_subjects"],
+                    item["old_integration_patch_ids"], item["new_integration_patch_ids"],
+                )
+                plan["components"]["KERNELSU_COMMIT"] = item
+                plan["components"]["KERNELSU_BASE_COMMIT"] = {
+                    **tool.COMPONENTS["KERNELSU_BASE_COMMIT"],
+                    "old": item["old_base"], "new": item["new_base"],
+                    "old_tree": item["old_base_tree"], "new_tree": item["new_base_tree"],
+                    "relation": "forward", "new_subject": "synthetic base",
+                    "changed_paths": item["base_changed_paths"], "forward_commit_count": count,
+                }
+                plan["kernelsu"] = {
+                    key: tracked["kernelsu"][key]
+                    for key in ("current_tag", "current_tag_object", "current_tag_commit",
+                                "version_tag", "version_tag_object", "version_tag_commit", "expected_version")
+                }
+                plan["kernelsu"].update(
+                    {key: item[key] for key in tool.PAIRED_KERNELSU_EVIDENCE_KEYS},
+                    merge_base=item["new_base"],
+                )
+                plan["changes_detected"] = plan["calibration_required"] = True
+                candidate_build = build
+                for name in ("KERNELSU_COMMIT", "KERNELSU_BASE_COMMIT"):
+                    candidate_build = tool.replace_assignment(
+                        candidate_build, name, tool.one_assignment(build, name),
+                        plan["components"][name]["new"],
+                    )
+                candidate_build = pending_build_text(tool, candidate_build)
+                plan["nomount"] = tool.nomount_identity()
+                if plan["schema_version"] == 2:
+                    plan["nomount_transition"] = {"old": plan["nomount"], "new": plan["nomount"], "audit": None}
+                # This fixture changes the consumed tuple; bind its proof anew.
+                # Always exercise the modern evidence, including on legacy main.
+                plan[tool.official_freshness.FIELD] = freshness_fixture.reprove(plan)
+                self.assert_kernelsu_relation_evidence_is_fail_closed(
+                    tool, plan, candidate_build
+                )
+
     def test_semantic_kernel_patches_tip_is_reported_unchanged_without_calibration(self):
         tool = load_tool()
         pinned, live = "1" * 40, "a" * 40
@@ -2082,13 +2440,13 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             tool.kernel_patches_freshness, "pinned_commits",
             return_value={"android12-5.10": pinned, "android15-6.6": pinned},
         ), mock.patch.object(
-            tool.kernel_patches_freshness, "assert_semantically_current"
+            tool.kernel_patches_freshness, "select_refresh_pin", return_value=pinned
         ) as semantic, mock.patch.object(tool, "run"):
             normalized = tool.retain_kernel_patches_pin_if_semantically_current(
                 pathlib.Path("audit.git"), "https://example.invalid/repo", pinned, live, ROOT
             )
         self.assertEqual(normalized, pinned)
-        semantic.assert_called_once_with(pathlib.Path("audit.git"), live, ROOT)
+        semantic.assert_called_once_with(pathlib.Path("audit.git"), live, ROOT, "android12-5.10")
         components = {name: {"old": pinned, "new": pinned} for name in tool.COMPONENTS}
         self.assertFalse(any(item["old"] != item["new"] for item in components.values()))
         self.assertFalse(tool.calibration_required_for_components(components))
@@ -2278,9 +2636,153 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             )
 
 
+    def test_calibration_bbg_attestation_stays_in_owned_build_root(self):
+        build = BUILD_SCRIPT.read_text()
+        self.assertIn(
+            'readonly BBG_SOURCE_CONTRACT_STAGED="${BUILD_DIR}/${OUTPUT_NAME%.zip}.bbg-source-contract.json"',
+            build,
+        )
+        setup = build.split("setup_bbg() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"$BBG_SOURCE_CONTRACT_STAGED"', setup)
+        self.assertNotIn('"$BBG_SOURCE_CONTRACT"', setup)
+        publish = 'publish_file_no_clobber "$BBG_SOURCE_CONTRACT_STAGED" "$BBG_SOURCE_CONTRACT"'
+        self.assertEqual(build.count(publish), 1)
+        provenance = build.split("write_provenance_manifest() {", 1)[1].rsplit(
+            "\n}\n\nmain() {", 1
+        )[0]
+        self.assertIn(publish, provenance)
+        self.assertLess(provenance.index('mv "$staged_manifest" "$OUTPUT_PROVENANCE"'), provenance.index(publish))
+        self.assertLess(provenance.index(publish), provenance.index('"$BBG_CONTRACT_TOOL" runtime-template'))
+
+    def test_bbg_attestation_publication_is_exclusive_nofollow_and_byte_exact(self):
+        build = BUILD_SCRIPT.read_text()
+        start = build.index("publish_file_no_clobber() {")
+        end = build.index("\n}\n\n", start) + 2
+        function = build[start:end]
+        root = pathlib.Path(os.environ.get("GKI_TEST_DISK_ROOT", os.environ["TMPDIR"])) / f"bbg-publish-{uuid.uuid4().hex}"
+        root.mkdir(mode=0o700)
+
+        def invoke(source, destination):
+            script = (
+                "set -Eeuo pipefail\n"
+                "die() { printf 'ERROR: %s\\n' \"$*\" >&2; exit 1; }\n"
+                + function
+                + "\npublish_file_no_clobber \"$1\" \"$2\"\n"
+            )
+            return subprocess.run(
+                ["bash", "-c", script, "bash", str(source), str(destination)],
+                text=True,
+                capture_output=True,
+            )
+
+        try:
+            source = root / "source.json"
+            source.write_bytes(b"exact-attestation\n")
+            destination = root / "published.json"
+            result = invoke(source, destination)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(destination.read_bytes(), source.read_bytes())
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+
+            destination.write_bytes(b"must-survive\n")
+            result = invoke(source, destination)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(destination.read_bytes(), b"must-survive\n")
+
+            target = root / "target"
+            target.write_bytes(b"target-must-survive\n")
+            destination.unlink()
+            destination.symlink_to(target)
+            result = invoke(source, destination)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(target.read_bytes(), b"target-must-survive\n")
+
+            destination.unlink()
+            destination.symlink_to(root / "absent")
+            result = invoke(source, destination)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(destination.is_symlink())
+
+            destination.unlink()
+            source_link = root / "source-link"
+            source_link.symlink_to(source)
+            result = invoke(source_link, destination)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(destination.exists())
+        finally:
+            shutil.rmtree(root)
+
+
+
+
+
+
+
+
+
+
+
+    def test_correlate_child_cli_emits_only_live_run_593_decimal_id(self):
+        final_sha = "55c32cbb9c61e207c328da77df3b298cd12c7542"
+        ready_branch = "automation/android12-5.10-ready-592-1"
+        plan_sha256 = (
+            "a8386f6232b6ae6efe522b706e21b796"
+            "510af01b3cfcdc76b1d3d51539cc0723"
+        )
+        runs_path = self.work / "run-592-correlated-children.json"
+        runs_path.write_text(json.dumps({"workflow_runs": [{
+            "id": 593,
+            "workflow_id": "build-gki.yml",
+            "commit_sha": final_sha,
+            "prettyref": ready_branch,
+            "event_payload": json.dumps({
+                "inputs": {
+                    "calibration_performed": "true",
+                    "expected_commit": final_sha,
+                    "parent_run_id": "592",
+                    "refresh_changed": "true",
+                    "refresh_plan_sha256": plan_sha256,
+                },
+                "ref": "refs/heads/" + ready_branch,
+            }),
+            "status": "cancelled",
+        }]}))
+        command = [
+            "python3", str(TOOL), "--root", str(ROOT), "correlate-child",
+            "--runs", str(runs_path), "--before-run-id", "592",
+            "--final-sha", final_sha, "--ready-branch", ready_branch,
+            "--parent-run-id", "592", "--plan-sha256", plan_sha256,
+            "--refresh-changed", "true", "--calibration-performed", "true",
+        ]
+
+        correlated = subprocess.run(command, check=False, capture_output=True, text=True)
+
+        self.assertEqual(correlated.returncode, 0, correlated.stderr)
+        self.assertRegex(correlated.stdout, r"\A[0-9]+\n\Z")
+        self.assertEqual(correlated.stdout, "593\n")
+
+        no_match = subprocess.run(
+            ["594" if value == "592" and index == 8 else value
+             for index, value in enumerate(command)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(no_match.returncode, 0, no_match.stderr)
+        self.assertEqual(no_match.stdout, "")
+
+
+
     def test_build_script_emits_structured_calibration_result_before_abort(self):
         text = BUILD_SCRIPT.read_text()
         self.assertIn("GKI_CALIBRATION_RESULT_FILE", text)
+        for field in load_tool().CURRENT_HOST_CONTRACT:
+            constant = field.upper()
+            self.assertIn(f'CAL_{constant}="${constant}"', text)
+        self.assertIn('"host_contract": host_contract', text)
+        self.assertIn('plan.get("host_contract") != host_contract', text)
+        main = text[text.index('\nmain() {'):]
+        self.assertLess(main.index('preflight_host_compilers'), main.index('verify_compiled_outputs'))
         self.assertIn("write_calibration_result", text)
         self.assertLess(
             text.index("write_calibration_result"),

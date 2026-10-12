@@ -95,7 +95,7 @@ def _expect_dict(value: Any, keys: set[str] | None, label: str) -> dict[str, Any
     return value
 
 
-def _validate_selected_symbols(value: Any) -> dict[str, str]:
+def _validate_selected_symbols(value: Any, nomount_requested_value: str = "y") -> dict[str, str]:
     symbols = _expect_dict(value, None, "selected_symbols")
     if not symbols or not ROOT_SYMBOLS.issubset(symbols):
         raise AuditError("cache snapshot selected_symbols identity is incomplete")
@@ -105,7 +105,7 @@ def _validate_selected_symbols(value: Any) -> dict[str, str]:
         if state not in {"y", "m", "n", "absent"} and re.fullmatch(r"(?:[0-9]+|\"[^\x00\n\"]{0,256}\")", state) is None:
             raise AuditError(f"cache snapshot selected_symbols value is invalid: {name}")
     for name in ROOT_SYMBOLS:
-        if symbols[name] != "y":
+        if symbols[name] != (nomount_requested_value if name == "CONFIG_NOMOUNT" else "y"):
             raise AuditError(f"cache snapshot selected_symbols root identity is invalid: {name}")
     return symbols
 
@@ -233,15 +233,22 @@ def _validate_wild(value: Any) -> dict[str, Any]:
 
 
 def _validate_compiled(compiled: Any) -> dict[str, Any]:
-    value = _expect_dict(compiled, {"config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract"}, "compiled_config")
+    optional = {"nomount_requested_value"} if isinstance(compiled, dict) and "nomount_requested_value" in compiled else set()
+    value = _expect_dict(compiled, optional | {"config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract"}, "compiled_config")
     if not isinstance(value["config_sha256"], str) or SHA256_RE.fullmatch(value["config_sha256"]) is None:
         raise AuditError("cache snapshot config SHA-256 schema is invalid")
-    _validate_selected_symbols(value["selected_symbols"])
+    requested = value.get("nomount_requested_value", "y")
+    if requested not in ("y", "n"):
+        raise AuditError("cache snapshot nomount_requested_value is invalid")
+    _validate_selected_symbols(value["selected_symbols"], requested)
     _validate_compiler_identity(value["compiler_identity"])
     _validate_feature_audit(value["feature_audit"])
     _validate_nomount(value["nomount_identity"])
     _validate_susfs(value["susfs_patches"])
-    _validate_wild(value["wild_full_contract"])
+    wild = _validate_wild(value["wild_full_contract"])
+    observed = wild["observed" if requested == "y" else "observed_disabled"]
+    if observed.get("CONFIG_NOMOUNT") != requested:
+        raise AuditError("cache snapshot wild_full_contract NoMount policy mismatch")
     return value
 
 
@@ -287,6 +294,7 @@ def _normalize_provenance(source: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(release, str) or not release or "\n" in release:
         raise AuditError("cache snapshot provenance kernel release is invalid")
     return {
+        **({"nomount_requested_value": source["nomount_requested_value"]} if "nomount_requested_value" in source else {}),
         "repository_commit": _commit(repository_commit, "repository"),
         "source_commit": _commit(selected_head, "source"),
         "image_sha256": _sha(image_sha, "Image"),
@@ -303,7 +311,8 @@ def _normalize_provenance(source: dict[str, Any]) -> dict[str, Any]:
 
 
 def _validate_provenance(value: Any) -> dict[str, Any]:
-    provenance = _expect_dict(value, {"repository_commit", "source_commit", "image_sha256", "kernel_release", "dependencies", "selected_linker"}, "provenance")
+    optional = {"nomount_requested_value"} if isinstance(value, dict) and "nomount_requested_value" in value else set()
+    provenance = _expect_dict(value, optional | {"repository_commit", "source_commit", "image_sha256", "kernel_release", "dependencies", "selected_linker"}, "provenance")
     _commit(provenance["repository_commit"], "repository")
     _commit(provenance["source_commit"], "source")
     _sha(provenance["image_sha256"], "Image")
@@ -345,6 +354,8 @@ def _validate_package(package: Any) -> dict[str, Any]:
 def build_snapshot(compiled_config_path: pathlib.Path, provenance_path: pathlib.Path, package_path: pathlib.Path) -> dict[str, Any]:
     raw_compiled = _load_json(compiled_config_path)
     compiled = {key: raw_compiled.get(key) for key in ("config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract")}
+    if "nomount_requested_value" in raw_compiled:
+        compiled["nomount_requested_value"] = raw_compiled["nomount_requested_value"]
     snapshot = {"schema_version": 2, "policy": POLICY, "compiled_config": compiled, "provenance": _normalize_provenance(_load_json(provenance_path)), "package": _package_evidence(package_path)}
     _validate_snapshot_schema(snapshot)
     return snapshot
@@ -378,6 +389,15 @@ def _validate_snapshot_schema(snapshot: dict[str, Any]) -> None:
         raise AuditError("cache snapshot policy/schema version is invalid")
     _validate_compiled(value["compiled_config"])
     _validate_provenance(value["provenance"])
+    compiled = value["compiled_config"]
+    provenance = value["provenance"]
+    android15 = re.match(r"6\.6\.[0-9]+-android15(?:-|$)", provenance["kernel_release"]) is not None
+    policies = (compiled.get("nomount_requested_value"), provenance.get("nomount_requested_value"))
+    if android15 or "nomount_requested_value" in compiled or "nomount_requested_value" in provenance:
+        if policies[0] not in ("y", "n") or policies[0] != policies[1]:
+            raise AuditError("cache snapshot nomount_requested_value missing or mismatched")
+        if not android15 and policies[0] != "y":
+            raise AuditError("cache snapshot nomount_requested_value must be y for legacy kernels")
     _validate_package(value["package"])
 
 

@@ -18,17 +18,26 @@ import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
-if TOOLS_DIR not in sys.path:
-    sys.path.insert(0, TOOLS_DIR)
-import kernel_patches_semantic_freshness as kernel_patches_freshness
-import nomount_contract
-import susfs_patch_contract
+if __package__:
+    from . import kernel_patches_semantic_freshness as kernel_patches_freshness
+    from . import kernelsu_official_freshness as official_freshness
+    from . import nomount_contract
+    from . import nomount_refresh
+    from . import susfs_patch_contract
+    from . import refresh_source_contract
+else:
+    import kernel_patches_semantic_freshness as kernel_patches_freshness
+    import kernelsu_official_freshness as official_freshness
+    import nomount_contract
+    import nomount_refresh
+    import susfs_patch_contract
+    import refresh_source_contract
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
-NOMOUNT_IDENTITY = nomount_contract.load_contract(NOMOUNT_CONTRACT)
+def nomount_identity():
+    return nomount_contract.load_contract(NOMOUNT_CONTRACT)
 SUSFS_PATCH_IDENTITY = susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1])
 RAM_FS = {"tmpfs", "ramfs", "devtmpfs"}
 COMMON_URL = "https://android.googlesource.com/kernel/common"
@@ -514,6 +523,65 @@ def sync_integrity_hashes(build_text: str, validator_text: str) -> str:
     )
 
 
+CURRENT_HOST_CONTRACT = {
+    "host_clang_sha256":
+        "ea47045f5972b743ec57a6757e80cf3ddc652ee38929947051d9598bb489ff24",
+    "host_clangxx_sha256":
+        "fdc52142be6e833aceebde32e8bb40217ae1b499db695dc5571117ad589167f8",
+    "host_lld_sha256":
+        "c6f5310961879d0fca51441ea0ea9aab3c1bbf59110bbe260d857ca732863f3a",
+    "host_clang_version": "clang version 23.1.1",
+    "host_lld_version": "LLD 23.1.1 (compatible with GNU linkers)",
+    "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+    "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+}
+HISTORICAL_REFRESH_PLAN_SHA256 = "c7b1f79167c539b33a71fd63591f6ee1657faedf71e7ef6ab4f00f29b4829347"
+HISTORICAL_REFRESH_APPROVAL_SHA256 = "31e25811bee249079ee15edefaa8cd6d67b9c46adf26f11123227d8b731f5386"
+HISTORICAL_HOST_CONTRACT = {
+    "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+    "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+    "host_clang_sha256": "f974310b4ccab9484d1f42b6b837e155a4d248367a0f6418dbb915294445130b",
+    "host_clangxx_sha256": "955bd814c506adcea90adb82ad5aca6c2271ce60db5519d702e7cd60818b39aa",
+    "host_lld_sha256": "aabfecb621bbf23625fffd8d21be00d8a928e60aba60298e1b32b70afd954bcf",
+    "host_clang_version": "clang version 22.1.8",
+    "host_lld_version": "LLD 22.1.8 (compatible with GNU linkers)",
+}
+
+
+def current_host_contract(build_text: str) -> dict:
+    host = {key: one_assignment(build_text, key.upper()) for key in CURRENT_HOST_CONTRACT}
+    if host != CURRENT_HOST_CONTRACT:
+        raise RefreshError("current host contract drifted")
+    return host
+
+
+def validate_refresh_baseline_migration(plan_bytes, approval_bytes, build_text, *, plan_path, bindings):
+    """Validate only the exact historical pair, never authorize current calibration.
+
+    The in-memory boundary projection checks the unchanged source/product contract
+    against today's build after separately checking the fixed historical host.
+    Approval checks always consume the authentic, unmodified plan and bytes.
+    """
+    if "GKI_REFRESH_PLAN_FILE" in os.environ or "GKI_REFRESH_PLAN_SHA256" in os.environ:
+        raise RefreshError("refresh-only baseline cannot use candidate evidence")
+    if (sha256_bytes(plan_bytes) != HISTORICAL_REFRESH_PLAN_SHA256
+            or sha256_bytes(approval_bytes) != HISTORICAL_REFRESH_APPROVAL_SHA256):
+        raise RefreshError("refresh-only historical plan/approval bytes changed")
+    host = current_host_contract(build_text)
+    plan = json.loads(plan_bytes)
+    approval = json.loads(approval_bytes)
+    boundary = plan["source_transition"]["target_boundary"]
+    if {key: boundary.get(key) for key in host} != HISTORICAL_HOST_CONTRACT:
+        raise RefreshError("refresh-only historical host identity changed")
+    projected = json.loads(plan_bytes)
+    projected["host_contract"] = host
+    projected["source_transition"]["target_boundary"].update(host)
+    validate_plan(projected, build_text, expected_component_pins="new")
+    validate_refresh_approval_evidence(approval, plan, plan_path=plan_path,
+        build_text=build_text, pending_approval=pending_refresh_approval(plan))
+    _validate_calibration_binding(approval, build_text, bindings)
+
+
 def calibration_binding_region(validator_text: str) -> re.Match:
     matches = list(re.finditer(
         r"^    frozen_calibrations_by_evidence_sha256 = (\{.*?^    \})",
@@ -533,6 +601,39 @@ def calibration_bindings(validator_text: str) -> dict:
     if not isinstance(bindings, dict):
         raise RefreshError("validator calibration binding is not a mapping")
     return bindings
+
+
+def validate_calibration_binding(approval: dict, build_text: str, bindings: dict) -> None:
+    _validate_calibration_binding(approval, build_text, bindings)
+    if bindings[approval["calibration_sha256"]].get("host_contract") != current_host_contract(build_text):
+        raise RefreshError("Android12 calibration binding host contract is absent or changed")
+
+
+def _validate_calibration_binding(approval: dict, build_text: str, bindings: dict) -> None:
+    binding = bindings.get(approval.get("calibration_sha256"))
+    if not isinstance(binding, dict):
+        raise RefreshError("Android12 calibration binding evidence is unknown")
+    if approval.get("status") == "calibration-carried-forward-unconsumed-kernel-patches":
+        expected_source = (
+            f"forgejo-refresh-run-{binding['forgejo_run_id']}-commit-"
+            f"{binding['candidate_repository_commit']}"
+        )
+        if approval.get("calibration_source") != expected_source:
+            raise RefreshError("carried Android12 calibration binding source changed")
+    else:
+        for field in ("candidate_repository_commit", "forgejo_run_id", "forgejo_run_attempt"):
+            if approval.get(field) != binding[field]:
+                raise RefreshError(f"Android12 calibration binding changed: {field}")
+    # Missing fields predate automatic refresh and belong only to the immutable
+    # legacy pair. Never infer their identity from a newer plan or live contract.
+    approved_pair = approval.get("nomount")
+    if "nomount" not in binding and "nomount" not in approval:
+        approved_pair = nomount_contract.LEGACY_CONTRACT
+    if approved_pair != binding.get("nomount", nomount_contract.LEGACY_CONTRACT):
+        raise RefreshError("Android12 calibration binding NoMount pair changed")
+    for name in ("EXPECTED_NORMAL_IMAGE_SHA256", "EXPECTED_NORMALIZED_CONFIG_SHA256"):
+        if not hmac.compare_digest(one_assignment(build_text, name), binding[name]):
+            raise RefreshError(f"Android12 calibration binding changed: {name}")
 
 
 def sync_calibration_binding(validator_text: str, digest: str, binding: dict) -> str:
@@ -596,8 +697,9 @@ def resolved_manifest_identity(build_text: str) -> dict:
 
 
 def _expected_source_derived_contract(
-    build_text: str, head: str, kernel_version: str | None = None
+    build_text: str, head: str, kernel_version: str | None = None, *, nomount_pair=None
 ) -> dict:
+    pair = nomount_identity() if nomount_pair is None else nomount_pair
     source_short = head[:7]
     if kernel_version is None:
         kernel_version = one_assignment(build_text, "SELECTED_KERNEL_VERSION")
@@ -622,16 +724,16 @@ def _expected_source_derived_contract(
         "pending_calibration_source": (
             f"{kernel_version}-lts-head-{source_short}-experimental-"
             f"{toolchain_artifact_id}-"
-            f"{lto}lto-{nomount_contract.pending_identity_label(NOMOUNT_IDENTITY)}"
+            f"{lto}lto-{nomount_contract.pending_identity_label(pair)}"
             + (f"-susfs-{susfs_patch_contract.identity_digest(SUSFS_PATCH_IDENTITY)}-open-redirect-y-pending"
                if "tools/susfs_patch_contract.py" in build_text else "")
         ),
     }
 
 
-def source_derived_contract(build_text: str) -> dict:
+def source_derived_contract(build_text: str, *, nomount_pair=None) -> dict:
     expected = _expected_source_derived_contract(
-        build_text, one_assignment(build_text, "SELECTED_HEAD_COMMIT")
+        build_text, one_assignment(build_text, "SELECTED_HEAD_COMMIT"), nomount_pair=nomount_pair
     )
     actual = {
         "output_name": one_assignment(build_text, "OUTPUT_NAME"),
@@ -1004,16 +1106,7 @@ def validated_source_target_boundary(
             "c669541c969c70190933b4a16384c60de80242c0)"
         ),
         "toolchain_lld_version": "LLD 17.0.0 (compatible with GNU linkers)",
-        "host_clang_sha256":
-            "f974310b4ccab9484d1f42b6b837e155a4d248367a0f6418dbb915294445130b",
-        "host_clangxx_sha256":
-            "955bd814c506adcea90adb82ad5aca6c2271ce60db5519d702e7cd60818b39aa",
-        "host_lld_sha256":
-            "aabfecb621bbf23625fffd8d21be00d8a928e60aba60298e1b32b70afd954bcf",
-        "host_clang_version": "clang version 22.1.8",
-        "host_lld_version": "LLD 22.1.8 (compatible with GNU linkers)",
-        "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
-        "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+        **CURRENT_HOST_CONTRACT,
         "lto_mode": "full",
     }
     old_version = str(reviewed.get("old_kernel_version", ""))
@@ -1216,29 +1309,97 @@ def require_susfs_patch_plan(plan, *, historical=False):
         raise RefreshError(str(error)) from error
 
 
-def pending_calibration_source(build_text: str) -> str:
-    return source_derived_contract(build_text)["pending_calibration_source"]
+def pending_calibration_source(build_text: str, *, nomount_pair=None) -> str:
+    return source_derived_contract(build_text, nomount_pair=nomount_pair)["pending_calibration_source"]
 
 
-def calibration_is_stale(build_text: str) -> bool:
+def plan_nomount_identity(plan: dict) -> dict:
+    # Plans predating the snapshot field retain the immutable legacy pair.
+    pair = plan.get("nomount", nomount_contract.LEGACY_CONTRACT)
+    try:
+        nomount_contract.validate_contract(pair)
+    except nomount_contract.ContractError as error:
+        raise RefreshError(str(error)) from error
+    return pair
+
+
+def pending_calibration_matches_plan(build_text: str, plan: dict) -> bool:
+    pair = plan_nomount_identity(plan)
+    expected = pending_calibration_source(build_text).replace(
+        nomount_contract.pending_identity_label(nomount_identity()),
+        nomount_contract.pending_identity_label(pair),
+    )
+    return (
+        plan.get("selected_source") == selected_source_identity(build_text)
+        and plan.get("resolved_manifest") == resolved_manifest_identity(build_text)
+        and all(plan.get("components", {}).get(name, {}).get("new") == one_assignment(build_text, name)
+                for name in COMPONENTS)
+        and one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE") == expected
+        and all(one_assignment(build_text, name) == "0" * 64 for name in
+                ("EXPECTED_NORMAL_IMAGE_SHA256", "EXPECTED_NORMALIZED_CONFIG_SHA256"))
+    )
+
+
+def calibration_is_stale(build_text: str, *, nomount_approval=None) -> bool:
+    if not one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE").endswith("-pending"):
+        root = NOMOUNT_CONTRACT.resolve().parents[2]
+        try:
+            approval = (json.loads((root / "reproducibility/latest-component-refresh-approval.json").read_text())
+                        if nomount_approval is None else nomount_approval)
+            validate_calibration_binding(approval, build_text,
+                calibration_bindings((root / "tests/validate-host-build.sh").read_text()))
+        except (OSError, ValueError, KeyError, RefreshError):
+            return True
     # Historical Images predate either NoMount dev or OPEN_REDIRECT=y.
     # Preserve their hashes and approvals until a new calibration replaces them.
-    return one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE") in {
+    source = one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
+    if source in {
         "forgejo-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
         "forgejo-refresh-run-641-commit-68a8d624324f931e080173927646ddfac2fbed79",
-    }
+    }:
+        return True
+    if nomount_identity()["schema_version"] == 3:
+        if source.endswith("-pending"):
+            if source == pending_calibration_source(build_text):
+                return False
+            # The Android12 plan owns this identity. Another family's latest
+            # transition is not durable evidence of our pending calibration.
+            plan_path = NOMOUNT_CONTRACT.resolve().parents[2] / "reproducibility/latest-component-refresh.json"
+            try:
+                plan = json.loads(plan_path.read_text())
+                pair = plan_nomount_identity(plan)
+                if not pending_calibration_matches_plan(build_text, plan):
+                    return False
+            except (OSError, ValueError, KeyError, RefreshError):
+                return False
+            return pair != nomount_identity()
+        approval_path = NOMOUNT_CONTRACT.resolve().parents[2] / "reproducibility/latest-component-refresh-approval.json"
+        try:
+            approval = json.loads(approval_path.read_text()) if nomount_approval is None else nomount_approval
+            if approval.get("nomount") != nomount_identity():
+                return True
+            # A matching approval alone cannot reassign historical calibration.
+            # Use the same reviewed binding oracle as the full host validator.
+            validator_path = NOMOUNT_CONTRACT.resolve().parents[2] / "tests/validate-host-build.sh"
+            validate_calibration_binding(approval, build_text, calibration_bindings(validator_path.read_text()))
+        except (OSError, ValueError, KeyError, RefreshError):
+            return True
+        return False
+    return False
 
 
-def calibration_is_pending(build_text: str) -> bool:
+def calibration_is_pending(build_text: str, *, nomount_pair=None) -> bool:
     names = (
         "EXPECTED_NORMAL_IMAGE_SHA256",
         "EXPECTED_NORMALIZED_CONFIG_SHA256",
     )
     values = [one_assignment(build_text, name) for name in names]
     pending = values == ["0" * 64] * 2
+    if pending and nomount_pair is None and calibration_is_stale(build_text):
+        return False
     if pending != (
         one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
-        == pending_calibration_source(build_text)
+        == pending_calibration_source(build_text, nomount_pair=nomount_pair)
     ):
         raise RefreshError("selected-source calibration pending state is incoherent")
     return pending
@@ -1252,8 +1413,12 @@ def validate_refresh_approval_evidence(
     build_text: str,
     pending_approval: dict,
 ) -> None:
+    if "nomount" in plan and approval != pending_approval and "nomount" not in approval:
+        raise RefreshError("Android12 approval is missing its reviewed NoMount identity")
     if approval == pending_approval:
-        if not calibration_is_pending(build_text):
+        if not pending_calibration_matches_plan(build_text, plan) and (
+            "nomount" in plan or not calibration_is_pending(build_text)
+        ):
             raise RefreshError(
                 "pending refresh approval requires calibration sentinels"
             )
@@ -1268,6 +1433,14 @@ def validate_refresh_approval_evidence(
             "prior_refresh_plan_sha256", "calibration_sha256", "calibration_source",
             "candidate_parent_commit", "selected_source", "resolved_manifest",
         }
+        if "nomount" in approval:
+            expected_keys.add("nomount")
+            try:
+                nomount_contract.validate_contract(approval["nomount"])
+            except nomount_contract.ContractError as error:
+                raise RefreshError(str(error)) from error
+            if approval["nomount"] != plan_nomount_identity(plan):
+                raise RefreshError("carried Android12 NoMount calibration identity changed")
         if not isinstance(approval, dict) or set(approval) != expected_keys:
             raise RefreshError("carried refresh approval schema is incomplete or unexpected")
         if approval["schema_version"] != 1 or plan.get("calibration_required") is not False:
@@ -1317,6 +1490,14 @@ def validate_refresh_approval_evidence(
         "selected_source",
         "resolved_manifest",
     }
+    if "nomount" in approval:
+        expected_keys.add("nomount")
+        try:
+            nomount_contract.validate_contract(approval["nomount"])
+        except nomount_contract.ContractError as error:
+            raise RefreshError(str(error)) from error
+        if approval["nomount"] != plan_nomount_identity(plan):
+            raise RefreshError("frozen Android12 NoMount calibration identity changed")
     if not isinstance(approval, dict) or set(approval) != expected_keys:
         raise RefreshError("frozen refresh approval schema is incomplete or unexpected")
     if type(approval["schema_version"]) is not int or approval["schema_version"] != 1:
@@ -1446,7 +1627,8 @@ def pending_refresh_approval(plan: dict) -> dict:
         "approving_actor": None,
         "base_repository_commit": plan["base_repository_commit"],
         "calibration_sha256": None,
-        "refresh_plan_sha256": None,
+        "refresh_plan_sha256": (sha256_bytes((json.dumps(plan, indent=2, sort_keys=True) + "\n").encode())
+                                if official_freshness.FIELD in plan else None),
         "resolved_manifest": plan["resolved_manifest"],
         "schema_version": 1,
         "selected_source": plan["selected_source"],
@@ -1454,7 +1636,9 @@ def pending_refresh_approval(plan: dict) -> dict:
     }
 
 
-def validate_paired_kernelsu_evidence(item: dict, base_item: dict) -> None:
+def validate_paired_kernelsu_evidence(item: dict, base_item: dict, *, official_head=None) -> None:
+    if official_head is None:
+        official_head = item.get("new_base")
     integration_only = item.get("relation") in {
         INTEGRATION_ONLY_FORWARD_RELATION,
         INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
@@ -1681,7 +1865,7 @@ def validate_paired_kernelsu_evidence(item: dict, base_item: dict) -> None:
     if (
         item.get("official_sync_repository") != KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
         or item.get("official_sync_ref") != official_ref
-        or item.get("official_sync_remote_head") != item["new_base"]
+        or item.get("official_sync_remote_head") != official_head
     ):
         raise RefreshError("paired KernelSU official-sync evidence is malformed")
     if (
@@ -1699,7 +1883,7 @@ def validate_paired_kernelsu_evidence(item: dict, base_item: dict) -> None:
 
 
 def validate_source_transition(
-    transition: dict, build_text: str, *, applied: bool
+    transition: dict, build_text: str, *, applied: bool, nomount_pair=None
 ) -> str:
     expected_keys = {
         "relation",
@@ -1878,10 +2062,10 @@ def validate_source_transition(
         raise RefreshError("source transition target boundary is inconsistent")
     expected_derived = {
         "old": _expected_source_derived_contract(
-            candidate_text, old_head, transition["old_kernel_version"]
+            candidate_text, old_head, transition["old_kernel_version"], nomount_pair=nomount_pair
         ),
         "new": _expected_source_derived_contract(
-            candidate_text, new_head, transition["kernel_version"]
+            candidate_text, new_head, transition["kernel_version"], nomount_pair=nomount_pair
         ),
     }
     reviewed_derived = expected_derived
@@ -1893,7 +2077,7 @@ def validate_source_transition(
         for item in reviewed_derived.values():
             item["pending_calibration_source"] = item["pending_calibration_source"].split("-susfs-", 1)[0]
             item["pending_calibration_source"] = item["pending_calibration_source"].replace(
-                nomount_contract.pending_identity_label(NOMOUNT_IDENTITY),
+                nomount_contract.pending_identity_label(nomount_identity() if nomount_pair is None else nomount_pair),
                 "nomount-v2.0.0-b8d2683-pending",
             )
     if applied and canonical_json_sha256(transition) == "bbead451fac24967141939dc707964e99374a00bf4cd1573bb055c3fddf41d6e":
@@ -1902,12 +2086,12 @@ def validate_source_transition(
         for item in reviewed_derived.values():
             item["pending_calibration_source"] = item["pending_calibration_source"].split("-susfs-", 1)[0]
             item["pending_calibration_source"] = item["pending_calibration_source"].replace(
-                nomount_contract.pending_identity_label(NOMOUNT_IDENTITY),
+                nomount_contract.pending_identity_label(nomount_identity() if nomount_pair is None else nomount_pair),
                 "nomount-0c4b2db-7bb7c1ece9be3d1fd74b4749aa115b8ca1c7de8c2dc006f7c8dce95b883d7f06-pending",
             )
     if transition.get("source_derived_transition") != reviewed_derived:
         raise RefreshError("source-derived transition evidence is inconsistent")
-    if source_derived_contract(candidate_text) != expected_derived["new"]:
+    if source_derived_contract(candidate_text, nomount_pair=nomount_pair) != expected_derived["new"]:
         raise RefreshError("source-derived candidate identity is inconsistent")
     return candidate_text
 
@@ -1917,12 +2101,16 @@ def validate_plan(
     build_text: str,
     *,
     expected_component_pins: str = "old",
+    nomount=None,
+    workspace=None,
 ) -> None:
+    if expected_component_pins == "new" and nomount is None:
+        nomount = plan_nomount_identity(plan)
     validate_source_identity(selected_source_identity(build_text))
     if expected_component_pins not in {"old", "new"}:
         raise RefreshError("refresh plan component pin state is invalid")
-    if plan.get("schema_version") != 1:
-        raise RefreshError("refresh plan schema must be 1")
+    if type(plan.get("schema_version")) is not int or plan["schema_version"] not in (1, 2):
+        raise RefreshError("refresh plan schema must be 1 or 2")
     if not HEX40.fullmatch(str(plan.get("base_repository_commit", ""))):
         raise RefreshError("refresh plan base repository commit is malformed")
     expected_keys = {
@@ -1937,9 +2125,21 @@ def validate_plan(
         "resolved_manifest",
     }
     try:
-        susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=True)
+        susfs_patch_contract.validate_plan_identity(plan, workspace if workspace is not None else pathlib.Path(__file__).resolve().parents[1], historical=True)
     except susfs_patch_contract.ContractError as error:
         raise RefreshError(str(error)) from error
+    if official_freshness.FIELD in plan:
+        expected_keys.add(official_freshness.FIELD)
+        try:
+            official_freshness.validate_plan(plan)
+        except (ValueError, KeyError, TypeError) as error:
+            raise RefreshError(str(error)) from error
+    if "host_contract" in plan:
+        expected_keys.add("host_contract")
+        if plan["host_contract"] != current_host_contract(build_text):
+            raise RefreshError("refresh plan host contract differs from current build")
+    else:
+        raise RefreshError("refresh plan lacks current host contract")
     source_transition = plan.get("source_transition")
     if source_transition is not None:
         expected_keys.add("source_transition")
@@ -1962,6 +2162,22 @@ def validate_plan(
     policy_is_valid = plan.get("policy") == expected_policy or (
         plan.get("policy") == historical_policy and is_exact_run_562_plan(plan)
     )
+    if "nomount" in plan:
+        expected_keys.add("nomount")
+        plan_nomount_identity(plan)
+    nomount_changed = False
+    if plan['schema_version'] == 2:
+        expected_keys.update(('nomount', 'nomount_transition'))
+        try:
+            transition = plan.get('nomount_transition')
+            nomount_changed = nomount_refresh.validate_transition(
+                transition, (plan_nomount_identity(plan) if expected_component_pins == 'new'
+                             else nomount_identity()) if nomount is None else nomount,
+                applied=expected_component_pins == 'new')
+            if plan.get('nomount') != transition['new']:
+                raise RefreshError('Android12 NoMount snapshot differs from reviewed transition')
+        except nomount_contract.ContractError as error:
+            raise RefreshError(str(error)) from error
     if "susfs_patches" in plan:
         expected_keys.add("susfs_patches")
     if set(plan) != expected_keys or not policy_is_valid:
@@ -1969,12 +2185,13 @@ def validate_plan(
     calibration_required = plan.get("calibration_required")
     if type(calibration_required) is not bool:
         raise RefreshError("refresh plan calibration decision is malformed")
-    calibration_is_pending(build_text)
+    calibration_is_pending(build_text, nomount_pair=nomount)
     source_candidate_text = (
         validate_source_transition(
             source_transition,
             build_text,
             applied=expected_component_pins == "new",
+            nomount_pair=(plan["nomount_transition"]["old"] if plan["schema_version"] == 2 else plan_nomount_identity(plan)),
         )
         if source_transition is not None
         else build_text
@@ -2008,7 +2225,9 @@ def validate_plan(
             "forward_commit_count",
         }
         relation = item.get("relation")
-        if relation == "equivalent-integrated-kernel-tree":
+        if relation == kernel_patches_freshness.BRIDGE_RELATION:
+            expected_item_keys.add("semantic_bridge")
+        elif relation == "equivalent-integrated-kernel-tree":
             expected_item_keys.update(
                 {"old_integrated_kernel_tree", "new_integrated_kernel_tree"}
             )
@@ -2063,8 +2282,17 @@ def validate_plan(
             if constant != "KERNELSU_COMMIT":
                 raise RefreshError("paired KernelSU relation is assigned to the wrong component")
             validate_paired_kernelsu_evidence(
-                item, components["KERNELSU_BASE_COMMIT"]
+                item, components["KERNELSU_BASE_COMMIT"],
+                official_head=plan.get(official_freshness.FIELD, {}).get("observed_official_head"),
             )
+            continue
+        if relation == kernel_patches_freshness.BRIDGE_RELATION:
+            if constant != "KERNEL_PATCHES_COMMIT":
+                raise RefreshError("kernel_patches bridge assigned to another component")
+            try:
+                kernel_patches_freshness.validate_bridge_evidence(item, pathlib.Path(__file__).resolve().parents[1], "android12-5.10")
+            except kernel_patches_freshness.SemanticFreshnessError as error:
+                raise RefreshError(str(error)) from error
             continue
         allowed = {"unchanged", "forward", "equivalent-tree"}
         if constant == "KERNELSU_COMMIT":
@@ -2234,7 +2462,7 @@ def validate_plan(
                 "integration-only KernelSU identity changed with unchanged base"
             )
     calculated_changed = (
-        source_transition is not None
+        nomount_changed or source_transition is not None
         or any(item["old"] != item["new"] for item in components.values())
         or calibration_required
         or str(expected_version) != one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
@@ -2246,9 +2474,9 @@ def validate_plan(
         raise RefreshError(
             "refresh plan change decision is inconsistent; calibration decision is inconsistent"
         )
-    required_by_content = calibration_required_for_components(components)
+    required_by_content = nomount_changed or calibration_required_for_components(components)
     expected_calibration = (
-        (calibration_is_pending(build_text) or calibration_is_stale(build_text))
+        (calibration_is_pending(build_text, nomount_pair=nomount) or calibration_is_stale(build_text))
         or source_transition is not None
         or required_by_content
     )
@@ -2272,13 +2500,22 @@ def apply_plan(
     *,
     source_contract_paths: tuple[pathlib.Path, ...] = (),
     wild_upstream_contract_path: pathlib.Path | None = None,
+    asset_dir: pathlib.Path | None = None,
 ) -> bool:
     original_build_text = build_path.read_text()
     require_susfs_patch_plan(plan, historical="tools/susfs_patch_contract.py" not in original_build_text)
     build_text = original_build_text
     validator_text = validator_path.read_text()
     validate_plan(plan, build_text)
+    if plan["schema_version"] == 2:
+        nomount_refresh.reprove_snapshot(plan["nomount_transition"], ls_remote)
+    official_freshness.reprove_plan(plan, previous_head=official_freshness.prior_official_head(report_path, approval_path))
+    if plan["schema_version"] == 1 and "nomount" in plan and plan_nomount_identity(plan) != nomount_identity():
+        raise RefreshError("Android12 reviewed NoMount pair moved before apply")
 
+    if not plan["calibration_required"]:
+        validate_calibration_binding(json.loads(approval_path.read_text()), build_text,
+                                     calibration_bindings(validator_text))
     changed = bool(plan["changes_detected"])
     current_version = one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
     target_version = str(plan["kernelsu"]["expected_version"])
@@ -2288,6 +2525,12 @@ def apply_plan(
 
     writes: dict[pathlib.Path, bytes] = {}
     deletions: tuple[pathlib.Path, ...] = ()
+    candidate_nomount = plan_nomount_identity(plan)
+    if plan['schema_version'] == 2 and plan['nomount_transition']['old'] != candidate_nomount:
+        if asset_dir is None:
+            raise RefreshError('NoMount reviewed asset directory is required')
+        nomount_refresh.asset_bytes(plan['nomount_transition'], pathlib.Path(asset_dir))
+        writes[NOMOUNT_CONTRACT] = (json.dumps(candidate_nomount, indent=2) + '\n').encode()
     if wild_upstream_contract_path is not None:
         if (
             wild_upstream_contract_path.is_symlink()
@@ -2403,7 +2646,7 @@ def apply_plan(
             build_text,
             "CONFIG_HASH_CALIBRATION_SOURCE",
             calibration_source,
-            pending_calibration_source(build_text),
+            pending_calibration_source(build_text, nomount_pair=candidate_nomount),
         )
         for name in (
             "EXPECTED_NORMAL_IMAGE_SHA256",
@@ -2417,7 +2660,7 @@ def apply_plan(
             )
 
     validate_plan(
-        plan, build_text, expected_component_pins="new"
+        plan, build_text, expected_component_pins="new", nomount=candidate_nomount
     )
 
     validator_text = sync_integrity_hashes(build_text, validator_text)
@@ -2438,6 +2681,8 @@ def apply_plan(
             "selected_source": plan["selected_source"],
             "resolved_manifest": plan["resolved_manifest"],
         }
+        if "nomount" in previous:
+            approval["nomount"] = previous["nomount"]
     approval_bytes = (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()
     writes.update(
         {
@@ -2465,6 +2710,9 @@ def parse_calibration(
 ) -> dict[str, str]:
     result = json.loads(result_bytes)
     plan = json.loads(plan_bytes)
+    host = current_host_contract(build_text)
+    if plan.get("host_contract") != host or result.get("host_contract") != host:
+        raise RefreshError("calibration host contract does not match plan and current build")
     if result.get("schema_version") != 1 or result.get("kind") != "android12-gki-calibration":
         raise RefreshError("calibration result schema or kind is invalid")
     if result.get("candidate_repository_commit") != repository_commit:
@@ -2481,6 +2729,8 @@ def parse_calibration(
         "pre_package": "passed",
     }:
         raise RefreshError("calibration freshness gates did not all pass")
+    if official_freshness.FIELD in plan:
+        official_freshness.validate_phases(result.get(official_freshness.FIELD), *official_freshness.plan_tuple(plan), recorded=plan[official_freshness.FIELD])
     if result.get("terminal_reason") != "calibration-sentinel" or result.get("publishable") is not False:
         raise RefreshError("calibration terminal state is invalid")
     if result.get("kernel_release") != expected_kernel_release:
@@ -2488,8 +2738,12 @@ def parse_calibration(
     require_susfs_patch_plan(plan, historical="tools/susfs_patch_contract.py" not in build_text)
     if "susfs_patches" in plan and result.get("susfs_patches") != SUSFS_PATCH_IDENTITY:
         raise RefreshError("calibration SUSFS patch identity mismatch")
-    if result.get("nomount") != NOMOUNT_IDENTITY:
+    if "nomount" in plan and plan_nomount_identity(plan) != result.get("nomount"):
+        raise RefreshError("calibration NoMount identity does not match reviewed Android12 plan")
+    if result.get("nomount") != nomount_identity():
         raise RefreshError("calibration NoMount source/module identity does not match")
+    if plan.get("schema_version") == 2:
+        nomount_refresh.reprove_snapshot(plan["nomount_transition"], ls_remote)
     expected_source = selected_source_identity(build_text)
     if (
         result.get("selected_source") != expected_source
@@ -2558,6 +2812,7 @@ def freeze_calibration(
     if not hmac.compare_digest(actual_plan_sha256, expected_plan_sha256):
         raise RefreshError("refresh plan no longer matches reviewed approval hash")
     plan = json.loads(plan_bytes)
+    official_freshness.reprove_calibration(plan, json.loads(result_path.read_text()))
     candidate_parent = plan.get("base_repository_commit")
     if (
         not isinstance(candidate_parent, str)
@@ -2613,6 +2868,8 @@ def freeze_calibration(
             "candidate_repository_commit": repository_commit,
             "forgejo_run_id": int(run_id),
             "forgejo_run_attempt": int(run_attempt),
+            "nomount": nomount_identity(),
+            "host_contract": current_host_contract(build_text),
             **mapping,
         },
     )
@@ -2630,6 +2887,7 @@ def freeze_calibration(
                 "calibration_sha256": sha256_bytes(calibration_bytes),
                 "selected_source": selected_source_identity(build_text),
                 "resolved_manifest": resolved_manifest_identity(build_text),
+                "nomount": nomount_identity(),
             },
             indent=2,
             sort_keys=True,
@@ -2780,10 +3038,9 @@ def retain_kernel_patches_pin_if_semantically_current(
                 label=f"retained kernel_patches pin audit fetch for {required}",
             )
     try:
-        kernel_patches_freshness.assert_semantically_current(repository, live, workspace)
+        return kernel_patches_freshness.select_refresh_pin(repository, live, workspace, "android12-5.10")
     except kernel_patches_freshness.SemanticFreshnessError as error:
         raise RefreshError(str(error)) from error
-    return pinned
 
 
 def relation_for(repository: pathlib.Path, old: str, new: str, allow_kernel_equivalence: bool) -> tuple[str, dict]:
@@ -2850,29 +3107,20 @@ def stable_patch_ids(repository: pathlib.Path, commits: list[str]) -> list[str]:
     return identities
 
 
-def verify_official_kernelsu_base(
-    repository: pathlib.Path, base: str
-) -> dict[str, str]:
-    url = KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
-    ref = f"refs/heads/{KERNELSU_OFFICIAL_SYNC_FIXED['branch']}"
-    observed = ls_remote(url, ref)
-    if observed != base:
-        raise RefreshError("KernelSU base is not the exact official dev head")
-    audit_ref = "refs/audit/official-dev"
-    run_network(
-        [
-            "git", f"--git-dir={repository}", "fetch", "--force", "--no-tags",
-            url, f"+{ref}:{audit_ref}",
-        ],
-        label="official KernelSU dev audit fetch",
-    )
-    fetched = git_text(repository, "rev-parse", f"{audit_ref}^{{commit}}")
-    if fetched != base:
-        raise RefreshError("KernelSU official dev head moved during exact fetch")
+def verify_official_kernelsu_base(repository: pathlib.Path, base: str,
+                                  integration: str | None = None, *, previous_head=None) -> dict:
+    """Bind the current fork pair to official ancestry and consumed inputs."""
+    if integration is None:
+        integration = official_freshness.snapshot(official_freshness.FORK, True)["refs"]["refs/heads/dev-susfs"]
+    try:
+        proof = official_freshness.verify_remote(integration, base, previous_head=previous_head)
+    except official_freshness.FreshnessError as error:
+        raise RefreshError(str(error)) from error
     return {
-        "official_sync_repository": url,
-        "official_sync_ref": ref,
-        "official_sync_remote_head": fetched,
+        "official_sync_repository": KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+        "official_sync_ref": "refs/heads/dev",
+        "official_sync_remote_head": proof["observed_official_head"],
+        official_freshness.FIELD: proof,
     }
 
 
@@ -3396,6 +3644,8 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
     audit_root.mkdir(parents=True, mode=0o700)
     build_text = build_path.read_text()
     patch_identity = susfs_patch_contract.discover(workspace, audit_root / "susfs-patches.git")
+    nomount_transition = nomount_refresh.discover(workspace, output_path.parent, ls_remote)
+    nomount_changed = nomount_transition["old"] != nomount_transition["new"]
     assert_resolved_manifest_exact(build_text, workspace)
     assert_patchlevel_baseline_current(build_text)
     manifest_identity = resolved_manifest_identity(build_text)
@@ -3430,8 +3680,10 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         official_sync_evidence = None
         if constant == "KERNELSU_COMMIT":
             official_sync_evidence = verify_official_kernelsu_base(
-                repository, live["KERNELSU_BASE_COMMIT"]
+                repository, live["KERNELSU_BASE_COMMIT"], new,
+                previous_head=official_freshness.prior_official_head(workspace / "reproducibility/latest-component-refresh.json"),
             )
+            official_kernel_proof = official_sync_evidence.pop(official_freshness.FIELD)
         if (
             constant == "KERNELSU_COMMIT"
             and (old, new)
@@ -3454,6 +3706,8 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
                 live["KERNELSU_BASE_COMMIT"],
             )
             evidence.update(official_sync_evidence or {})
+        elif constant == "KERNEL_PATCHES_COMMIT" and old != new and not kernel_patches_freshness.forward_relation(repository, old, new):
+            relation, evidence = kernel_patches_freshness.bridge_component_relation(repository, old, new, workspace, "android12-5.10")
         else:
             relation, evidence = relation_for(
                 repository,
@@ -3472,6 +3726,9 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             **evidence,
         }
 
+    source_inputs = refresh_source_contract.audit(workspace, repositories, plan_components, "android12-5.10", audit_root)
+    atomic_write(audit_root / "source-input-contracts.json",
+                 (json.dumps(source_inputs, indent=2, sort_keys=True) + "\n").encode())
     application = susfs_patch_contract.verify_applicability(
         patch_identity, workspace, repositories["SUSFS_COMMIT"], plan_components["SUSFS_COMMIT"]["new"])
     atomic_write(audit_root / "susfs-patch-application.json",
@@ -3535,7 +3792,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             raise RefreshError(f"live component moved during deterministic review: {constant}")
     official_url = KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
     official_ref = f"refs/heads/{KERNELSU_OFFICIAL_SYNC_FIXED['branch']}"
-    if ls_remote(official_url, official_ref) != ksu_base:
+    if ls_remote(official_url, official_ref) != official_kernel_proof["observed_official_head"]:
         raise RefreshError("KernelSU official dev head moved during deterministic review")
     if remote_tag_identity(COMPONENTS["KERNELSU_COMMIT"]["url"], version_tag) != (
         version_tag_object,
@@ -3563,6 +3820,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
     if not HEX40.fullmatch(repository_commit):
         raise RefreshError("repository HEAD is malformed")
     calibration_required = (
+        nomount_changed or
         (calibration_is_pending(build_text) or calibration_is_stale(build_text))
         or source_transition is not None
         or calibration_required_for_components(plan_components)
@@ -3597,7 +3855,10 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         else build_text
     )
     plan = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "host_contract": current_host_contract(build_text),
+        "nomount": nomount_transition["new"],
+        "nomount_transition": nomount_transition,
         "base_repository_commit": repository_commit,
         "calibration_required": calibration_required,
         "changes_detected": changes_detected,
@@ -3614,6 +3875,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         },
         "components": plan_components,
         "susfs_patches": patch_identity,
+        official_freshness.FIELD: official_kernel_proof,
         "kernelsu": {
             "merge_base": merge_base,
             "current_tag": current_tag,
@@ -3633,8 +3895,9 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             else {}
         ),
     }
-    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head())
-    validate_plan(plan, build_text)
+    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head(), workspace)
+    nomount_refresh.assert_transition_live(nomount_transition, ls_remote)
+    validate_plan(plan, build_text, workspace=workspace)
     atomic_write(output_path, (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode())
     return plan
 
@@ -3777,6 +4040,7 @@ def main() -> int:
                     paths["release_resolver_test"],
                 ),
                 wild_upstream_contract_path=paths["wild_upstream_test"],
+                asset_dir=plan_path.parent,
             )
             print("changed" if changed else "unchanged")
         elif args.command == "validate-plan":
@@ -3788,6 +4052,7 @@ def main() -> int:
                 paths["build"].read_text(),
                 expected_component_pins="new",
             )
+            official_freshness.reprove_plan(json.loads(plan_path.read_text()), previous_head=official_freshness.prior_official_head(paths["report"]))
         elif args.command == "freeze":
             result_path = args.result.resolve()
             plan_path = args.plan.resolve()
@@ -3837,7 +4102,7 @@ def main() -> int:
             )
             if match is not None:
                 print(match["id"])
-    except (OSError, ValueError, RefreshError, json.JSONDecodeError) as error:
+    except (OSError, ValueError, RefreshError, nomount_contract.ContractError, susfs_patch_contract.ContractError, refresh_source_contract.ContractError, kernel_patches_freshness.SemanticFreshnessError, json.JSONDecodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     return 0

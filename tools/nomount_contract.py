@@ -2,11 +2,11 @@
 """Validate and stage the exact shared NoMount dev snapshot contract."""
 
 import os
-import re
 import tempfile
 import hashlib
 import json
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
@@ -14,7 +14,9 @@ import sys
 import zipfile
 
 
-EXPECTED_CONTRACT = {
+# Immutable pre-refresh evidence. New reviewed pairs use schema 3; this record
+# is never rewritten when dev advances.
+LEGACY_CONTRACT = {
     "schema_version": 2,
     "repository": "https://github.com/maxsteeel/nomount.git",
     "source_ref": "refs/heads/dev",
@@ -63,11 +65,63 @@ def _unique_object(pairs):
     return result
 
 
+CONTRACT_PATH = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
+
+
+def branch_flavor(branch):
+    if branch == "dev":
+        return "dev"
+    if branch == "master":
+        return "release"
+    raise ContractError("NoMount module build branch is not authorized")
+
+
+def artifact_properties(name, head, branch):
+    flavor = branch_flavor(branch)
+    match = re.fullmatch(r"NoMount-(v[0-9]+\.[0-9]+\.[0-9]+)-" + flavor
+                        + "-" + re.escape(head[:7]) + r"-([1-9][0-9]*)", str(name))
+    if not match:
+        raise ContractError("NoMount module artifact branch/source/version mismatch")
+    suffix = f"{match[2]}-{head[:7]}-dev" if flavor == "dev" else match[2]
+    return {"id": "nomount", "metamodule": "true",
+            "version": f"{match[1]} ({suffix})", "versionCode": match[2]}
+
+
+def validate_contract(data: dict) -> None:
+    if isinstance(data, dict) and json.dumps(data, sort_keys=True) == json.dumps(LEGACY_CONTRACT, sort_keys=True):
+        return
+    if not isinstance(data, dict) or set(data) != set(LEGACY_CONTRACT) or type(data.get("schema_version")) is not int or data["schema_version"] != 3:
+        raise ContractError("NoMount contract schema is invalid")
+    if data["repository"] != LEGACY_CONTRACT["repository"] or data["source_ref"] != "refs/heads/dev":
+        raise ContractError("NoMount repository/ref changed")
+    for field, length in (("commit", 40), ("kernel_source_tree", 40), ("module_asset_sha256", 64)):
+        if not isinstance(data[field], str) or not re.fullmatch(r"[0-9a-f]{%d}" % length, data[field]) or set(data[field]) == {"0"}:
+            raise ContractError("NoMount object/digest is malformed")
+    props, build = data["module_properties"], data["module_build"]
+    if (not isinstance(props, dict) or set(props) != set(LEGACY_CONTRACT["module_properties"])
+            or props.get("id") != "nomount" or props.get("metamodule") != "true"
+            or not isinstance(props.get("versionCode"), str)
+            or not re.fullmatch(r"[1-9][0-9]*", props["versionCode"])):
+        raise ContractError("NoMount module properties are malformed")
+    if (not isinstance(build, dict) or set(build) != set(LEGACY_CONTRACT["module_build"]) | {"workflow_path", "workflow_name", "artifact_digest"}
+            or any(type(build.get(k)) is not int or build[k] <= 0 for k in ("run_id", "artifact_id"))):
+        raise ContractError("NoMount upstream build identity is malformed")
+    name = data["module_artifact_name"]
+    if props != artifact_properties(name, data["commit"], build["head_branch"]):
+        raise ContractError("NoMount module version/source mismatch")
+    run_id = build["run_id"]
+    if (build["head_sha"] != data["commit"] or build["conclusion"] != "success"
+            or build["workflow_path"] != ".github/workflows/build.yml" or build["workflow_name"] != "build module"
+            or build["run_url"] != f"https://github.com/maxsteeel/nomount/actions/runs/{run_id}"
+            or build["artifact_digest"] != "sha256:" + data["module_asset_sha256"]
+            or data["module_asset_path"] != f"resources/nomount/{name}.zip"
+            or data["module_asset_url"] != f"https://nightly.link/maxsteeel/nomount/actions/runs/{run_id}/{name}.zip"
+            or type(data["module_asset_size"]) is not int or not 0 < data["module_asset_size"] <= 8 * 1024 * 1024):
+        raise ContractError("NoMount source/module/build pairing is inconsistent")
+
+
 def is_exact_contract(data: dict) -> bool:
-    # JSON representation also distinguishes integer IDs from bools/floats.
-    return isinstance(data, dict) and json.dumps(data, sort_keys=True) == json.dumps(
-        EXPECTED_CONTRACT, sort_keys=True
-    )
+    return json.dumps(data, sort_keys=True) == json.dumps(load_contract(CONTRACT_PATH), sort_keys=True)
 
 
 def load_contract(path: pathlib.Path) -> dict:
@@ -75,8 +129,7 @@ def load_contract(path: pathlib.Path) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object)
     except (OSError, json.JSONDecodeError) as error:
         raise ContractError(f"cannot read NoMount contract: {error}") from error
-    if not is_exact_contract(data):
-        raise ContractError("NoMount identity is not the exact pinned dev snapshot")
+    validate_contract(data)
     return data
 
 
@@ -164,8 +217,7 @@ def source_git_identity(repository: pathlib.Path) -> tuple[str, str]:
 
 
 def verify_source(contract: dict, repository: pathlib.Path, kernel_root: pathlib.Path) -> None:
-    if not is_exact_contract(contract):
-        raise ContractError("unvalidated NoMount contract")
+    validate_contract(contract)
     head, source_tree = source_git_identity(repository)
     if head != contract["commit"]:
         raise ContractError(f"NoMount checkout is {head}, expected {contract['commit']}")
@@ -196,11 +248,11 @@ def verify_source(contract: dict, repository: pathlib.Path, kernel_root: pathlib
             raise ContractError(f"NoMount source wiring must occur exactly once: {entry}")
 
 
-def verify_compiled_config(symbols: dict[str, str]) -> None:
+def verify_compiled_config(symbols: dict[str, str], requested_value: str = "y") -> None:
     value = symbols.get("CONFIG_NOMOUNT", "absent")
-    if value != "y":
+    if requested_value not in {"y", "n"} or value != requested_value:
         raise SystemExit(
-            f"required compiled config is absent: CONFIG_NOMOUNT=y (observed {value})"
+            f"required compiled config is absent: CONFIG_NOMOUNT={requested_value} (observed {value})"
         )
 
 
@@ -222,10 +274,14 @@ def _module_properties(archive: zipfile.ZipFile) -> dict[str, str]:
     return properties
 
 
-def validate_module_structure(path: pathlib.Path) -> None:
+def validate_module_structure(path: pathlib.Path, contract: dict | None = None) -> None:
+    contract = load_contract(CONTRACT_PATH) if contract is None else contract
+    validate_contract(contract)
     try:
         with zipfile.ZipFile(path) as archive:
             infos = archive.infolist()
+            if len(infos) > 4096 or sum(info.file_size for info in infos) > 128 * 1024 * 1024:
+                raise ContractError("NoMount module ZIP exceeds extraction bounds")
             names = [info.filename for info in infos]
             if len(names) != len(set(names)):
                 raise ContractError("NoMount module ZIP contains duplicate paths")
@@ -256,7 +312,7 @@ def validate_module_structure(path: pathlib.Path) -> None:
             if archive.testzip() is not None:
                 raise ContractError("NoMount module ZIP CRC validation failed")
             properties = _module_properties(archive)
-            for key, expected in EXPECTED_CONTRACT["module_properties"].items():
+            for key, expected in contract["module_properties"].items():
                 if properties.get(key) != expected:
                     raise ContractError(f"NoMount module {key} is not {expected}")
     except (OSError, zipfile.BadZipFile) as error:
@@ -264,8 +320,7 @@ def validate_module_structure(path: pathlib.Path) -> None:
 
 
 def verify_module_asset(contract: dict, archive: pathlib.Path) -> None:
-    if not is_exact_contract(contract):
-        raise ContractError("unvalidated NoMount contract")
+    validate_contract(contract)
     try:
         if archive.stat().st_size != contract["module_asset_size"]:
             raise ContractError("NoMount module asset size differs from the pin")
@@ -279,7 +334,7 @@ def verify_module_asset(contract: dict, archive: pathlib.Path) -> None:
         )
     if len(payload) != contract["module_asset_size"]:
         raise ContractError("NoMount module size mismatch")
-    validate_module_structure(archive)
+    validate_module_structure(archive, contract)
 
 
 def stage_module(contract: dict, archive: pathlib.Path, destination: pathlib.Path) -> None:

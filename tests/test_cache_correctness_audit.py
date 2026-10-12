@@ -8,6 +8,8 @@ import shutil
 import unittest
 import zipfile
 
+from tools import nomount_contract
+
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "cache-correctness-audit.py"
 WORK = pathlib.Path(os.environ.get("TMPDIR", REPO / "tests")) / f"cache-correctness-test-{os.getpid()}"
@@ -32,7 +34,7 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
         for path in WORK.iterdir():
             shutil.rmtree(path) if path.is_dir() else path.unlink()
 
-    def evidence(self, suffix=""):
+    def evidence(self, suffix="", family="a15"):
         compiled = WORK / f"compiled{suffix}.json"
         provenance = WORK / f"provenance{suffix}.json"
         package = WORK / f"kernel{suffix}.zip"
@@ -40,7 +42,10 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
         feature_symbols = {"CONFIG_PSTORE": "y", "CONFIG_PSTORE_RAM": "y", "CONFIG_ZRAM": "y"}
         nomount = json.loads((REPO / ".github/config/nomount.json").read_text())
         susfs = json.loads((REPO / ".github/config/susfs-patches.json").read_text())
+        requested = "n" if family == "a15" else "y"
+        selected["CONFIG_NOMOUNT"] = requested
         compiled.write_text(json.dumps({
+            **({"nomount_requested_value": requested} if family == "a15" else {}),
             "config_sha256": "a" * 64,
             "selected_symbols": selected,
             "compiler_identity": {
@@ -58,16 +63,17 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
             "susfs_patches": susfs,
             "wild_full_contract": {
                 "status": "satisfied",
-                "required_builtin_symbols": ["CONFIG_NOMOUNT", "CONFIG_KSU", "CONFIG_KSU_SUSFS_OPEN_REDIRECT"],
-                "required_disabled_symbols": [],
-                "observed": {"CONFIG_NOMOUNT": "y", "CONFIG_KSU": "y", "CONFIG_KSU_SUSFS_OPEN_REDIRECT": "y"},
-                "observed_disabled": {},
+                "required_builtin_symbols": (["CONFIG_NOMOUNT"] if requested == "y" else []) + ["CONFIG_KSU", "CONFIG_KSU_SUSFS_OPEN_REDIRECT"],
+                "required_disabled_symbols": ["CONFIG_NOMOUNT"] if requested == "n" else [],
+                "observed": {**({"CONFIG_NOMOUNT": "y"} if requested == "y" else {}), "CONFIG_KSU": "y", "CONFIG_KSU_SUSFS_OPEN_REDIRECT": "y"},
+                "observed_disabled": {"CONFIG_NOMOUNT": "n"} if requested == "n" else {},
             },
         }, sort_keys=True))
         provenance.write_text(json.dumps({
+            **({"nomount_requested_value": requested} if family == "a15" else {}),
             "repository_commit": "d" * 40,
             "normal_image_sha256": "5" * 64,
-            "build_identity": {"kernel_release": "6.6.142-android15-Wild"},
+            "build_identity": {"kernel_release": "6.6.142-android15-Wild" if family == "a15" else "5.10.269-android12-Wild"},
             "dependencies": {
                 "kernelsu_next": "e" * 40,
                 "susfs": "f" * 40,
@@ -137,6 +143,59 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
         self.assertEqual(snapshot["provenance"]["image_sha256"], "5" * 64)
         self.assertEqual(set(snapshot["package"]["entries"]), {"Image", "anykernel.sh"})
         audit_tool.compare_snapshots(snapshot, copy.deepcopy(snapshot))
+
+    def test_nomount_policy_roundtrip_for_both_families(self):
+        for family in ("a12", "a15"):
+            with self.subTest(family=family):
+                paths = self.evidence(family=family)
+                clean = audit_tool.build_snapshot(*paths)
+                cached = audit_tool.build_snapshot(*paths)
+                self.assertEqual(clean["compiled_config"]["selected_symbols"]["CONFIG_NOMOUNT"],
+                                 "n" if family == "a15" else "y")
+                audit_tool.compare_snapshots(json.loads(json.dumps(clean)), cached)
+
+    def test_nomount_policy_missing_mismatched_and_invalid_evidence(self):
+        for family in ("a12", "a15"):
+            mutations = [
+                lambda c, p: c["selected_symbols"].update(CONFIG_NOMOUNT="absent"),
+                lambda c, p: c.update(nomount_requested_value="m"),
+                lambda c, p: p.update(nomount_requested_value=None),
+                lambda c, p: p.update(nomount_requested_value="n" if family == "a12" else "y"),
+            ]
+            mutations.extend(lambda c, p, name=name: c["selected_symbols"].update({name: "n"})
+                             for name in audit_tool.ROOT_SYMBOLS - {"CONFIG_NOMOUNT"})
+            if family == "a15":
+                mutations.extend([
+                    lambda c, p: c.pop("nomount_requested_value"),
+                    lambda c, p: p.pop("nomount_requested_value"),
+                    lambda c, p: (c.pop("nomount_requested_value"), p.pop("nomount_requested_value")),
+                    lambda c, p: c["selected_symbols"].update(CONFIG_NOMOUNT="y"),
+                    lambda c, p: p["build_identity"].update(kernel_release="5.10.269-android12-Wild"),
+                    lambda c, p: c["wild_full_contract"].update(required_disabled_symbols=[], observed_disabled={}),
+                ])
+            else:
+                mutations.append(lambda c, p: c["selected_symbols"].update(CONFIG_NOMOUNT="n"))
+            for index, mutate in enumerate(mutations):
+                with self.subTest(family=family, mutation=index):
+                    compiled, provenance, package = self.evidence(family=family)
+                    c, p = json.loads(compiled.read_text()), json.loads(provenance.read_text())
+                    mutate(c, p)
+                    compiled.write_text(json.dumps(c))
+                    provenance.write_text(json.dumps(p))
+                    with self.assertRaises(audit_tool.AuditError):
+                        audit_tool.build_snapshot(compiled, provenance, package)
+
+    def test_snapshot_policy_cannot_be_removed_or_changed_on_both_sides(self):
+        for field in ("compiled_config", "provenance"):
+            for requested in (None, "y", "m"):
+                with self.subTest(field=field, requested=requested):
+                    snapshot = self.snapshot()
+                    if requested is None:
+                        del snapshot[field]["nomount_requested_value"]
+                    else:
+                        snapshot[field]["nomount_requested_value"] = requested
+                    with self.assertRaises(audit_tool.AuditError):
+                        audit_tool.compare_snapshots(snapshot, copy.deepcopy(snapshot))
 
     def test_snapshot_rejects_wild_full_disabled_contract_drift(self):
         mutations = (
@@ -209,6 +268,15 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
                 mutate(snapshot["compiled_config"]["compiler_identity"])
                 with self.assertRaisesRegex(audit_tool.AuditError, "compiler_identity"):
                     audit_tool.compare_snapshots(snapshot, copy.deepcopy(snapshot))
+
+    def test_shared_nomount_snapshot_is_accepted_and_old_or_mismatched_identity_rejected(self):
+        identity = json.loads((REPO / ".github/config/nomount.json").read_text())
+        self.assertEqual(audit_tool._validate_nomount(identity), identity)
+        old = copy.deepcopy(nomount_contract.LEGACY_CONTRACT)
+        for candidate in (old, {**identity, "module_asset_sha256": "a" * 64},
+                          {**identity, "module_build": {**identity["module_build"], "head_sha": "f" * 40}}):
+            with self.subTest(candidate=candidate), self.assertRaises(audit_tool.AuditError):
+                audit_tool._validate_nomount(candidate)
 
     def test_schema_less_snapshots_are_rejected(self):
         with self.assertRaisesRegex(audit_tool.AuditError, "schema"):

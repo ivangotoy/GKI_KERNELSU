@@ -2,7 +2,7 @@
 
 Generic Kernel Image builds. Compatibility is determined by the Android/GKI kernel family, KMI generation, and page size - not by a device name.
 
-The supported families are exactly Android 12 GKI 5.10 and Android 15 GKI 6.6. See [BUILDING.md](BUILDING.md) for the direct entry points, disk-storage requirements, and outputs. This public source projection preserves the reviewed implementation and historical build identities; it has not been rebuilt. See BUILDING.md for provenance and the NoMount validation prerequisite.
+The supported families are exactly Android 12 GKI 5.10 and Android 15 GKI 6.6. See [BUILDING.md](BUILDING.md) for the direct entry points, disk-storage requirements, and outputs. The public release name is `gki-20261012`. This public source projection preserves the reviewed implementation and historical build identities; it has not been rebuilt. See BUILDING.md for provenance and the NoMount validation prerequisite.
 
 Ivan Angelov's original contributions are licensed under [GPL-2.0-only](LICENSE). Third-party material keeps its original terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -11,9 +11,9 @@ Ivan Angelov's original contributions are licensed under [GPL-2.0-only](LICENSE)
 | Feature | What it is |
 |---|---|
 | GKI base | Android 12 GKI android12-5.10-lts, KMI 9, 4 KiB pages. This snapshot resolves the tracked LTS branch to 5.10.269. |
-| KernelSU-Next | Kernel-based root support. |
+| KernelSU-Next | Kernel-based root support, version 33342 / v3.4.1. |
 | SUSFS | Kernel hooks for root hiding. |
-| NoMount v2 | Built-in VFS path redirection. |
+| NoMount v2.1.0 | Built-in VFS path redirection. |
 | Baseband Guard | Restricts access to baseband interfaces. |
 | DroidSpaces | Android virtualization and container compatibility patches. |
 | NTSync | Fast Windows-compatible synchronization primitives. |
@@ -32,10 +32,10 @@ Ivan Angelov's original contributions are licensed under [GPL-2.0-only](LICENSE)
 
 | Feature | What it is |
 |---|---|
-| GKI base | Android 15 GKI android15-6.6-lts, KMI 8, 4 KiB pages. This snapshot resolves the tracked LTS branch to 6.6.142. |
-| KernelSU-Next | Kernel-based root support. |
+| GKI base | Android 15 GKI android15-6.6-lts, KMI 8, 4 KiB pages. This snapshot resolves the tracked LTS branch to 6.6.144. |
+| KernelSU-Next | Kernel-based root support, version 33342 / v3.4.1. |
 | SUSFS | Kernel hooks for root hiding. |
-| NoMount v2 | Built-in VFS path redirection. |
+| NoMount v2.1.0 | Built-in VFS path redirection. |
 | Baseband Guard | Restricts access to baseband interfaces. |
 | DroidSpaces | Android virtualization and container compatibility patches. |
 | NTSync | Fast Windows-compatible synchronization primitives. |
@@ -51,4 +51,4 @@ Ivan Angelov's original contributions are licensed under [GPL-2.0-only](LICENSE)
 | ZRAM multi-compression | Built-in support for multiple ZRAM compression algorithms (`CONFIG_ZRAM_MULTI_COMP=y`). |
 | MGLRU | Multi-generational LRU page reclaim, built in and enabled by default (`CONFIG_LRU_GEN=y`, `CONFIG_LRU_GEN_ENABLED=y`). |
 | ARM64 optimizations | Memory prefetch and 16-byte clear-page alignment. |
-| Full LTO | ZyC Clang 18.0.0git (2024-01-24) Full LTO with ThinLTO disabled. |
+| Full LTO | Official Android Clang 18 (`clang-r510928`) Full LTO with ThinLTO disabled. |

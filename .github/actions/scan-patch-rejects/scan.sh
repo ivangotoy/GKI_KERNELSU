@@ -27,16 +27,17 @@ if [[ -e "$OUTPUT_DIR" && ! -d "$OUTPUT_DIR" ]]; then
   printf 'ERROR: patch-reject output is not a directory: %s\n' "$OUTPUT_DIR" >&2
   exit 1
 fi
+if [[ ! -d "$SEARCH_ROOT" ]]; then
+  printf '0\n'
+  exit 0
+fi
+
 install -d -m 700 -- "$OUTPUT_DIR"
 if [[ -n "$(find "$OUTPUT_DIR" -mindepth 1 -print -quit)" ]]; then
   printf 'ERROR: patch-reject output is not empty: %s\n' "$OUTPUT_DIR" >&2
   exit 1
 fi
 
-if [[ ! -d "$SEARCH_ROOT" ]]; then
-  printf '0\n'
-  exit 0
-fi
 
 mapfile -d '' -t REJECTS < <(
   find "$SEARCH_ROOT" -type f -name '*.rej' -print0 | sort -z

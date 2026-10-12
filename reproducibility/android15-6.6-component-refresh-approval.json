@@ -1,14 +1,43 @@
 {
   "approving_actor": "ivangotoy",
-  "calibration_sha256": "bbfda11e95d0e68fd9353ad57423342572cd910d4d7c47efe194eb31dd456b84",
-  "candidate_repository_commit": "c303739c52a60e3f5e2450a73a01ef2b4daa9a93",
+  "calibration_sha256": "63f75f744b3c5fe868d84bce05996bf6f00201c1c74312cea3b80cb4544feb52",
+  "candidate_repository_commit": "9ed8aad23614c1aeb18fde1cda29178ed5660aed",
   "forgejo_run_attempt": 1,
-  "forgejo_run_id": 646,
-  "refresh_plan_sha256": "3640e0a331d781e429fadcb25992cbb92190a03b41d40aa3e03473b4958ba8c6",
+  "forgejo_run_id": 779,
+  "nomount": {
+    "commit": "baf22db687a91f442b28959db5cbd063b7e4a1ed",
+    "kernel_source_tree": "85a3ffd3b0af244460941652f373b39e8a5f4a4b",
+    "module_artifact_name": "NoMount-v2.1.0-dev-baf22db-544",
+    "module_asset_path": "resources/nomount/NoMount-v2.1.0-dev-baf22db-544.zip",
+    "module_asset_sha256": "2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb",
+    "module_asset_size": 262502,
+    "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/38221330039/NoMount-v2.1.0-dev-baf22db-544.zip",
+    "module_build": {
+      "artifact_digest": "sha256:2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb",
+      "artifact_id": 11734560740,
+      "conclusion": "success",
+      "head_branch": "dev",
+      "head_sha": "baf22db687a91f442b28959db5cbd063b7e4a1ed",
+      "run_id": 38221330039,
+      "run_url": "https://github.com/maxsteeel/nomount/actions/runs/38221330039",
+      "workflow_name": "build module",
+      "workflow_path": ".github/workflows/build.yml"
+    },
+    "module_properties": {
+      "id": "nomount",
+      "metamodule": "true",
+      "version": "v2.1.0 (544-baf22db-dev)",
+      "versionCode": "544"
+    },
+    "repository": "https://github.com/maxsteeel/nomount.git",
+    "schema_version": 3,
+    "source_ref": "refs/heads/dev"
+  },
+  "refresh_plan_sha256": "aed924f995ccf0ef9ac3ca4d8a9a4ea4ad9013241ade2185cf15dca38684035e",
   "schema_version": 1,
   "selected_source": {
     "branch_ref": "refs/heads/android15-6.6-lts",
-    "kernel_version": "6.6.142",
+    "kernel_version": "6.6.144",
     "manifest_branch": "common-android15-6.6-lts",
     "manifest_head": "a669ea9178b4538fd7e701fee316c6531e5d6804",
     "patchlevel_baseline": {
@@ -17,9 +46,9 @@
       "tag_object": "28753897204dc59c4c79f00e7dfc3f3d5e2068d6",
       "tag_ref": "refs/tags/android15-6.6.142_r00"
     },
-    "selected_head_commit": "d8db4cf8c94dfd1f15b856d1ed22e355fddf1ce6",
-    "source_date_epoch": 1787585936,
-    "source_date_iso8601": "2026-08-24T15:38:56Z",
+    "selected_head_commit": "712c2cd5cdc1c35470b3142e46622c0a8decc7c4",
+    "source_date_epoch": 1790686972,
+    "source_date_iso8601": "2026-09-29T13:02:52Z",
     "source_mode": "pinned-live-lts-head"
   }
 }

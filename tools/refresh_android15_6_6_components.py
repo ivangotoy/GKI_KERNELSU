@@ -11,24 +11,34 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 
-TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent)
-if TOOLS_DIR not in sys.path:
-    sys.path.insert(0, TOOLS_DIR)
-import kernel_patches_semantic_freshness as kernel_patches_freshness
-import nomount_contract
-import susfs_patch_contract
+if __package__:
+    from . import kernel_patches_semantic_freshness as kernel_patches_freshness
+    from . import kernelsu_official_freshness as official_freshness
+    from . import nomount_contract
+    from . import nomount_refresh
+    from . import susfs_patch_contract
+    from . import refresh_source_contract
+else:
+    import kernel_patches_semantic_freshness as kernel_patches_freshness
+    import kernelsu_official_freshness as official_freshness
+    import nomount_contract
+    import nomount_refresh
+    import susfs_patch_contract
+    import refresh_source_contract
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 ZERO_SHA256 = "0" * 64
-BUILD_CONTRACT_RECALIBRATION_REQUEST = "nomount-f7f7caa-module-411-susfs-top-two-open-redirect-y"
+BUILD_CONTRACT_RECALIBRATION_REQUEST = "android15-6.6-nomount-restored-v1"
 NOMOUNT_CONTRACT = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
-NOMOUNT_IDENTITY = nomount_contract.load_contract(NOMOUNT_CONTRACT)
+def nomount_identity():
+    return nomount_contract.load_contract(NOMOUNT_CONTRACT)
 SUSFS_PATCH_IDENTITY = susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1])
 MAX_SOURCE_FORWARD_COMMITS = 512
 COMMON_URL = "https://android.googlesource.com/kernel/common.git"
@@ -197,14 +207,15 @@ def require_susfs_patch_plan(plan, *, historical=False):
         raise RefreshError(str(error)) from error
 
 
-def pending_calibration_source(data: dict) -> str:
+def pending_calibration_source(data: dict, nomount=None) -> str:
     return (
         f"experimental-{data.get('official_toolchain', {}).get('name')}-"
         f"{data.get('build_profile', {}).get('lto_mode')}lto-"
         f"{data.get('kernel_version')}-lts-head-"
         f"{str(data.get('selected_head_commit', ''))[:7]}-"
-        "droidspaces-contract-daily-identity-"
-        f"{nomount_contract.pending_identity_label(NOMOUNT_IDENTITY)}-susfs-{susfs_patch_contract.identity_digest(SUSFS_PATCH_IDENTITY)}-open-redirect-y-pending"
+        "droidspaces-contract-daily-identity-wild-fifth-0420-"
+        f"nomount-config-{data.get('build_profile', {}).get('nomount_requested_value')}-"
+        f"{nomount_contract.pending_identity_label(nomount if nomount is not None else nomount_identity())}-susfs-{susfs_patch_contract.identity_digest(SUSFS_PATCH_IDENTITY)}-open-redirect-y-pending"
     )
 
 
@@ -220,13 +231,37 @@ def derived_build_identity(data: dict) -> dict:
     }
 
 
-def calibration_state(data: dict) -> str:
+def reviewed_nomount(plan: dict) -> dict:
+    """The family review owns its pair even after the other target advances it."""
+    if type(plan.get('schema_version')) is not int or plan['schema_version'] not in (1, 2):
+        raise RefreshError('Android15 reviewed NoMount plan schema is malformed')
+    if plan['schema_version'] == 1:
+        return nomount_contract.LEGACY_CONTRACT
+    try:
+        transition = plan.get('nomount')
+        pair = transition['new']
+        nomount_refresh.validate_transition(transition, pair, applied=True)
+        return pair
+    except (KeyError, TypeError, nomount_contract.ContractError) as error:
+        raise RefreshError('Android15 reviewed NoMount pair is malformed') from error
+
+
+def committed_nomount() -> dict:
+    path = NOMOUNT_CONTRACT.resolve().parents[2] / 'reproducibility/android15-6.6-component-refresh.json'
+    try:
+        return reviewed_nomount(json.loads(path.read_text()))
+    except (OSError, ValueError) as error:
+        raise RefreshError('Android15 reviewed NoMount identity is unavailable') from error
+
+
+def calibration_state(data: dict, nomount=None, *, current_epoch=None) -> str:
     calibration = data.get("candidate_calibration")
     base_keys = {
         "expected_compiled_config_sha256", "observed_normal_image_sha256", "source"
     }
     if not isinstance(calibration, dict) or set(calibration) not in {
-        frozenset(base_keys), frozenset(base_keys | {"recalibration_request"})
+        frozenset(base_keys), frozenset(base_keys | {"recalibration_request"}),
+        frozenset(base_keys | {"build_epoch"})
     }:
         raise RefreshError("compiled-config calibration state is malformed")
     expected = str(calibration.get("expected_compiled_config_sha256", ""))
@@ -237,16 +272,34 @@ def calibration_state(data: dict) -> str:
     frozen_source = re.fullmatch(
         r"forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}", source
     ) is not None
+    epoch = calibration.get("build_epoch")
+    if epoch is not None:
+        try:
+            refresh_source_contract.gki.observed_build_identity(
+                data, data["build_identity"]["kernel_release"], epoch, "0" * 40)
+        except (ValueError, RuntimeError) as error:
+            raise RefreshError("calibration build epoch is malformed") from error
+        if expected == ZERO_SHA256 or image == ZERO_SHA256 or not frozen_source:
+            raise RefreshError("calibration build epoch requires frozen evidence")
     request = calibration.get("recalibration_request")
     if request is not None:
-        if request != BUILD_CONTRACT_RECALIBRATION_REQUEST:
+        if request not in {BUILD_CONTRACT_RECALIBRATION_REQUEST, "android15-6.6-wild-default-identity-v1"}:
             raise RefreshError("build-contract recalibration request is malformed")
         if expected == ZERO_SHA256 or image == ZERO_SHA256 or not frozen_source:
             raise RefreshError("build-contract recalibration request is inconsistent")
         return "stale"
-    if expected == ZERO_SHA256 and image == ZERO_SHA256 and source == pending_calibration_source(data):
+    if expected == ZERO_SHA256 and image == ZERO_SHA256 and source == pending_calibration_source(data, nomount):
         return "pending"
+    if nomount is None:
+        pair = committed_nomount()
+        if pair != nomount_identity():
+            if ((expected != ZERO_SHA256 and image != ZERO_SHA256 and frozen_source)
+                    or (expected == ZERO_SHA256 and image == ZERO_SHA256
+                        and source == pending_calibration_source(data, pair))):
+                return "stale"
     if expected != ZERO_SHA256 and image != ZERO_SHA256 and frozen_source:
+        if current_epoch is not None and epoch is not None and epoch != current_epoch:
+            return "stale"
         return "frozen"
     raise RefreshError("compiled-config calibration state is inconsistent")
 
@@ -376,7 +429,7 @@ def transactional_write(updates: dict[pathlib.Path, bytes | None]) -> None:
         raise
 
 
-def validate_config(data: dict) -> None:
+def validate_config(data: dict, nomount=None) -> None:
     if "android_userspace" in data:
         raise RefreshError("generic GKI must not declare android_userspace")
     deps = data.get("dependencies")
@@ -386,6 +439,19 @@ def validate_config(data: dict) -> None:
         if not HEX40.fullmatch(str(deps[name])): raise RefreshError(f"malformed pin: {name}")
     if data.get("droidspaces_contract", {}).get("source_commit") != deps["droidspaces"]:
         raise RefreshError("DroidSpaces contract/source pin diverged")
+    try:
+        refresh_source_contract.gki.validate_document_identity(data['droidspaces_contract'].get('document'))
+    except refresh_source_contract.gki.ContractError as error:
+        raise RefreshError(str(error)) from error
+    contract = data['droidspaces_contract']
+    gki = refresh_source_contract.gki
+    fixed = dict(kmi_patch=gki.EXPECTED_PATCH, policy=gki.EXPECTED_POLICY,
+                 source_capabilities=gki.EXPECTED_SOURCE_CAPABILITIES,
+                 symbol_mappings=gki.EXPECTED_SYMBOL_MAPPINGS)
+    if set(contract) != set(fixed) | {'document', 'source_commit', 'config_groups'} or any(contract[key] != value for key, value in fixed.items()):
+        raise RefreshError('DroidSpaces reviewed contract identity changed')
+    if contract["config_groups"] not in (gki.EXPECTED_GROUPS, gki.NAT6_GROUPS, gki.MACVLAN_GROUPS):
+        raise RefreshError("DroidSpaces reviewed contract groups changed")
     identity = data.get("kernelsu_identity")
     if not isinstance(identity, dict) or set(identity) != {"version", "tag", "tag_object", "tag_commit"} or not isinstance(identity.get("version"), int):
         raise RefreshError("KernelSU identity is malformed")
@@ -439,21 +505,24 @@ def validate_config(data: dict) -> None:
         raise RefreshError("resolved 33-project manifest identity changed")
     toolchain = data.get("official_toolchain")
     expected_toolchain = {
-        "name": "zyc-clang-18.0.0git-20240124",
-        "selection": "frozen-overlay-at-common-clang-r510928-path",
-        "source_repository_commit": "c6c5bc40dbcf6ecd98a0dc530aa774035e37b40b",
-        "llvm_commit": "3dea0aa8f4607888d0c32cd7a691d8090b1b73c7",
-        "asset_sha256": "e81dce66254ec21b8d7fbbaea7d323a056f6ddee2790d629a22a819acad93e63",
-        "clang_sha256": "b5503efa7d5a738eb95af3a60bfd59b580eb1a5324d721f8e064c40d11783697",
-        "lld_sha256": "744f3e46fe02a0ff882d9a69f1b20d67ee2d217df38070f018dd7b7c9d23d0b2",
-        "clang_version": "ZyC clang version 18.0.0git (https://github.com/llvm/llvm-project 3dea0aa8f4607888d0c32cd7a691d8090b1b73c7)",
-        "lld_version": "LLD 18.0.0 (compatible with GNU linkers)",
+        "name": "clang-r510928",
+        "selection": "manifest-prebuilt",
+        "source_repository_commit": "62dc563017359bca29c4a08f5f27d8ecae763462",
+        "toolchain_tree": "59e32846f81c481717f686f631936c12b3ce3445",
+        "llvm_commit": "477610d4d0d988e69dbc3fae4fe86bff3f07f2b5",
+        "clang_sha256": "dc739fc44bb889146bd47732912cad457200af7de7c2fb5a7509b7a9974d6d67",
+        "clang_binary_sha256": "76a620d8177fb973af7470a54d3b57f328e8dc1693d6017dab0d1496435fe271",
+        "lld_sha256": "27fdf99341929eab1f615a3172169b8dadd117b76a05b0abfa0a21873d1626a0",
+        "clang_version": "Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 18.0.0 (https://android.googlesource.com/toolchain/llvm-project 477610d4d0d988e69dbc3fae4fe86bff3f07f2b5)",
+        "lld_version": "LLD 18.0.0 (compatible with GNU linkers)"
     }
     if (toolchain != expected_toolchain
             or data.get("build_profile", {}).get("lto_mode") != "full"):
-        raise RefreshError("fixed exact ZyC Clang 18 Full LTO boundary changed")
+        raise RefreshError("fixed official Clang 18 Full LTO boundary changed")
+    if data.get("build_profile", {}).get("nomount_requested_value") != "y":
+        raise RefreshError("Android15 NoMount policy must request y")
     try:
-        calibration_state(data)
+        calibration_state(data, nomount)
     except RefreshError as error:
         raise RefreshError(
             "Android15 compiled-config calibration/evidence boundary changed"
@@ -577,7 +646,7 @@ def validated_source_target_boundary(data: dict, reviewed: dict) -> dict:
         "version": "android15-6.6",
         "kmi_generation": 8,
         "page_size_kib": 4,
-        "toolchain": "zyc-clang-18.0.0git-20240124",
+        "toolchain": "clang-r510928",
         "lto_mode": "full",
         "image_payloads": ["Image"],
     }
@@ -849,14 +918,14 @@ def validate_source_transition(transition: dict, data: dict, *, applied: bool) -
     return candidate
 
 
-def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
-    validate_config(data)
-    if plan.get("schema_version") != 1 or not HEX40.fullmatch(str(plan.get("base_repository_commit", ""))):
+def validate_plan(plan: dict, data: dict, *, applied: bool = False, nomount=None, workspace=None) -> None:
+    validate_config(data, nomount)
+    if type(plan.get("schema_version")) is not int or plan["schema_version"] not in (1, 2) or not HEX40.fullmatch(str(plan.get("base_repository_commit", ""))):
         raise RefreshError("refresh plan header is malformed")
     base_plan_keys = {"schema_version", "base_repository_commit", "calibration_required", "changes_detected", "policy", "components",
                       "kernelsu", "selected_source", "resolved_manifest", "official_toolchain"}
     try:
-        susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=True)
+        susfs_patch_contract.validate_plan_identity(plan, workspace if workspace is not None else pathlib.Path(__file__).resolve().parents[1], historical=True)
     except susfs_patch_contract.ContractError as error:
         raise RefreshError(str(error)) from error
     source_transition = plan.get("source_transition")
@@ -864,20 +933,40 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
     if "recalibration_requested" in plan and recalibration_requested is not True:
         raise RefreshError("build-contract recalibration decision is malformed")
     expected_plan_keys = base_plan_keys | ({"source_transition"} if source_transition is not None else set()) | ({"recalibration_requested"} if recalibration_requested else set())
+    if refresh_source_contract.DROIDSPACES_FIELD in plan:
+        expected_plan_keys.add(refresh_source_contract.DROIDSPACES_FIELD)
+    nomount_changed = False
+    if plan["schema_version"] == 2:
+        expected_plan_keys.add("nomount")
+        try:
+            nomount_changed = nomount_refresh.validate_transition(
+                plan.get("nomount"), nomount if nomount is not None else nomount_identity(), applied=applied)
+        except nomount_contract.ContractError as error:
+            raise RefreshError(str(error)) from error
     selected_source_policy = (
         "pinned-live-lts-head-bounded-forward-retarget"
         if source_transition is not None
         else "pinned-live-lts-head-fail-if-branch-advances"
     )
     expected_policy = {"selected_source": selected_source_policy,
-                       "toolchain": "immutable-exact-zyc-clang-18.0.0git-20240124-fulllto", "rewrites": "fail-closed"}
+                       "toolchain": "immutable-official-clang-r510928-fulllto", "rewrites": "fail-closed"}
     if "susfs_patches" in plan:
         expected_plan_keys.add("susfs_patches")
+    if official_freshness.FIELD in plan:
+        expected_plan_keys.add(official_freshness.FIELD)
+        try:
+            official_freshness.validate_plan(plan)
+        except (ValueError, KeyError, TypeError) as error:
+            raise RefreshError(str(error)) from error
     if set(plan) != expected_plan_keys or plan.get("policy") != expected_policy:
         raise RefreshError("refresh plan schema or policy is malformed")
     parts = plan.get("components")
     if not isinstance(parts, dict) or set(parts) != set(COMPONENTS):
         raise RefreshError("refresh plan component set is incomplete or unexpected")
+    try:
+        refresh_source_contract.validate_droidspaces_evidence(plan, data['droidspaces_contract'], applied=applied)
+    except refresh_source_contract.ContractError as error:
+        raise RefreshError(str(error)) from error
     allowed = {"unchanged", "forward", "equivalent-tree"}
 
     def checked_paths(value, label):
@@ -906,7 +995,9 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
         if relation == "equivalent-tree" and not (item["old"] != item["new"] and item["old_tree"] == item["new_tree"] and not item["changed_paths"]):
             raise RefreshError(f"{label} equivalent-tree evidence is inconsistent")
     for name, item in parts.items():
-        special_relations = set()
+        special_relations = {kernel_patches_freshness.BRIDGE_RELATION} if name == "kernel_patches" else set()
+        if name in {"kernelsu_next", "kernelsu_base"}:
+            special_relations.add(official_freshness.REWRITE_RELATION)
         if name == "kernelsu_next":
             special_relations |= {
                 "equivalent-integrated-kernel-tree",
@@ -935,6 +1026,15 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
                 if not all(HEX40.fullmatch(str(item.get(key, ""))) for key in ("old_integrated_kernel_tree", "new_integrated_kernel_tree")):
                     raise RefreshError("KernelSU integrated-kernel tree evidence is malformed")
                 checked_paths(item.get("integrated_kernel_changed_paths"), "KernelSU integrated kernel")
+        elif relation == kernel_patches_freshness.BRIDGE_RELATION:
+            expected = {"name", "url", "ref", "old", "new", "relation", "old_tree", "new_tree", "new_subject",
+                        "changed_paths", "forward_commit_count", "reverse_commit_count", "semantic_bridge"}
+            if set(item) != expected or item["reverse_commit_count"] is not None:
+                raise RefreshError("kernel_patches bridge schema is malformed")
+            try:
+                kernel_patches_freshness.validate_bridge_evidence(item, pathlib.Path(__file__).resolve().parents[1], "android15-6.6")
+            except kernel_patches_freshness.SemanticFreshnessError as error:
+                raise RefreshError(str(error)) from error
         elif relation == "equivalent-integrated-kernel-tree":
             expected_item_keys = {"name", "url", "ref", "old", "new", "relation", "old_tree", "new_tree",
                                   "new_subject", "changed_paths", "forward_commit_count", "reverse_commit_count",
@@ -1170,7 +1270,7 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
             if (item.get("official_sync_repository") !=
                     KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
                     or item.get("official_sync_ref") != official_ref
-                    or item.get("official_sync_remote_head") != item["new_base"]):
+                    or item.get("official_sync_remote_head") != plan.get(official_freshness.FIELD, {}).get("observed_official_head", item["new_base"])):
                 raise RefreshError("paired KernelSU official-sync evidence is malformed")
             base_item = parts["kernelsu_base"]
             if (item["old_base"] != base_item.get("old")
@@ -1182,6 +1282,11 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
                     or base_item.get("relation") != (
                         "unchanged" if integration_only else "forward")):
                 raise RefreshError("paired KernelSU update differs from base component evidence")
+        elif relation == official_freshness.REWRITE_RELATION:
+            try:
+                official_freshness.validate_plan(plan)
+            except (ValueError, KeyError, TypeError) as error:
+                raise RefreshError(str(error)) from error
         elif relation == REVIEWED_KERNELSU_REWRITE["relation"]:
             expected_item = {**COMPONENTS[name], **REVIEWED_KERNELSU_REWRITE}
             if item != expected_item:
@@ -1196,6 +1301,7 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
                 INTEGRATION_ONLY_FORWARD_RELATION,
                 INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
                 REVIEWED_KERNELSU_REWRITE["relation"],
+                official_freshness.REWRITE_RELATION,
             }):
         raise RefreshError("changed KernelSU tuple did not pass the paired audit")
     source_candidate = (
@@ -1235,16 +1341,30 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
             INTEGRATION_ONLY_EQUIVALENT_TREE_EVIDENCE_KEYS,
         REVIEWED_KERNELSU_REWRITE["relation"]: tuple(
             key for key in REVIEWED_KERNELSU_REWRITE if key not in {"old", "new", "relation"}),
+        official_freshness.REWRITE_RELATION: official_freshness.REWRITE_EVIDENCE_KEYS,
     }.get(ksu_item["relation"], ("old_tree", "new_tree", "changed_paths",
                                   "forward_commit_count", "reverse_commit_count", "new_subject",
                                   "old_integrated_kernel_tree", "new_integrated_kernel_tree",
                                   "integrated_kernel_changed_paths")))
+    if ksu_item["relation"] == official_freshness.REWRITE_RELATION and "selected" in ksu_item:
+        relation_keys = (*relation_keys, "selected")
     basic_ksu_keys = {"merge_base", "expected_version", "current_version", "current_tag", "current_tag_object", "current_tag_commit",
                       "version_tag", "version_tag_object", "version_tag_commit"}
     if set(ksu) != basic_ksu_keys | set(relation_keys):
         raise RefreshError("KernelSU plan evidence schema is malformed")
     if any(ksu.get(key) != ksu_item.get(key) for key in relation_keys):
         raise RefreshError("KernelSU plan evidence is not internally consistent")
+    if ksu_item["relation"] == official_freshness.REWRITE_RELATION:
+        if not official_freshness.exact({key: ksu[key] for key in relation_keys},
+                                        {key: ksu_item[key] for key in relation_keys}):
+            raise RefreshError("authorized KernelSU rewrite evidence types changed")
+        authorization = official_freshness.reviewed_rewrite()
+        for side, prefix, version_key in (("old", "current", "current_version"),
+                                          ("new", "version", "expected_version")):
+            actual = {"version": ksu[version_key], "tag": ksu[prefix + "_tag"],
+                      "tag_object": ksu[prefix + "_tag_object"], "tag_commit": ksu[prefix + "_tag_commit"]}
+            if not official_freshness.exact(actual, authorization[side]["proof"]["identity"]):
+                raise RefreshError("authorized KernelSU rewrite identity changed")
     if ksu_item["relation"] == PAIRED_KERNELSU_FORWARD_RELATION:
         if (ksu["expected_version"] <= ksu["current_version"]
                 or ksu["expected_version"] - ksu["current_version"]
@@ -1266,8 +1386,9 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
                 or (ksu["expected_version"], ksu["version_tag"], ksu["version_tag_object"], ksu["version_tag_commit"])
                 != (transition["new_version"], transition["new_tag"], transition["new_tag_object"], transition["new_tag_commit"])):
             raise RefreshError("reviewed KernelSU rewrite identity is inconsistent")
-    state = calibration_state(data)
-    if not applied and recalibration_requested != (state == "stale"):
+    state = calibration_state(data, nomount, current_epoch=(
+        None if applied else refresh_source_contract.gki.wild_build_epoch(data)))
+    if not applied and recalibration_requested != (state in {"pending", "stale"}):
         raise RefreshError("build-contract recalibration request does not match config state")
     # Run 637's completed plan also requested recalibration (for the preceding
     # build contract). It remains historical evidence while NoMount is stale.
@@ -1278,14 +1399,31 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
         and hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         == "0cce704346af0935811464b7f793ba9ae43d27607cce1383e7e7640a96486a84"
     )
+    # Run 690 remains historical evidence only for this exact restoration.
+    historical_stale = historical_stale or (
+        state == "stale"
+        and data["candidate_calibration"].get("recalibration_request")
+        == BUILD_CONTRACT_RECALIBRATION_REQUEST
+        and data["candidate_calibration"]["source"] ==
+        "forgejo-refresh-run-690-commit-b127526930bf683c1115d6fc03f6e29285c22953"
+        and hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        == "b7809ab5cb60b64f03114434c06db4a24efda6818e1be9687ad4b69707187fff"
+    )
+    historical_stale = historical_stale or (
+        state == "stale"
+        and data["candidate_calibration"].get("recalibration_request") == "android15-6.6-wild-default-identity-v1"
+        and data["candidate_calibration"]["source"] == "forgejo-refresh-run-709-commit-5b767a9c58d19c2ddaaad4e6734bc4c83d006c10"
+        and hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        == "a2926b50e34645b36494bc4bdfeb2787152f5aad561adf91fef50990f24acad0"
+    )
     if applied and recalibration_requested and state not in {"pending", "frozen"} and not historical_stale:
         raise RefreshError("applied build-contract recalibration state is invalid")
-    changed = (recalibration_requested or source_transition is not None or
+    changed = (nomount_changed or recalibration_requested or source_transition is not None or
                any(x["old"] != x["new"] for x in parts.values()) or
                ksu["current_version"] != ksu["expected_version"] or ksu["current_tag"] != ksu["version_tag"] or
                ksu["current_tag_object"] != ksu["version_tag_object"] or ksu["current_tag_commit"] != ksu["version_tag_commit"])
     if plan.get("changes_detected") is not changed: raise RefreshError("change decision is inconsistent")
-    required = state in {"pending", "stale"} or (applied and state == "frozen") or source_transition is not None or calibration_required_for_components(parts) or (
+    required = nomount_changed or state in {"pending", "stale"} or recalibration_requested or source_transition is not None or calibration_required_for_components(parts) or (
         ksu["current_version"] != ksu["expected_version"]
         or ksu["current_tag"] != ksu["version_tag"]
         or ksu["current_tag_object"] != ksu["version_tag_object"]
@@ -1295,9 +1433,10 @@ def validate_plan(plan: dict, data: dict, *, applied: bool = False) -> None:
         raise RefreshError("consumed-content calibration decision is inconsistent")
 
 
-def committed_component_contract(plan: dict, data: dict) -> dict:
+def committed_component_contract(plan: dict, data: dict, *, nomount=None) -> dict:
     """Return the exact committed component tuple after validating its review evidence."""
-    validate_plan(plan, data, applied=True)
+    pair = reviewed_nomount(plan) if nomount is None else nomount
+    validate_plan(plan, data, applied=True, nomount=pair)
     expected = {
         "dependencies": {name: plan["components"][name]["new"] for name in COMPONENTS},
         "kernelsu_identity": {
@@ -1319,10 +1458,92 @@ def committed_component_contract(plan: dict, data: dict) -> dict:
     return expected
 
 
-def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict) -> bool:
+def audit_context_retirement(prior: dict, old: str, old_base: str,
+                             new: str, new_base: str) -> tuple[str, dict]:
+    """Reprove the immutable selection before checking its ordinary successor."""
+    freshness = official_freshness
+    freshness.validate_recorded(prior, old, old_base, prior["identity"])
+    context = prior["reviewed_integration"]
+    freshness.validate_rewrite_context(context, old, old_base)
+    if (old, old_base) == (new, new_base):
+        raise RefreshError("persisted KernelSU selected integration evidence changed")
+    fork = freshness.snapshot(freshness.FORK, True)
+    official = freshness.snapshot(freshness.OFFICIAL, False)
+    if fork["refs"]["refs/heads/dev-susfs"] != new:
+        raise RefreshError("KernelSU retirement successor changed")
+    with tempfile.TemporaryDirectory(prefix="kernelsu-retirement-") as directory:
+        fork_repo = pathlib.Path(directory) / "fork.git"
+        official_repo = pathlib.Path(directory) / "official.git"
+        freshness.fetch(fork_repo, freshness.FORK, fork, True)
+        freshness.fetch(official_repo, freshness.OFFICIAL, official, False)
+        ensure_audit_commit(fork_repo, freshness.FORK, old)
+        freshness.reprove_rewrite(fork_repo, official_repo, context, old, old_base,
+                                  freshness.FORK, freshness.OFFICIAL)
+        reconstructed = freshness.prove(
+            fork_repo, official_repo, old, old_base, prior["observed_official_head"],
+            prior.get("observed_fork_dev_head", old_base))
+        reconstructed = freshness.historical_proof(reconstructed, prior["schema_version"])
+        reconstructed["reviewed_integration"] = context
+        if not freshness.exact(reconstructed, prior):
+            raise RefreshError("KernelSU retirement predecessor proof changed")
+        for repo, previous, head in (
+                (fork_repo, prior.get("observed_fork_dev_head", old_base), fork["refs"]["refs/heads/dev"]),
+                (official_repo, prior["observed_official_head"], official["refs"]["refs/heads/dev"])):
+            if freshness.git(repo, "merge-base", "--all", previous, head) != previous:
+                raise RefreshError("KernelSU retirement rewrote the predecessor observation")
+        relation, evidence = paired_forward_kernelsu_relation(fork_repo, old, new, old_base, new_base)
+        if relation not in {INTEGRATION_ONLY_FORWARD_RELATION, PAIRED_KERNELSU_FORWARD_RELATION}:
+            raise RefreshError("KernelSU context retirement requires an ordinary forward transition")
+    if (freshness.snapshot(freshness.FORK, True) != fork
+            or freshness.snapshot(freshness.OFFICIAL, False) != official):
+        raise RefreshError("KernelSU refs moved during context retirement")
+    return relation, evidence
+
+
+def reprove_official_plan(plan: dict, report_path: pathlib.Path, *, applying=False) -> dict:
+    context = official_freshness.rewrite_plan_context(plan)
+    if context is not None:
+        prior = official_freshness.prior_observation(
+            report_path, report_path.with_name("android15-6.6-component-refresh-approval.json"))
+        if prior is None:
+            raise RefreshError("authorized KernelSU rewrite requires its persisted predecessor")
+        old = official_freshness.reviewed_rewrite()["old"]["proof"]
+        if applying or prior["integration"] == old["integration"]:
+            if not official_freshness.exact(prior, context["predecessor"]):
+                raise RefreshError("authorized KernelSU persisted predecessor changed")
+        else:
+            official_freshness.validate_recorded(prior, *official_freshness.plan_tuple(plan))
+        previous_head = prior["observed_official_head"]
+    else:
+        prior = official_freshness.prior_observation(
+            report_path, report_path.with_name("android15-6.6-component-refresh-approval.json"))
+        if prior is not None and "reviewed_integration" in prior:
+            if not official_freshness.exact(prior["reviewed_integration"],
+                    plan.get(official_freshness.FIELD, {}).get("reviewed_integration")):
+                if "reviewed_integration" in plan.get(official_freshness.FIELD, {}):
+                    raise RefreshError("persisted KernelSU selected integration evidence changed")
+                item = plan["components"]["kernelsu_next"]
+                base = plan["components"]["kernelsu_base"]
+                relation, evidence = audit_context_retirement(
+                    prior, item["old"], base["old"], item["new"], base["new"])
+                if item["relation"] != relation or any(
+                        not official_freshness.exact(item.get(key), value)
+                        for key, value in evidence.items()):
+                    raise RefreshError("KernelSU retirement forward evidence changed")
+        previous_head = None if prior is None else prior["observed_official_head"]
+    return official_freshness.reprove_plan(plan, previous_head=previous_head)
+
+
+def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict, *, asset_dir=None) -> bool:
+    if plan.get("schema_version") != 2:
+        raise RefreshError("new refresh applications require a NoMount-bound plan")
     require_susfs_patch_plan(plan)
     original = json.loads(config_path.read_text())
     validate_plan(plan, original)
+    nomount_refresh.reprove_snapshot(plan["nomount"], ls_remote)
+    refresh_source_contract.validate_droidspaces_evidence(plan, original['droidspaces_contract'], require=True)
+    refresh_source_contract.reprove_droidspaces(plan)
+    reprove_official_plan(plan, report_path, applying=True)
     if not plan["changes_detected"] and not plan["calibration_required"]: return False
     updated = json.loads(json.dumps(original))
     for name, item in plan["components"].items(): updated["dependencies"][name] = item["new"]
@@ -1332,7 +1553,21 @@ def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict)
         tag_object=ksu["version_tag_object"], tag_commit=ksu["version_tag_commit"])
     updated["kernelsu_official_sync"]["commit"] = plan["components"]["kernelsu_base"]["new"]
     updated["droidspaces_contract"]["source_commit"] = plan["components"]["droidspaces"]["new"]
+    updated['droidspaces_contract']['document'] = {
+        key: plan[refresh_source_contract.DROIDSPACES_FIELD]['new']['document'][key]
+        for key in ('path', 'sha256')}
+    updated["droidspaces_contract"]["config_groups"] = plan[
+        refresh_source_contract.DROIDSPACES_FIELD]["new"]["projection"]["config_groups"]
     writes = {}
+    candidate_nomount = nomount_identity()
+    if plan["schema_version"] == 2:
+        candidate_nomount = plan["nomount"]["new"]
+        if plan["nomount"]["old"] != candidate_nomount:
+            if asset_dir is None:
+                raise RefreshError("NoMount reviewed asset directory is required")
+            workspace = config_path.resolve().parents[2]
+            nomount_refresh.asset_bytes(plan["nomount"], pathlib.Path(asset_dir))
+            writes[workspace / ".github/config/nomount.json"] = (json.dumps(candidate_nomount, indent=2) + "\n").encode()
     source_transition = plan.get("source_transition")
     if source_transition is not None:
         source_candidate = validate_source_transition(source_transition, original, applied=False)
@@ -1370,12 +1605,13 @@ def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict)
     # Android15 freezes only normalized compiled config. The Image hash is evidence only.
     if plan["calibration_required"]:
         updated["candidate_calibration"].pop("recalibration_request", None)
+        updated["candidate_calibration"].pop("build_epoch", None)
         updated["candidate_calibration"]["expected_compiled_config_sha256"] = ZERO_SHA256
         updated["candidate_calibration"]["observed_normal_image_sha256"] = ZERO_SHA256
-        updated["candidate_calibration"]["source"] = pending_calibration_source(updated)
+        updated["candidate_calibration"]["source"] = pending_calibration_source(updated, candidate_nomount)
     # Validate the post-apply pair before replacing either committed contract.
     # Production consumers derive the moving tuple from this reviewed report.
-    committed_component_contract(plan, updated)
+    committed_component_contract(plan, updated, nomount=candidate_nomount)
     writes.update({config_path: (json.dumps(updated, indent=2) + "\n").encode(),
                    report_path: (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode()})
     approval_path = report_path.with_name("android15-6.6-component-refresh-approval.json")
@@ -1402,6 +1638,8 @@ def apply_plan(config_path: pathlib.Path, report_path: pathlib.Path, plan: dict)
             "calibration_source": updated["candidate_calibration"]["source"],
             "selected_source": plan["selected_source"],
         }
+        if plan["schema_version"] == 2:
+            approval["nomount"] = candidate_nomount
         writes[approval_path] = (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()
     transactional_write(writes)
     return True
@@ -1416,6 +1654,8 @@ def parse_calibration(path, plan_path, repository_commit, run_id, run_attempt, c
     if result.get("refresh_plan_sha256") != sha256_bytes(plan_path.read_bytes()): raise RefreshError("calibration plan hash mismatch")
     if str(result.get("forgejo_run_id")) != run_id or str(result.get("forgejo_run_attempt")) != run_attempt: raise RefreshError("calibration run identity mismatch")
     if result.get("freshness") != {"pre_build": "passed", "post_compile": "passed", "pre_package": "passed"}: raise RefreshError("freshness gates failed")
+    if official_freshness.FIELD in plan_data:
+        official_freshness.validate_phases(result.get(official_freshness.FIELD), *official_freshness.plan_tuple(plan_data), recorded=plan_data[official_freshness.FIELD])
     if result.get("terminal_reason") != "calibration-sentinel" or result.get("publishable") is not False: raise RefreshError("calibration sentinel is invalid")
     expected_components = {name: item["new"] for name, item in plan_data["components"].items()}
     if result.get("components") != expected_components or expected_components != config["dependencies"]:
@@ -1429,11 +1669,23 @@ def parse_calibration(path, plan_path, repository_commit, run_id, run_attempt, c
         raise RefreshError("calibration DroidSpaces contract identity mismatch")
     if result.get("build_identity") != config["build_identity"]:
         raise RefreshError("calibration build identity mismatch")
+    observed_identity = result.get("observed_build_identity", {})
+    try:
+        refresh_source_contract.gki.validate_observed_build_identity(config, observed_identity)
+    except (ValueError, RuntimeError) as error:
+        raise RefreshError(f"calibration observed build identity mismatch: {error}") from error
+    if observed_identity.get("repository_commit") != repository_commit:
+        raise RefreshError("calibration observed repository identity mismatch")
     require_susfs_patch_plan(plan_data)
     if result.get("susfs_patches") != SUSFS_PATCH_IDENTITY:
         raise RefreshError("calibration SUSFS patch identity mismatch")
-    if result.get("nomount") != NOMOUNT_IDENTITY:
+    if result.get("nomount_requested_value") != config["build_profile"]["nomount_requested_value"]:
+        raise RefreshError("calibration NoMount requested value mismatch")
+    if result.get("nomount") != nomount_identity():
         raise RefreshError("calibration NoMount source/module identity mismatch")
+    if plan_data.get("schema_version") == 2:
+        nomount_refresh.validate_transition(plan_data.get("nomount"), nomount_identity(), applied=True)
+        nomount_refresh.reprove_snapshot(plan_data["nomount"], ls_remote)
     ksu, expected = result.get("kernelsu"), plan_data["kernelsu"]
     if ksu != {"version": expected["expected_version"], "tag": expected["version_tag"], "tag_object": expected["version_tag_object"], "tag_commit": expected["version_tag_commit"]}: raise RefreshError("calibration KernelSU identity mismatch")
     tc = result.get("toolchain")
@@ -1451,16 +1703,27 @@ def freeze_calibration(config_path, result_path, plan_path, approval_path, repos
     if not hmac.compare_digest(actual, expected_plan_sha256): raise RefreshError("reviewed plan hash mismatch")
     if not HEX40.fullmatch(repository_commit) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", approving_actor): raise RefreshError("candidate or actor malformed")
     data = json.loads(config_path.read_text())
+    plan_data = json.loads(plan_path.read_text())
+    refresh_source_contract.validate_droidspaces_evidence(plan_data, data['droidspaces_contract'], applied=True, require=True)
+    official_freshness.reprove_calibration(plan_data, json.loads(result_path.read_text()))
+    if plan_data.get("schema_version") != 2:
+        raise RefreshError("new calibrations require a NoMount-bound plan")
+    if plan_data.get("schema_version") == 2:
+        validate_plan(plan_data, data, applied=True)
+        nomount_contract.cached_asset(nomount_identity())
     if calibration_state(data) != "pending": raise RefreshError("candidate is not calibration-pending")
     hashes = parse_calibration(result_path, plan_path, repository_commit, run_id, run_attempt,
                                data, sha256_bytes(config_path.read_bytes()))
     data["candidate_calibration"]["expected_compiled_config_sha256"] = hashes["normalized_config_sha256"]
     data["candidate_calibration"]["observed_normal_image_sha256"] = hashes["normal_image_sha256"]
     data["candidate_calibration"]["source"] = f"forgejo-refresh-run-{run_id}-commit-{repository_commit}"
+    data["candidate_calibration"]["build_epoch"] = json.loads(result_path.read_text())["observed_build_identity"]["build_epoch"]
     approval = {"schema_version": 1, "approving_actor": approving_actor, "forgejo_run_id": int(run_id),
                 "forgejo_run_attempt": int(run_attempt), "candidate_repository_commit": repository_commit,
                 "refresh_plan_sha256": expected_plan_sha256, "calibration_sha256": sha256_bytes(result_path.read_bytes()),
                 "selected_source": selected_source_identity(data)}
+    if plan_data.get("schema_version") == 2:
+        approval["nomount"] = nomount_identity()
     transactional_write({config_path: (json.dumps(data, indent=2) + "\n").encode(),
                          approval_path: (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()})
 
@@ -1528,10 +1791,9 @@ def retain_kernel_patches_pin_if_semantically_current(repository, url, pinned, l
         except RefreshError:
             run(["git", f"--git-dir={repository}", "fetch", "--force", "--no-tags", url, required])
     try:
-        kernel_patches_freshness.assert_semantically_current(repository, live, workspace)
+        return kernel_patches_freshness.select_refresh_pin(repository, live, workspace, "android15-6.6")
     except kernel_patches_freshness.SemanticFreshnessError as error:
         raise RefreshError(str(error)) from error
-    return pinned
 
 def ensure_audit_commit(repository: pathlib.Path, url: str, commit: str) -> None:
     try:
@@ -1696,25 +1958,21 @@ def stable_patch_ids(repository: pathlib.Path, commits: list[str]) -> list[str]:
     return identities
 
 
-def verify_official_kernelsu_base(repository: pathlib.Path, base: str) -> dict[str, str]:
-    """Prove the selected base is the exact configured official dev head."""
-    url = KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
-    ref = f"refs/heads/{KERNELSU_OFFICIAL_SYNC_FIXED['branch']}"
-    observed = ls_remote(url, ref)
-    if observed != base:
-        raise RefreshError("KernelSU base is not the exact official dev head")
-    audit_ref = "refs/audit/official-dev"
-    run([
-        "git", f"--git-dir={repository}", "fetch", "--force", "--no-tags",
-        url, f"+{ref}:{audit_ref}",
-    ])
-    fetched = git_text(repository, "rev-parse", f"{audit_ref}^{{commit}}")
-    if fetched != base:
-        raise RefreshError("KernelSU official dev head moved during exact fetch")
+def verify_official_kernelsu_base(repository: pathlib.Path, base: str,
+                                  integration: str | None = None, *, previous_head=None, rewrite=None) -> dict:
+    """Bind the integration/sync pair to separately observed dev heads."""
+    if integration is None:
+        integration = official_freshness.snapshot(official_freshness.FORK, True)["refs"]["refs/heads/dev-susfs"]
+    try:
+        proof = official_freshness.verify_remote(integration, base, previous_head=previous_head,
+                                                 **({"rewrite": rewrite} if rewrite is not None else {}))
+    except official_freshness.FreshnessError as error:
+        raise RefreshError(str(error)) from error
     return {
-        "official_sync_repository": url,
-        "official_sync_ref": ref,
-        "official_sync_remote_head": fetched,
+        "official_sync_repository": KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
+        "official_sync_ref": "refs/heads/dev",
+        "official_sync_remote_head": proof["observed_official_head"],
+        official_freshness.FIELD: proof,
     }
 
 
@@ -2016,6 +2274,8 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
     if audit_root.exists() or audit_root.is_symlink(): raise RefreshError("audit directory already exists")
     audit_root.mkdir(parents=True, mode=0o700)
     data = json.loads(config_path.read_text()); validate_config(data)
+    nomount = nomount_refresh.discover(workspace, output_path.parent, ls_remote)
+    nomount_changed = nomount["old"] != nomount["new"]
     patch_identity = susfs_patch_contract.discover(workspace, audit_root / "susfs-patches.git")
     manifest_path = workspace / data["resolved_manifest"]["path"]
     if not manifest_path.is_file() or sha256_bytes(manifest_path.read_bytes()) != data["resolved_manifest"]["sha256"]:
@@ -2032,21 +2292,64 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
         name: ls_remote(meta["url"], meta["ref"])
         for name, meta in COMPONENTS.items()
     }
+    # Selected synchronization pins may differ from the observed branch tips.
+    observed_heads = dict(live)
     parts, repositories = {}, {}
     kernelsu_relation_evidence = None
+    rewrite_context = None
     for index, (name, meta) in enumerate(COMPONENTS.items()):
         old, new = data["dependencies"][name], live[name]
         repo = audit_root / f"{index:02d}-{name}.git"
-        fetch_audit_repository(repo, meta["url"], meta["ref"], old, new)
+        fetch_audit_repository(repo, meta["url"], meta["ref"], old, observed_heads[name])
         if name == "kernel_patches":
             new = retain_kernel_patches_pin_if_semantically_current(
                 repo, meta["url"], old, new, workspace)
         official_sync_evidence = None
         if name == "kernelsu_next":
+            ensure_audit_commit(repo, meta["url"], observed_heads["kernelsu_base"])
+            sync = git_text(repo, "merge-base", "--all", new, observed_heads["kernelsu_base"])
+            if not HEX40.fullmatch(sync):
+                raise RefreshError("KernelSU integration/fork synchronization point is ambiguous")
+            live["kernelsu_base"] = sync
+            authorization = official_freshness.reviewed_rewrite()
+            if (old, data["dependencies"]["kernelsu_base"], sync) == (
+                    authorization["old"]["proof"]["integration"],
+                    authorization["old"]["proof"]["sync_commit"], authorization["new"]["proof"]["sync_commit"]):
+                rewrite_context = {
+                    "family": "android15-6.6", "authorization_sha256": official_freshness.REWRITE_SHA256,
+                    "predecessor": official_freshness.prior_observation(
+                        workspace / "reproducibility/android15-6.6-component-refresh.json"),
+                }
+                if new != authorization["new"]["proof"]["integration"]:
+                    ensure_audit_commit(repo, meta["url"], authorization["new"]["proof"]["integration"])
+                    rewrite_context["selected"] = official_freshness.selected_integration(repo, new)
+                authorization = official_freshness.validate_rewrite_context(rewrite_context, new, sync)
+            prior = official_freshness.prior_observation(
+                workspace / "reproducibility/android15-6.6-component-refresh.json")
+            observed_context = rewrite_context or (prior or {}).get("reviewed_integration")
+            if (rewrite_context is None and observed_context is not None
+                    and (old, data["dependencies"]["kernelsu_base"]) != (new, sync)):
+                audit_context_retirement(
+                    prior, old, data["dependencies"]["kernelsu_base"], new, sync)
+                observed_context = None
             official_sync_evidence = verify_official_kernelsu_base(
-                repo, live["kernelsu_base"]
+                repo, live["kernelsu_base"], new,
+                previous_head=official_freshness.prior_official_head(workspace / "reproducibility/android15-6.6-component-refresh.json"),
+                **({"rewrite": observed_context} if observed_context is not None else {}),
             )
-        if (name == "kernelsu_next"
+            official_kernel_proof = official_sync_evidence.pop(official_freshness.FIELD)
+            if official_kernel_proof.get("observed_fork_dev_head", sync) != observed_heads["kernelsu_base"]:
+                raise RefreshError("KernelSU fork dev head moved during review")
+        if name in {"kernelsu_next", "kernelsu_base"} and rewrite_context is not None:
+            if name == "kernelsu_next":
+                for side in ("old", "new"):
+                    for pin in ("integration", "sync_commit"):
+                        ensure_audit_commit(repo, meta["url"], authorization[side]["proof"][pin])
+                official_freshness.audit_rewrite_pair(repo, authorization)
+            component = official_freshness.rewrite_component(authorization, name, rewrite_context)
+            relation = component.pop("relation")
+            evidence = {key: value for key, value in component.items() if key not in {"old", "new"}}
+        elif (name == "kernelsu_next"
                 and (old, new) == (REVIEWED_KERNELSU_REWRITE["old"], REVIEWED_KERNELSU_REWRITE["new"])):
             old_base, new_base = data["dependencies"]["kernelsu_base"], live["kernelsu_base"]
             relation, evidence = reviewed_kernelsu_rewrite_relation(
@@ -2060,6 +2363,9 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
                 ensure_audit_commit(repo, meta["url"], commit)
             relation, evidence = paired_forward_kernelsu_relation(
                 repo, old, new, old_base, new_base)
+        elif name == "kernel_patches" and old != new and not kernel_patches_freshness.forward_relation(repo, old, new):
+            relation, evidence = kernel_patches_freshness.bridge_component_relation(repo, old, new, workspace, "android15-6.6")
+            evidence["reverse_commit_count"] = None
         else:
             relation, evidence = relation_for(repo, old, new, name == "kernelsu_next")
         if (name == "kernelsu_next"
@@ -2076,6 +2382,9 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
     repo = repositories["kernelsu_next"]
     run(["git", f"--git-dir={repo}", "fetch", "--force", COMPONENTS["kernelsu_next"]["url"], "+refs/tags/*:refs/tags/*"])
     identity = data["kernelsu_identity"]
+    source_inputs = refresh_source_contract.audit(workspace, repositories, parts, "android15-6.6", audit_root)
+    atomic_write(audit_root / "source-input-contracts.json",
+                 (json.dumps(source_inputs, indent=2, sort_keys=True) + "\n").encode())
     application = susfs_patch_contract.verify_applicability(
         patch_identity, workspace, repositories["susfs"], parts["susfs"]["new"])
     atomic_write(audit_root / "susfs-patch-application.json",
@@ -2104,9 +2413,9 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
             identity, old_version, old_tag, old_tag_object, old_tag_commit)
     for name, meta in COMPONENTS.items():
         observed = ls_remote(meta["url"], meta["ref"])
-        if observed != live[name]: raise RefreshError(f"ref moved during review: {name}")
+        if observed != observed_heads[name]: raise RefreshError(f"ref moved during review: {name}")
     official_ref = f"refs/heads/{KERNELSU_OFFICIAL_SYNC_FIXED['branch']}"
-    if ls_remote(KERNELSU_OFFICIAL_SYNC_FIXED["repository"], official_ref) != base:
+    if ls_remote(KERNELSU_OFFICIAL_SYNC_FIXED["repository"], official_ref) != official_kernel_proof["observed_official_head"]:
         raise RefreshError("KernelSU official dev head moved during review")
     if remote_tag_identity(COMPONENTS["kernelsu_next"]["url"], old_tag) != (
             old_tag_object, old_tag_commit):
@@ -2122,13 +2431,13 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
         raise RefreshError("selected source branch moved during deterministic review")
     if ls_remote(MANIFEST_URL, manifest_ref) != manifest_live_head:
         raise RefreshError("kernel manifest branch moved during deterministic review")
-    calibration = calibration_state(data)
-    recalibration_requested = calibration == "stale"
-    changed = (recalibration_requested or source_transition is not None or
+    calibration = calibration_state(data, current_epoch=refresh_source_contract.gki.wild_build_epoch(data))
+    recalibration_requested = calibration in {"pending", "stale"}
+    changed = (nomount_changed or recalibration_requested or source_transition is not None or
                any(x["old"] != x["new"] for x in parts.values()) or version != identity["version"] or
                (tag, tag_object, tag_commit) != (identity["tag"], identity["tag_object"], identity["tag_commit"]))
     head = run(["git", "-C", str(workspace), "rev-parse", "HEAD"]).stdout.decode().strip()
-    calibration_required = calibration in {"pending", "stale"} or source_transition is not None or calibration_required_for_components(parts) or (
+    calibration_required = nomount_changed or calibration in {"pending", "stale"} or source_transition is not None or calibration_required_for_components(parts) or (
         version != identity["version"] or
         (tag, tag_object, tag_commit) != (identity["tag"], identity["tag_object"], identity["tag_commit"])
     )
@@ -2144,15 +2453,17 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
             resolved_manifest=source_transition["resolved_manifest"],
             build_identity=source_transition["build_identity"],
         )
-    plan = {"schema_version": 1, "base_repository_commit": head,
+    plan = {"schema_version": 2, "base_repository_commit": head, "nomount": nomount,
             "calibration_required": calibration_required, "changes_detected": changed,
             "policy": {"selected_source": (
                            "pinned-live-lts-head-bounded-forward-retarget"
                            if source_transition is not None
                            else "pinned-live-lts-head-fail-if-branch-advances"),
-                       "toolchain": "immutable-exact-zyc-clang-18.0.0git-20240124-fulllto", "rewrites": "fail-closed"},
+                       "toolchain": "immutable-official-clang-r510928-fulllto", "rewrites": "fail-closed"},
             "components": parts,
+            refresh_source_contract.DROIDSPACES_FIELD: source_inputs[refresh_source_contract.DROIDSPACES_FIELD],
             "susfs_patches": patch_identity,
+            official_freshness.FIELD: official_kernel_proof,
             "kernelsu": {"merge_base": merge_base, "expected_version": version, "current_version": identity["version"],
                           "current_tag": identity["tag"], "current_tag_object": identity["tag_object"], "current_tag_commit": identity["tag_commit"],
                           "version_tag": tag, "version_tag_object": tag_object, "version_tag_commit": tag_commit,
@@ -2161,8 +2472,9 @@ def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: p
             "resolved_manifest": source_candidate["resolved_manifest"], "official_toolchain": data["official_toolchain"],
             **({"recalibration_requested": True} if recalibration_requested else {}),
             **({"source_transition": source_transition} if source_transition is not None else {})}
-    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head())
-    validate_plan(plan, data)
+    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head(), workspace)
+    nomount_refresh.assert_transition_live(nomount, ls_remote)
+    validate_plan(plan, data, workspace=workspace)
     atomic_write(output_path, (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode()); return plan
 
 
@@ -2220,7 +2532,8 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     d = sub.add_parser("discover"); d.add_argument("--audit-dir", type=pathlib.Path, required=True); d.add_argument("--output", type=pathlib.Path, required=True)
     a = sub.add_parser("apply"); a.add_argument("--plan", type=pathlib.Path, required=True); a.add_argument("--expected-plan-sha256", required=True)
-    sub.add_parser("calibration-state")
+    state_parser = sub.add_parser("calibration-state")
+    state_parser.add_argument("--build-epoch", type=int)
     v = sub.add_parser("validate-plan"); v.add_argument("--plan", type=pathlib.Path, required=True)
     f = sub.add_parser("freeze"); f.add_argument("--result", type=pathlib.Path, required=True); f.add_argument("--plan", type=pathlib.Path, required=True); f.add_argument("--expected-plan-sha256", required=True); f.add_argument("--approving-actor", required=True)
     c = sub.add_parser("correlate-child"); c.add_argument("--runs", type=pathlib.Path, required=True); c.add_argument("--before-run-id", type=int, required=True); c.add_argument("--final-sha", required=True); c.add_argument("--ready-branch", required=True); c.add_argument("--parent-run-id", required=True); c.add_argument("--plan-sha256", required=True); c.add_argument("--refresh-changed", required=True); c.add_argument("--calibration-performed", required=True)
@@ -2233,18 +2546,23 @@ def main() -> int:
         elif args.command == "apply":
             plan_data = load_bound_plan(args.plan, args.expected_plan_sha256)
             if plan_data.get("base_repository_commit") != head: raise RefreshError("plan is not candidate-bound")
-            print("changed" if apply_plan(cfg, root / "reproducibility/android15-6.6-component-refresh.json", plan_data) else "unchanged")
+            if plan_data.get("schema_version") != 2:
+                raise RefreshError("new refresh applications require a NoMount-bound plan")
+            print("changed" if apply_plan(cfg, root / "reproducibility/android15-6.6-component-refresh.json", plan_data, asset_dir=args.plan.parent) else "unchanged")
         elif args.command == "calibration-state":
-            print(calibration_state(json.loads(cfg.read_text())))
+            data = json.loads(cfg.read_text())
+            print(calibration_state(data, current_epoch=(args.build_epoch if args.build_epoch is not None
+                  else refresh_source_contract.gki.wild_build_epoch(data))))
         elif args.command == "validate-plan":
             validate_plan(json.loads(args.plan.read_text()), json.loads(cfg.read_text()), applied=True)
+            reprove_official_plan(json.loads(args.plan.read_text()), root / "reproducibility/android15-6.6-component-refresh.json")
             print("valid")
         elif args.command == "freeze":
             freeze_calibration(cfg, args.result, args.plan, root / "reproducibility/android15-6.6-component-refresh-approval.json", head, os.environ["GITHUB_RUN_ID"], os.environ.get("GITHUB_RUN_ATTEMPT", "1"), args.approving_actor, args.expected_plan_sha256)
         else:
             response = json.loads(args.runs.read_text()); match = correlate_child_run(response["workflow_runs"], before_run_id=args.before_run_id, final_sha=args.final_sha, ready_branch=args.ready_branch, parent_run_id=args.parent_run_id, plan_sha256=args.plan_sha256, refresh_changed=args.refresh_changed, calibration_performed=args.calibration_performed)
             if match: print(match["id"])
-    except (OSError, KeyError, ValueError, json.JSONDecodeError, RefreshError) as error:
+    except (OSError, KeyError, ValueError, json.JSONDecodeError, RefreshError, nomount_contract.ContractError, susfs_patch_contract.ContractError, refresh_source_contract.ContractError, kernel_patches_freshness.SemanticFreshnessError) as error:
         print(f"ERROR: {error}", file=sys.stderr); return 1
     return 0
 

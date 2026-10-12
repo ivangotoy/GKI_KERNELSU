@@ -1,15 +1,44 @@
 {
   "approving_actor": "ivangotoy",
-  "calibration_sha256": "4e5bba28e95d053b29db46c5907ec8da56894504b2c27dda1d85c1e3b2236273",
-  "candidate_parent_commit": "069d655d9f05642970d9b5f4d88bff68f608d3e6",
-  "candidate_repository_commit": "a2d53b00f974dc5b9f0cfe355e8360dcd1259db7",
+  "calibration_sha256": "70c39805de7c5e86ee4ec591ddaf2783c387233fa18e35a1edff60d9d2df6181",
+  "candidate_parent_commit": "67dd10ee98be7b188b13eb2029ca566a7f491a46",
+  "candidate_repository_commit": "bd810fb914f7bb7beb6210f66414d049df80b000",
   "forgejo_run_attempt": 1,
-  "forgejo_run_id": 644,
-  "refresh_plan_sha256": "b28434760f3f3c2df0268bdb84dfd22553a56667f8c1acd9c30ae2014904bf38",
+  "forgejo_run_id": 777,
+  "nomount": {
+    "commit": "baf22db687a91f442b28959db5cbd063b7e4a1ed",
+    "kernel_source_tree": "85a3ffd3b0af244460941652f373b39e8a5f4a4b",
+    "module_artifact_name": "NoMount-v2.1.0-dev-baf22db-544",
+    "module_asset_path": "resources/nomount/NoMount-v2.1.0-dev-baf22db-544.zip",
+    "module_asset_sha256": "2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb",
+    "module_asset_size": 262502,
+    "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/38221330039/NoMount-v2.1.0-dev-baf22db-544.zip",
+    "module_build": {
+      "artifact_digest": "sha256:2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb",
+      "artifact_id": 11734560740,
+      "conclusion": "success",
+      "head_branch": "dev",
+      "head_sha": "baf22db687a91f442b28959db5cbd063b7e4a1ed",
+      "run_id": 38221330039,
+      "run_url": "https://github.com/maxsteeel/nomount/actions/runs/38221330039",
+      "workflow_name": "build module",
+      "workflow_path": ".github/workflows/build.yml"
+    },
+    "module_properties": {
+      "id": "nomount",
+      "metamodule": "true",
+      "version": "v2.1.0 (544-baf22db-dev)",
+      "versionCode": "544"
+    },
+    "repository": "https://github.com/maxsteeel/nomount.git",
+    "schema_version": 3,
+    "source_ref": "refs/heads/dev"
+  },
+  "refresh_plan_sha256": "3a527af74b573c42b30d16c6b6c20eab2b83ffd7df88ee28109fc67e44ed9476",
   "resolved_manifest": {
     "path": ".github/config/manifests/android12-5.10.269-lts-head.xml",
     "project_count": 11,
-    "sha256": "de367d652dd7b5a88f42bac0fe056428484544edbef4ae869b5e27b7aa09323a"
+    "sha256": "d2aecef180f37c88f7313ce1e2c4a8298bb6c00d577f3855dc1da6bf06f1d865"
   },
   "schema_version": 1,
   "selected_source": {
@@ -24,7 +53,7 @@
       "tag_object": "4a15a046faa686fdb28a2f85de422e670f8f85ff",
       "tag_ref": "refs/tags/android12-5.10-2026-07_r1"
     },
-    "selected_head_commit": "47f3be4bebff8671abd30840f753d09c358f032b",
+    "selected_head_commit": "d72835a035c6abebc8128a3850df7bac67eee580",
     "source_mode": "pinned-live-lts-head"
   }
 }

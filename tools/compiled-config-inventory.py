@@ -217,11 +217,14 @@ def build_feature_audit(values: dict[str, str]) -> dict[str, object]:
     }
 
 
-def validate_wild_full_contract(values: dict[str, str]) -> dict[str, object]:
-    nomount_contract.verify_compiled_config(values)
+def validate_wild_full_contract(values: dict[str, str], nomount_requested_value: str = "y") -> dict[str, object]:
+    nomount_contract.verify_compiled_config(values, nomount_requested_value)
+    builtin_symbols = tuple(s for s in WILD_FULL_BUILTIN_SYMBOLS
+                            if s != "CONFIG_NOMOUNT" or nomount_requested_value == "y")
+    disabled_symbols = WILD_FULL_DISABLED_SYMBOLS + (("CONFIG_NOMOUNT",) if nomount_requested_value == "n" else ())
     observed = {
         symbol: values.get(symbol, "absent")
-        for symbol in WILD_FULL_BUILTIN_SYMBOLS
+        for symbol in builtin_symbols
     }
     invalid = [
         f"{symbol}={value}"
@@ -235,7 +238,7 @@ def validate_wild_full_contract(values: dict[str, str]) -> dict[str, object]:
         )
     observed_disabled = {
         symbol: values.get(symbol, "absent")
-        for symbol in WILD_FULL_DISABLED_SYMBOLS
+        for symbol in disabled_symbols
     }
     enabled_forbidden = [
         f"{symbol}={value}"
@@ -249,8 +252,8 @@ def validate_wild_full_contract(values: dict[str, str]) -> dict[str, object]:
         )
     return {
         "status": "satisfied",
-        "required_builtin_symbols": list(WILD_FULL_BUILTIN_SYMBOLS),
-        "required_disabled_symbols": list(WILD_FULL_DISABLED_SYMBOLS),
+        "required_builtin_symbols": list(builtin_symbols),
+        "required_disabled_symbols": list(disabled_symbols),
         "observed": observed,
         "observed_disabled": observed_disabled,
     }
@@ -375,7 +378,9 @@ def main() -> int:
     decoded = image_config.decode("utf-8")
     values = parse_symbols(decoded)
     nomount_identity = nomount_contract.load_contract(NOMOUNT_CONTRACT)
-    wild_full_contract = validate_wild_full_contract(values)
+    target = gki_6_6_contract.load_target(pathlib.Path(sys.argv[3])) if len(sys.argv) == 6 else None
+    nomount_requested_value = target["build_profile"]["nomount_requested_value"] if target else "y"
+    wild_full_contract = validate_wild_full_contract(values, nomount_requested_value)
     feature_audit = build_feature_audit(values)
     selected_symbols = tuple(
         dict.fromkeys(
@@ -389,12 +394,10 @@ def main() -> int:
     )
     kernel_banner = None
     compiler_identity = None
-    target = None
     repository_commit = None
     observed = None
     observed_source_capabilities = None
     if len(sys.argv) == 6:
-        target = gki_6_6_contract.load_target(pathlib.Path(sys.argv[3]))
         repository_commit = sys.argv[4]
         if re.fullmatch(r"[0-9a-f]{40}", repository_commit) is None:
             raise SystemExit("repository commit identity is malformed")
@@ -408,8 +411,15 @@ def main() -> int:
                 raise SystemExit(
                     f"required compiled config is not built-in y: {symbol}={value}"
                 )
-        expected_release = target["build_identity"]["kernel_release"]
-        kernel_banner = extract_banner(image_path, expected_release)
+        kernel_banner = extract_unique_banner(image_path)
+        release = kernel_banner.split(" ", 1)[0]
+        gki_6_6_contract.verify_release_config(target, values)
+        gki_6_6_contract.prepared_common_head(target, pathlib.Path(sys.argv[5]))
+        build_epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+        gki_6_6_contract.verify_build_timestamp(kernel_banner, build_epoch)
+        build_identity = gki_6_6_contract.observed_build_identity(
+            target, release, build_epoch, repository_commit)
+
         try:
             compiler_identity = verify_expected_compiler_identity(
                 parse_compiler_identity(kernel_banner), target["official_toolchain"]
@@ -444,18 +454,12 @@ def main() -> int:
     }
     if target is not None:
         inventory.update(
+            nomount_requested_value=nomount_requested_value,
             droidspaces_contract=target["droidspaces_contract"],
             observed_compiled_config=observed,
             observed_source_capabilities=observed_source_capabilities,
-            build_identity={
-                **target["build_identity"],
-                "repository_commit": repository_commit,
-                "selected_head_commit": target["selected_head_commit"],
-                "official_toolchain": target["official_toolchain"],
-                "lto_mode": target["build_profile"]["lto_mode"],
-                "page_size_kib": target["page_size_kib"],
-            },
-            kernel_release=target["build_identity"]["kernel_release"],
+            build_identity=build_identity,
+            kernel_release=release,
         )
     output_path.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n")
     return 0

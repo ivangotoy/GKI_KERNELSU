@@ -1,26 +1,29 @@
 {
-  "schema_version": 2,
-  "repository": "https://github.com/maxsteeel/nomount.git",
-  "source_ref": "refs/heads/dev",
-  "commit": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
-  "kernel_source_tree": "15981d75406f840d408bad5edfcd2b2352e91929",
-  "module_asset_path": "resources/nomount/NoMount-v2.0.0-dev-f7f7caa-411.zip",
-  "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/34186834674/NoMount-v2.0.0-dev-f7f7caa-411.zip",
-  "module_asset_sha256": "9dab72bb9240bddd0b561e1e4e08c0983180c86f543a04cb373dd51e6ba24c85",
-  "module_asset_size": 245686,
-  "module_artifact_name": "NoMount-v2.0.0-dev-f7f7caa-411",
+  "commit": "baf22db687a91f442b28959db5cbd063b7e4a1ed",
+  "kernel_source_tree": "85a3ffd3b0af244460941652f373b39e8a5f4a4b",
+  "module_artifact_name": "NoMount-v2.1.0-dev-baf22db-544",
+  "module_asset_path": "resources/nomount/NoMount-v2.1.0-dev-baf22db-544.zip",
+  "module_asset_sha256": "2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb",
+  "module_asset_size": 262502,
+  "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/38221330039/NoMount-v2.1.0-dev-baf22db-544.zip",
+  "module_build": {
+    "artifact_digest": "sha256:2af8e941b65d0b80e3df889dd5b4c0b457b7ddc34c795346fec02b75687cfdfb",
+    "artifact_id": 11734560740,
+    "conclusion": "success",
+    "head_branch": "dev",
+    "head_sha": "baf22db687a91f442b28959db5cbd063b7e4a1ed",
+    "run_id": 38221330039,
+    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/38221330039",
+    "workflow_name": "build module",
+    "workflow_path": ".github/workflows/build.yml"
+  },
   "module_properties": {
     "id": "nomount",
     "metamodule": "true",
-    "version": "v2.0.0 (411-f7f7caa-dev)",
-    "versionCode": "411"
+    "version": "v2.1.0 (544-baf22db-dev)",
+    "versionCode": "544"
   },
-  "module_build": {
-    "run_id": 34186834674,
-    "artifact_id": 10040822242,
-    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/34186834674",
-    "head_sha": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
-    "head_branch": "dev",
-    "conclusion": "success"
-  }
+  "repository": "https://github.com/maxsteeel/nomount.git",
+  "schema_version": 3,
+  "source_ref": "refs/heads/dev"
 }

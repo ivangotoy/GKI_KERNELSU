@@ -174,6 +174,7 @@ def assert_semantically_current(
     repository: pathlib.Path,
     live: str,
     workspace: pathlib.Path,
+    target: str | None = None,
 ) -> dict[str, object]:
     if HEX40.fullmatch(live) is None:
         raise SemanticFreshnessError("live kernel_patches tip is malformed")
@@ -209,7 +210,7 @@ def assert_semantically_current(
     pins = pinned_commits(workspace)
     paths_by_target = consumed_paths(workspace)
     blobs: dict[str, dict[str, str]] = {}
-    for target in TARGETS:
+    for target in TARGETS if target is None else (target,):
         pin = pins[target]
         blobs[target] = {}
         for path in paths_by_target[target]:
@@ -227,6 +228,118 @@ def assert_semantically_current(
         "changed_paths": changed_paths,
         "consumed_blobs": blobs,
     }
+
+
+MAX_FORWARD_COMMITS = 512
+
+
+def forward_relation(repository, pinned, live):
+    if any(not isinstance(value, str) or HEX40.fullmatch(value) is None for value in (pinned, live)):
+        raise SemanticFreshnessError("kernel_patches immutable commit identity is malformed")
+    result = subprocess.run(["git", f"--git-dir={repository}", "merge-base", "--is-ancestor", pinned, live],
+                            capture_output=True)
+    if result.returncode not in (0, 1):
+        raise SemanticFreshnessError("kernel_patches ancestry audit failed")
+    if result.returncode:
+        return False
+    count = int(git_text(repository, "rev-list", "--count", f"{pinned}..{live}"))
+    if not 0 <= count <= MAX_FORWARD_COMMITS:
+        raise SemanticFreshnessError("kernel_patches forward review exceeds bound")
+    return True
+
+
+def target_blobs(repository, pinned, live, workspace, target):
+    if target not in TARGETS:
+        raise SemanticFreshnessError("unknown kernel_patches target")
+    return {path: (_blob_identity(repository, pinned, path), _blob_identity(repository, live, path))
+            for path in consumed_paths(workspace)[target]}
+
+
+def assert_target_current(repository, live, workspace, target):
+    pinned = pinned_commits(workspace)[target]
+    if not forward_relation(repository, pinned, live):
+        # Preserve the exact reviewed force-push boundary and every rejection.
+        reviewed_bridge(repository, pinned, live, workspace, target)
+    blobs = target_blobs(repository, pinned, live, workspace, target)
+    if any(old != new for old, new in blobs.values()):
+        raise SemanticFreshnessError("consumed kernel_patches changed; component refresh and calibration required")
+    return {"live": live, "parent": pinned, "target": target, "consumed_blobs": blobs}
+
+
+def select_refresh_pin(repository, live, workspace, target):
+    pinned = pinned_commits(workspace)[target]
+    if not forward_relation(repository, pinned, live):
+        reviewed_bridge(repository, pinned, live, workspace, target)
+    blobs = target_blobs(repository, pinned, live, workspace, target)
+    # A consumed forward advance uses the ordinary immutable-pin/calibration
+    # path. Unconsumed advances keep the compiled inputs and exact provenance.
+    return live if any(old != new for old, new in blobs.values()) else pinned
+
+
+BRIDGE_RELATION = "reviewed-kernel-patches-forward"
+
+
+def reviewed_bridge(repository, pinned, live, workspace, target):
+    """Only the existing exact rewrite exception can anchor a later advance."""
+    candidates = git_text(repository, "rev-list", "--first-parent",
+                          f"--max-count={MAX_FORWARD_COMMITS + 1}", live).splitlines()
+    allowed_paths = ([SEMANTIC_CHANGED_PATH], sorted([SEMANTIC_CHANGED_PATH, *MIGRATED_SUSFS_PATHS]))
+    for anchor in candidates:
+        paths = git_text(repository, "diff", "--name-only", SEMANTIC_PARENT, anchor).splitlines()
+        if paths not in allowed_paths:
+            continue
+        # Do not suppress a failed exact rewrite review to try an older anchor.
+        assert_semantically_current(repository, anchor, workspace, target)
+        if not forward_relation(repository, anchor, live):
+            raise SemanticFreshnessError("kernel_patches reviewed anchor is not an ancestor")
+        commits = git_text(repository, "rev-list", f"{anchor}..{live}").splitlines()
+        blobs = target_blobs(repository, pinned, anchor, workspace, target)
+        return dict(anchor=anchor, parent=SEMANTIC_PARENT, changed_paths=paths,
+                    consumed_blobs={path: list(old) for path, (old, new) in blobs.items()},
+                    forward_commits=commits, forward_commit_count=len(commits))
+    raise SemanticFreshnessError("kernel_patches rewrite has no exact reviewed anchor in bounded history")
+
+
+def bridge_component_relation(repository, old, new, workspace, target):
+    bridge = reviewed_bridge(repository, old, new, workspace, target)
+    evidence = dict(old_tree=git_text(repository, "rev-parse", f"{old}^{{tree}}"),
+                    new_tree=git_text(repository, "rev-parse", f"{new}^{{tree}}"),
+                    new_subject=git_text(repository, "log", "-1", "--format=%s", new),
+                    changed_paths=git_text(repository, "diff", "--name-status", old, new).splitlines(),
+                    forward_commit_count=None, semantic_bridge=bridge)
+    validate_bridge_evidence(dict(evidence, old=old, new=new), workspace, target)
+    return BRIDGE_RELATION, evidence
+
+
+def validate_bridge_evidence(item, workspace, target):
+    bridge = item.get("semantic_bridge")
+    keys = {"anchor", "parent", "changed_paths", "consumed_blobs", "forward_commits", "forward_commit_count"}
+    if not isinstance(bridge, dict) or set(bridge) != keys:
+        raise SemanticFreshnessError("kernel_patches semantic bridge schema is malformed")
+    paths = bridge["changed_paths"]
+    commits = bridge["forward_commits"]
+    blobs = bridge["consumed_blobs"]
+    if (bridge["parent"] != SEMANTIC_PARENT
+            or paths not in ([SEMANTIC_CHANGED_PATH], sorted([SEMANTIC_CHANGED_PATH, *MIGRATED_SUSFS_PATHS]))
+            or not all(HEX40.fullmatch(str(item.get(k, ""))) for k in ("old", "new", "old_tree", "new_tree"))
+            or not HEX40.fullmatch(str(bridge["anchor"])) or bridge["anchor"] == item["new"]
+            or item["old"] == item["new"] or item.get("forward_commit_count") is not None
+            or not isinstance(commits, list) or not commits or len(commits) > MAX_FORWARD_COMMITS
+            or any(not HEX40.fullmatch(str(commit)) for commit in commits)
+            or len(commits) != len(set(commits)) or commits[0] != item["new"] or bridge["anchor"] in commits
+            or type(bridge["forward_commit_count"]) is not int or bridge["forward_commit_count"] != len(commits)
+            or not isinstance(blobs, dict) or set(blobs) != set(consumed_paths(workspace)[target])
+            or any(not isinstance(value, list) or len(value) != 2 or value[0] not in ("100644", "100755")
+                   or not HEX40.fullmatch(str(value[1])) for value in blobs.values())):
+        raise SemanticFreshnessError("kernel_patches semantic bridge evidence is inconsistent")
+    subject = item.get("new_subject")
+    if not isinstance(subject, str) or "\n" in subject or "\r" in subject:
+        raise SemanticFreshnessError("kernel_patches semantic bridge subject is malformed")
+    changed = item.get("changed_paths")
+    if (not isinstance(changed, list) or not changed or len(changed) > 500
+            or any(not isinstance(path, str) or not path or "\n" in path or "\r" in path for path in changed)
+            or item["old_tree"] == item["new_tree"]):
+        raise SemanticFreshnessError("kernel_patches semantic bridge changed-path evidence is malformed")
 
 
 def _fetch(repository: pathlib.Path, url: str, revision: str, label: str) -> None:
@@ -247,14 +360,23 @@ def _fetch(repository: pathlib.Path, url: str, revision: str, label: str) -> Non
     raise SemanticFreshnessError(f"{label} fetch failed: {last_error}")
 
 
-def verify_remote(url: str, live: str, workspace: pathlib.Path) -> dict[str, object]:
-    with tempfile.TemporaryDirectory(prefix="kernel-patches-semantic-") as temporary:
+def verify_remote(url: str, live: str, workspace: pathlib.Path, target=None) -> dict[str, object]:
+    try:
+        from . import susfs_patch_contract
+    except ImportError:
+        import susfs_patch_contract
+    with tempfile.TemporaryDirectory(prefix="kernel-patches-semantic-",
+                                     dir=susfs_patch_contract.scratch_directory()) as temporary:
         repository = pathlib.Path(temporary) / "audit.git"
         _run(["git", "init", "--bare", str(repository)])
         for revision in sorted(set(pinned_commits(workspace).values())):
             _fetch(repository, url, revision, revision)
         _fetch(repository, url, live, "live semantic tip")
         _fetch(repository, url, SEMANTIC_PARENT, "required semantic parent")
+        if target is not None:
+            _run(["git", f"--git-dir={repository}", "fetch", "--no-tags",
+                  f"--depth={MAX_FORWARD_COMMITS + 1}", url, live])
+            return assert_target_current(repository, live, workspace, target)
         return assert_semantically_current(repository, live, workspace)
 
 
@@ -263,9 +385,10 @@ def main() -> int:
     parser.add_argument("--repository", default=KERNEL_PATCHES_URL)
     parser.add_argument("--live", required=True)
     parser.add_argument("--workspace", type=pathlib.Path, required=True)
+    parser.add_argument("--target", choices=TARGETS)
     args = parser.parse_args()
     try:
-        evidence = verify_remote(args.repository, args.live, args.workspace.resolve())
+        evidence = verify_remote(args.repository, args.live, args.workspace.resolve(), args.target)
     except SemanticFreshnessError as error:
         parser.error(str(error))
     print(

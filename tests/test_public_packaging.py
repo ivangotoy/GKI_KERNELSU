@@ -10,6 +10,10 @@ import tempfile
 import unittest
 import zipfile
 
+from tests import _disk_scratch
+from tests.official_freshness_fixture import evidence
+from tests.test_source_integration import adapter_fixture
+from tools import kernelsu_official_freshness as official
 from tools import gki_6_6_contract as android15
 from tools import refresh_android12_components as android12
 from tools import refresh_android15_6_6_components as refresh15
@@ -75,18 +79,26 @@ class PublicPackagingTests(unittest.TestCase):
                 image.write_bytes((tree / 'Image').read_bytes())
                 build = scratch / 'build'
                 build.mkdir()
-                # Fixture has no repository/history. Stub only the provenance HEAD lookup.
+                proof = evidence(*official.workspace_tuple(workspace, family))
+                (build / 'kernelsu-official-freshness.json').write_text(json.dumps(
+                    {phase: proof for phase in ('pre_build', 'post_compile', 'pre_package')}))
+                if family == 'android15':
+                    raw, original, adapter = adapter_fixture(build, current=True)
+                # Substitute only pinned Git blob reads and HEAD; validation remains real.
                 bin_dir = scratch / 'bin'
                 bin_dir.mkdir()
                 git = bin_dir / 'git'
-                git.write_text('#!/bin/sh\nif [ "$3" = rev-parse ] && [ "$4" = HEAD ]; then printf "%s\\n" ' +
-                               subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() +
-                               '; else exec /usr/bin/git "$@"; fi\n')
+                git.write_text('#!/usr/bin/env python3\nimport os,sys,pathlib\na=sys.argv[1:]\n'
+                    + 'if a[-2:] == ["rev-parse", "HEAD"]: print(' + repr(subprocess.check_output(
+                        ['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()) + ')\n'
+                    + 'elif len(a) == 4 and a[2] == "show" and a[3].endswith(":fs/super.c"): sys.stdout.buffer.write(pathlib.Path(' + repr(str(build / 'kernel/common/fs/super.c')) + ').read_bytes())\n'
+                    + 'elif len(a) == 4 and a[2] == "show" and ":kernel_patches/" in a[3]: sys.stdout.buffer.write((pathlib.Path(a[1]) / a[3].split(":",1)[1]).read_bytes())\n'
+                    + 'else: os.execv("/usr/bin/git", ["git"] + a)\n')
                 git.chmod(0o755)
                 output = workspace / filename
                 env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
                            REPO_ROOT=str(workspace), WORKSPACE=str(workspace), ANYKERNEL_DIR=str(tree),
-                           NORMAL_IMAGE=str(image), BUILD_DIR=str(build), OUTPUT_NAME=filename,
+                           NORMAL_IMAGE=str(image), BUILD_DIR=str(build), BUILD_ROOT=str(build), OUTPUT_NAME=filename,
                            OUTPUT_ZIP=str(output), SOURCE_DATE_EPOCH='1787585936')
                 if family == 'android12':
                     body = script.split('package_anykernel() {\n', 1)[1].split('\n}\n', 1)[0]

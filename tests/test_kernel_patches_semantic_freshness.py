@@ -7,6 +7,11 @@ import tempfile
 import unittest
 from unittest import mock
 
+try:
+    from tests import _disk_scratch
+except ModuleNotFoundError:
+    import _disk_scratch
+
 from tools import kernel_patches_semantic_freshness as tool
 
 

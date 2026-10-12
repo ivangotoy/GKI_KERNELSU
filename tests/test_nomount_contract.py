@@ -16,10 +16,15 @@ import unittest
 import zipfile
 
 
+try:
+    from tests import _disk_scratch
+except ModuleNotFoundError:
+    import _disk_scratch
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRATCH = pathlib.Path(
     os.environ.get(
-        "GKI_TEST_TMPDIR", str(pathlib.Path(os.environ["TMPDIR"]) / "nomount-tests")
+        "GKI_TEST_TMPDIR", os.environ["TMPDIR"]
     )
 )
 CONTRACT = ROOT / ".github/config/nomount.json"
@@ -61,7 +66,7 @@ HISTORICAL_ANDROID15_CALIBRATION = {
     "source": "forgejo-run-579-commit-7c41d4ecbc593b29f486e780fcbd8aa171e21cd1",
 }
 
-EXPECTED_IDENTITY = {
+HISTORICAL_IDENTITY = {
     "repository": "https://github.com/maxsteeel/nomount.git",
     "source_ref": "refs/heads/dev",
     "commit": "f7f7caaf814b3aa35bedd0bd2166c7b838f40763",
@@ -89,34 +94,18 @@ EXPECTED_IDENTITY = {
 
 
 def load_tool():
-    spec = importlib.util.spec_from_file_location("nomount_contract", TOOL)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("cannot load NoMount contract tool")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from tools import nomount_contract
+    return nomount_contract
 
 
 def load_refresh12_tool():
-    spec = importlib.util.spec_from_file_location(
-        "refresh_android12_components", REFRESH_12
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError("cannot load Android 12 refresh tool")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from tools import refresh_android12_components
+    return refresh_android12_components
 
 
 def load_refresh15_tool():
-    spec = importlib.util.spec_from_file_location(
-        "refresh_android15_6_6_components", REFRESH_15
-    )
-    if spec is None or spec.loader is None:
-        raise RuntimeError("cannot load Android 15 refresh tool")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from tools import refresh_android15_6_6_components
+    return refresh_android15_6_6_components
 
 
 def write_module_zip(path: pathlib.Path, module_prop: str, names=()):
@@ -137,10 +126,33 @@ class NoMountContractTests(unittest.TestCase):
     def setUpClass(cls):
         SCRATCH.mkdir(parents=True, exist_ok=True)
 
+    def test_reviewed_module_pair_is_validated_without_a_moving_python_pin(self):
+        tool = load_tool()
+        current = tool.load_contract(CONTRACT)
+        candidate = copy.deepcopy(current)
+        candidate["schema_version"] = 3
+        candidate["module_build"].update(
+            workflow_path=".github/workflows/build.yml", workflow_name="build module",
+            artifact_digest="sha256:" + candidate["module_asset_sha256"],
+        )
+        tool.validate_contract(candidate)
+        tool.verify_module_asset(candidate, pathlib.Path(os.environ["GKI_TEST_NOMOUNT_ASSET"]))
+        for mutate in (
+            lambda d: d["module_build"].update(head_sha="0" * 40),
+            lambda d: d["module_build"].update(workflow_path=".github/workflows/other.yml"),
+            lambda d: d["module_build"].update(conclusion="failure"),
+            lambda d: d["module_build"].update(artifact_digest="sha256:" + "0" * 64),
+            lambda d: d["module_properties"].update(versionCode=str(int(d["module_properties"]["versionCode"]) + 1)),
+        ):
+            bad = copy.deepcopy(candidate)
+            mutate(bad)
+            with self.assertRaises(tool.ContractError):
+                tool.validate_contract(bad)
+
     def test_one_shared_exact_snapshot_identity_rejects_floats_and_mismatches(self):
         self.assertTrue(CONTRACT.is_file(), "shared NoMount contract is missing")
         data = json.loads(CONTRACT.read_text())
-        self.assertEqual(data, {"schema_version": 2, **EXPECTED_IDENTITY})
+        self.assertEqual(load_tool().LEGACY_CONTRACT, {"schema_version": 2, **HISTORICAL_IDENTITY})
         tool = load_tool()
         self.assertEqual(tool.load_contract(CONTRACT), data)
         for index, refresh_path in enumerate((
@@ -154,7 +166,7 @@ class NoMountContractTests(unittest.TestCase):
             self.assertIsNotNone(spec.loader)
             refresh = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(refresh)
-            self.assertEqual(refresh.NOMOUNT_IDENTITY, data)
+            self.assertEqual(refresh.nomount_identity(), data)
 
         for key, bad in (
             ("source_ref", "refs/heads/main"),
@@ -173,14 +185,15 @@ class NoMountContractTests(unittest.TestCase):
 
     def test_rejects_wrong_version_code_and_noncanonical_zip_paths(self):
         tool = load_tool()
-        prop = "id=nomount\nmetamodule=true\nversion=v2.0.0 (411-f7f7caa-dev)\nversionCode=999\n"
+        props = {**tool.load_contract(CONTRACT)["module_properties"], "versionCode": "0"}
+        prop = "\n".join(f"{k}={v}" for k, v in props.items()) + "\n"
         with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
             archive = pathlib.Path(directory) / "module.zip"
             write_module_zip(archive, prop)
             with self.assertRaises(tool.ContractError):
                 tool.validate_module_structure(archive)
             for name in ("bin//alias", "bin/./alias", "C:/escape"):
-                write_module_zip(archive, prop.replace("999", "410"), (name,))
+                write_module_zip(archive, prop, (name,))
                 with self.subTest(name=name), self.assertRaises(tool.ContractError):
                     tool.validate_module_structure(archive)
 
@@ -194,57 +207,38 @@ class NoMountContractTests(unittest.TestCase):
         )
         self.assertTrue(tool.calibration_is_stale(text))
         text = text.replace("forgejo-refresh-run-635-", "forgejo-refresh-run-900-")
-        self.assertFalse(tool.calibration_is_stale(text))
+        # A matching pair alone is not evidence of a known modern calibration.
+        self.assertEqual(tool.calibration_is_stale(text, nomount_approval={"nomount": tool.nomount_identity()}),
+                         tool.nomount_identity()["schema_version"] == 3)
+        if tool.nomount_identity()["schema_version"] == 3:
+            self.assertTrue(tool.calibration_is_stale(text, nomount_approval={}))
 
     def test_pending_label_binds_entire_nomount_contract(self):
         tool = load_tool()
-        identity = dict(tool.EXPECTED_CONTRACT)
+        identity = dict(tool.load_contract(CONTRACT))
         first = tool.pending_identity_label(identity)
         identity["module_asset_sha256"] = "f" * 64
         self.assertNotEqual(first, tool.pending_identity_label(identity))
 
-    def test_cached_asset_rejects_symlinks_corruption_and_existing_stage(self):
-        tool = load_tool()
-        contract = tool.load_contract(CONTRACT)
-        asset = pathlib.Path(os.environ["GKI_TEST_NOMOUNT_ASSET"])
-        tool.verify_module_asset(contract, asset)
-        with tempfile.TemporaryDirectory(dir=SCRATCH) as directory, mock.patch.dict(os.environ, GKI_NOMOUNT_CACHE_DIR=directory):
-            root = pathlib.Path(directory)
-            candidate = root / pathlib.Path(contract["module_asset_path"]).name
-            candidate.symlink_to(asset)
-            with self.assertRaises(tool.ContractError):
-                tool.cached_asset(contract)
-            candidate.unlink()
-            candidate.write_bytes(asset.read_bytes() + b"corruption")
-            with self.assertRaises(tool.ContractError):
-                tool.cached_asset(contract)
-            candidate.write_bytes(asset.read_bytes())
-            self.assertEqual(tool.cached_asset(contract), candidate)
-            destination = root / "stage"
-            tool.stage_module(contract, candidate, destination)
-            with zipfile.ZipFile(asset) as archive:
-                self.assertEqual((destination / "module.prop").read_bytes(), archive.read("module.prop"))
-            with self.assertRaises(tool.ContractError):
-                tool.stage_module(contract, candidate, destination)
 
     def test_contract_schema_and_provenance_binding_are_strict(self):
         tool = load_tool()
         with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
             path = pathlib.Path(directory) / "contract.json"
-            for key, value in (("schema_version", 2.0), ("module_asset_size", 245686.0),
-                               ("module_build", {**tool.EXPECTED_CONTRACT["module_build"], "artifact_id": 1}),
-                               ("module_properties", {**tool.EXPECTED_CONTRACT["module_properties"], "versionCode": "291"}),
+            for key, value in (("schema_version", float(tool.load_contract(CONTRACT)["schema_version"])), ("module_asset_size", float(tool.load_contract(CONTRACT)["module_asset_size"])),
+                               ("module_build", {**tool.load_contract(CONTRACT)["module_build"], "artifact_id": 0}),
+                               ("module_properties", {**tool.load_contract(CONTRACT)["module_properties"], "versionCode": "0"}),
                                ("unexpected", "field")):
-                path.write_text(json.dumps({**tool.EXPECTED_CONTRACT, key: value}))
+                path.write_text(json.dumps({**tool.load_contract(CONTRACT), key: value}))
                 with self.subTest(key=key), self.assertRaises(tool.ContractError):
                     tool.load_contract(path)
-            path.write_text(CONTRACT.read_text().replace('"schema_version": 2,', '"schema_version": 2, "schema_version": 2,'))
+            path.write_text(CONTRACT.read_text().replace('{', '{"schema_version": 0,', 1))
             with self.assertRaises(tool.ContractError):
                 tool.load_contract(path)
 
     def test_zip_rejects_crc_special_duplicate_and_missing_entries(self):
         tool = load_tool()
-        prop = "\n".join(f"{k}={v}" for k, v in tool.EXPECTED_CONTRACT["module_properties"].items())
+        prop = "\n".join(f"{k}={v}" for k, v in tool.load_contract(CONTRACT)["module_properties"].items())
         with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
             path = pathlib.Path(directory) / "module.zip"
             for file_type in (stat.S_IFLNK, stat.S_IFIFO, stat.S_IFCHR, stat.S_IFDIR):
@@ -291,7 +285,7 @@ class NoMountContractTests(unittest.TestCase):
         for dirty, flags in (("!! kernel/src/ignored.c\n", "H kernel/src/Makefile\n"),
                              ("", "h kernel/src/Makefile\n"), ("", "S kernel/src/Makefile\n")):
             with mock.patch.object(tool.subprocess, "check_output", side_effect=[
-                tool.EXPECTED_CONTRACT["commit"], tool.EXPECTED_CONTRACT["kernel_source_tree"], dirty, flags,
+                tool.load_contract(CONTRACT)["commit"], tool.load_contract(CONTRACT)["kernel_source_tree"], dirty, flags,
             ]) as command:
                 with self.assertRaises(tool.ContractError):
                     tool.source_git_identity(ROOT)
@@ -314,7 +308,7 @@ class NoMountContractTests(unittest.TestCase):
 
     def test_source_verifier_requires_exact_checkout_tree_symlink_and_unique_wiring(self):
         tool = load_tool()
-        contract = {"schema_version": 2, **EXPECTED_IDENTITY}
+        contract = tool.load_contract(CONTRACT)
         with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
             root = pathlib.Path(directory)
             repository = root / "NoMount"
@@ -358,7 +352,7 @@ class NoMountContractTests(unittest.TestCase):
                 with self.assertRaises(tool.ContractError):
                     tool.verify_source(contract, repository, fs.parent)
 
-    def test_requested_and_compiled_config_are_both_fail_closed_builtin_y(self):
+    def test_requested_and_compiled_config_follow_family_policy(self):
         inventory = INVENTORY.read_text()
         self.assertIn('"CONFIG_NOMOUNT"', inventory)
         self.assertIn("nomount_identity", inventory)
@@ -366,10 +360,19 @@ class NoMountContractTests(unittest.TestCase):
         for script in (BUILD_12, BUILD_15):
             text = script.read_text()
             with self.subTest(script=script.name):
-                self.assertIn("CONFIG_NOMOUNT=y", text)
+                if script == BUILD_12:
+                    self.assertIn("CONFIG_NOMOUNT=y", text)
                 self.assertIn("CONFIG_NOMOUNT", text)
         self.assertIn("assert_config_enabled \"$config_file\" CONFIG_NOMOUNT", BUILD_12.read_text())
         self.assertIn('"CONFIG_NOMOUNT=y",', BUILD_15.read_text())
+        self.assertIn("set_config CONFIG_NOMOUNT y", BUILD_15.read_text())
+
+    def test_disabled_nomount_requires_explicit_compiled_n(self):
+        tool = load_tool()
+        tool.verify_compiled_config({"CONFIG_NOMOUNT": "n"}, "n")
+        for value in ("y", "m", None):
+            with self.subTest(value=value), self.assertRaises(SystemExit):
+                tool.verify_compiled_config({"CONFIG_NOMOUNT": value} if value else {}, "n")
 
     def test_inventory_rejects_missing_or_modular_nomount_compiled_config(self):
         tool = load_tool()
@@ -392,11 +395,8 @@ class NoMountContractTests(unittest.TestCase):
 
     def test_module_archive_validation_is_crc_safe_path_and_metamodule_fail_closed(self):
         tool = load_tool()
-        good_prop = (
-            "id=nomount\nmetamodule=true\nname=NoMount\n"
-            "version=v2.0.0 (411-f7f7caa-dev)\nversionCode=411\nauthor=maxsteeel\n"
-            "description=test\n"
-        )
+        properties = tool.load_contract(CONTRACT)["module_properties"]
+        good_prop = "\n".join(f"{k}={v}" for k, v in properties.items()) + "\n"
         with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
             root = pathlib.Path(directory)
             good = root / "good.zip"
@@ -406,7 +406,7 @@ class NoMountContractTests(unittest.TestCase):
             cases = {
                 "unsafe": (good_prop, ("../escape",)),
                 "not-meta": (good_prop.replace("metamodule=true", "metamodule=false"), ()),
-                "wrong-version": (good_prop.replace("v2.0.0", "dev"), ()),
+                "wrong-version": (good_prop.replace(f"version={properties['version']}\n", f"version={properties['version']}-wrong\n"), ()),
                 "nested": (good_prop, ("NoMount-v2.0.0-release.zip",)),
             }
             for name, (prop, entries) in cases.items():
@@ -429,14 +429,26 @@ class NoMountContractTests(unittest.TestCase):
                 "EXPECTED_NORMALIZED_CONFIG_SHA256",
             )
         }
-        if refresh12.calibration_is_pending(build12):
+        plan_path12 = ROOT / "reproducibility/latest-component-refresh.json"
+        plan12 = json.loads(plan_path12.read_text())
+        current_pending12 = refresh12.calibration_is_pending(build12)
+        historical_pending12 = (
+            refresh12.calibration_is_stale(build12)
+            and refresh12.pending_calibration_matches_plan(build12, plan12)
+        )
+        if current_pending12 or historical_pending12:
             self.assertEqual(set(expected12.values()), {ZERO_SHA256})
-            self.assertEqual(
-                refresh12.one_assignment(
-                    build12, "CONFIG_HASH_CALIBRATION_SOURCE"
-                ),
-                refresh12.pending_calibration_source(build12),
-            )
+            if current_pending12:
+                self.assertEqual(
+                    refresh12.one_assignment(build12, "CONFIG_HASH_CALIBRATION_SOURCE"),
+                    refresh12.pending_calibration_source(build12),
+                )
+            else:
+                refresh12.validate_refresh_approval_evidence(
+                    json.loads((ROOT / "reproducibility/latest-component-refresh-approval.json").read_text()),
+                    plan12, plan_path=plan_path12, build_text=build12,
+                    pending_approval=refresh12.pending_refresh_approval(plan12),
+                )
         else:
             for value in expected12.values():
                 self.assertRegex(value, r"\A[0-9a-f]{64}\Z")
@@ -469,17 +481,29 @@ class NoMountContractTests(unittest.TestCase):
                 "source": refresh15.pending_calibration_source(target15),
             })
         elif state == "stale":
-            self.assertEqual(
-                calibration.get("recalibration_request"),
-                refresh15.BUILD_CONTRACT_RECALIBRATION_REQUEST,
-            )
-            frozen_target = copy.deepcopy(target15)
-            frozen_target["candidate_calibration"].pop("recalibration_request")
-            self.assertEqual(refresh15.calibration_state(frozen_target), "frozen")
-            approval = json.loads(
-                (ROOT / "reproducibility/android15-6.6-component-refresh-approval.json").read_text()
-            )
-            self.assert_android15_frozen_calibration(frozen_target, approval)
+            plan_path = ROOT / "reproducibility/android15-6.6-component-refresh.json"
+            own_plan = json.loads(plan_path.read_text())
+            pair = refresh15.reviewed_nomount(own_plan)
+            refresh15.committed_component_contract(own_plan, target15)
+            retained_target = copy.deepcopy(target15)
+            # Validate the complete request/evidence tuple before removing the
+            # lifecycle marker to check the independently retained calibration.
+            request = retained_target["candidate_calibration"].get("recalibration_request")
+            if request is not None:
+                self.assertEqual(refresh15.calibration_state(retained_target, pair), "stale")
+                retained_target["candidate_calibration"].pop("recalibration_request")
+            else:
+                self.assertNotEqual(pair, refresh15.nomount_identity())
+            retained_state = refresh15.calibration_state(retained_target, pair)
+            if retained_state == "pending":
+                self.assertEqual(retained_target["candidate_calibration"]["source"],
+                                 refresh15.pending_calibration_source(retained_target, pair))
+            else:
+                self.assertEqual(retained_state, "frozen")
+                approval = json.loads(
+                    (ROOT / "reproducibility/android15-6.6-component-refresh-approval.json").read_text()
+                )
+                self.assert_android15_frozen_calibration(retained_target, approval, pair=pair)
         else:
             self.assertEqual(state, "frozen")
             approval = None
@@ -492,10 +516,66 @@ class NoMountContractTests(unittest.TestCase):
                 )
             self.assert_android15_frozen_calibration(target15, approval)
 
+    def test_android15_wild_identity_recalibration_lifecycle_is_fail_closed(self):
+        refresh = load_refresh15_tool()
+        target = json.loads((ROOT / ".github/config/android15-6.6.json").read_text())
+        pair = refresh.nomount_identity()
+        # Fixed historical evidence keeps this regression valid after apply/freeze.
+        target["candidate_calibration"] = {
+            "expected_compiled_config_sha256": "a" * 64,
+            "observed_normal_image_sha256": "b" * 64,
+            "source": "forgejo-refresh-run-709-commit-5b767a9c58d19c2ddaaad4e6734bc4c83d006c10",
+            "recalibration_request": "android15-6.6-wild-default-identity-v1",
+        }
+        original = copy.deepcopy(target)
+        self.assertEqual(refresh.calibration_state(target, pair), "stale")
+        self.assertEqual(target, original)
+        for field, value in (
+            ("recalibration_request", "android15-6.6-unknown-v1"),
+            ("expected_compiled_config_sha256", ZERO_SHA256),
+            ("observed_normal_image_sha256", ZERO_SHA256),
+            ("source", refresh.pending_calibration_source(target, pair)),
+        ):
+            broken = copy.deepcopy(target)
+            broken["candidate_calibration"][field] = value
+            with self.subTest(field=field), self.assertRaises(refresh.RefreshError):
+                refresh.calibration_state(broken, pair)
+        target["candidate_calibration"].pop("recalibration_request")
+        self.assertEqual(refresh.calibration_state(target, pair), "frozen")
+        target["candidate_calibration"]["build_epoch"] = refresh.refresh_source_contract.gki.wild_build_epoch(target)
+        self.assertEqual(refresh.calibration_state(target, pair), "frozen")
+        target["candidate_calibration"]["build_epoch"] += 1
+        with self.assertRaises(refresh.RefreshError):
+            refresh.calibration_state(target, pair)
+        target["candidate_calibration"] = {
+            "expected_compiled_config_sha256": ZERO_SHA256,
+            "observed_normal_image_sha256": ZERO_SHA256,
+            "source": refresh.pending_calibration_source(target, pair),
+        }
+        self.assertEqual(refresh.calibration_state(target, pair), "pending")
+        target["candidate_calibration"]["recalibration_request"] = original["candidate_calibration"]["recalibration_request"]
+        with self.assertRaises(refresh.RefreshError):
+            refresh.calibration_state(target, pair)
+
     def assert_android12_frozen_calibration_source(self, source, approval):
         if re.fullmatch(HISTORICAL_ANDROID12_CALIBRATION_SOURCE, source):
             return
-        self.assertEqual(set(approval), FROZEN_ANDROID12_APPROVAL_FIELDS)
+        if approval.get("status") == "calibration-carried-forward-unconsumed-kernel-patches":
+            refresh12 = load_refresh12_tool()
+            plan_path = ROOT / "reproducibility/latest-component-refresh.json"
+            plan = json.loads(plan_path.read_text())
+            self.assertEqual(source, approval.get("calibration_source"))
+            refresh12.validate_refresh_approval_evidence(
+                approval, plan, plan_path=plan_path, build_text=BUILD_12.read_text(),
+                pending_approval=refresh12.pending_refresh_approval(plan),
+            )
+            return
+        self.assertEqual(
+            set(approval),
+            FROZEN_ANDROID12_APPROVAL_FIELDS | ({"nomount"} if "nomount" in approval else set()),
+        )
+        if "nomount" in approval:
+            load_tool().validate_contract(approval["nomount"])
         forgejo_run_id = approval.get("forgejo_run_id")
         candidate_commit = approval.get("candidate_repository_commit")
         self.assertIs(type(forgejo_run_id), int)
@@ -507,17 +587,26 @@ class NoMountContractTests(unittest.TestCase):
             f"forgejo-refresh-run-{forgejo_run_id}-commit-{candidate_commit}",
         )
 
-    def assert_android15_frozen_calibration(self, target, approval):
+    def assert_android15_frozen_calibration(self, target, approval, *, pair=None):
         calibration = target.get("candidate_calibration")
         self.assertIsInstance(calibration, dict)
         if calibration == HISTORICAL_ANDROID15_CALIBRATION:
             return
 
+        # Production freeze retains the validated build epoch; historical
+        # approvals legitimately predate that field.
+        if "build_epoch" in calibration:
+            refresh = load_refresh15_tool()
+            try:
+                self.assertEqual(refresh.calibration_state(
+                    target, refresh.nomount_identity() if pair is None else pair), "frozen")
+            except refresh.RefreshError as error:
+                self.fail(str(error))
         self.assertEqual(set(calibration), {
             "expected_compiled_config_sha256",
             "observed_normal_image_sha256",
             "source",
-        })
+        } | ({"build_epoch"} if "build_epoch" in calibration else set()))
         for field in (
             "expected_compiled_config_sha256",
             "observed_normal_image_sha256",
@@ -528,7 +617,10 @@ class NoMountContractTests(unittest.TestCase):
             self.assertNotEqual(value, ZERO_SHA256)
 
         self.assertIsInstance(approval, dict)
-        self.assertEqual(set(approval), FROZEN_ANDROID15_APPROVAL_FIELDS)
+        expected_fields = FROZEN_ANDROID15_APPROVAL_FIELDS | ({"nomount"} if "nomount" in approval else set())
+        self.assertEqual(set(approval), expected_fields)
+        if "nomount" in approval:
+            self.assertEqual(approval["nomount"], load_tool().load_contract(CONTRACT) if pair is None else pair)
         self.assertEqual(approval.get("schema_version"), 1)
         approving_actor = approval.get("approving_actor")
         forgejo_run_id = approval.get("forgejo_run_id")

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "compiled-config-inventory.py"
@@ -21,6 +22,10 @@ if SPEC is None or SPEC.loader is None:
     raise AssertionError("compiled config inventory tool is not importable")
 inventory_tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(inventory_tool)
+
+
+def generated_release(target):
+    return target["build_identity"]["kernel_release"]
 
 
 def image_with_config(config: str) -> bytes:
@@ -40,7 +45,7 @@ def wild_full_config(exclude=()) -> str:
         for symbol in inventory_tool.WILD_FULL_DISABLED_SYMBOLS
         if symbol not in excluded
     )
-    return builtins + disabled
+    return builtins + disabled + 'CONFIG_LOCALVERSION="-4k"\nCONFIG_ARM64_4K_PAGES=y\n'
 
 
 class CompiledConfigInventoryTests(unittest.TestCase):
@@ -62,7 +67,26 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         source.parent.mkdir(parents=True)
         markers = target["droidspaces_contract"]["source_capabilities"]["devpts_newinstance"]["required_unique_markers"]
         source.write_text("\n".join(markers.values()) + "\n")
+        (source_root / "Makefile").write_text(
+            f"VERSION = 6\nPATCHLEVEL = 6\nSUBLEVEL = {target['sublevel']}\nEXTRAVERSION =\n")
+        (source_root / "build.config.common").write_text("BRANCH=android15-6.6\nKMI_GENERATION=8\n")
         return source_root
+
+    def invoke_target(self, image, output, repository_commit, source_root, git_status=""):
+        # Mock only the Git transport; exercise source, config and banner validation.
+        def git(command, **kwargs):
+            if command[3:] == ["rev-parse", "HEAD"]:
+                return "b" * 40 + "\n"
+            if command[3:] == ["status", "--porcelain", "--untracked-files=no"]:
+                return git_status
+            raise AssertionError(command)
+        with mock.patch.object(inventory_tool.gki_6_6_contract.subprocess, "check_output", side_effect=git), \
+                mock.patch.object(sys, "argv", [str(TOOL), str(image), str(output), str(TARGET), repository_commit, str(source_root)]), \
+                mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "1788582000"}):
+            try:
+                return subprocess.CompletedProcess([], inventory_tool.main(), "", "")
+            except (SystemExit, RuntimeError) as error:
+                return subprocess.CompletedProcess([], 1, "", str(error))
 
     def banner_image(self, *banners):
         image = WORK / "Image"
@@ -70,6 +94,16 @@ class CompiledConfigInventoryTests(unittest.TestCase):
             f"Linux version {banner}".encode() for banner in banners
         ) + b"\0suffix")
         return image
+
+    def test_diagnostic_policy_requires_explicit_disabled_ikconfig(self):
+        base = wild_full_config({"CONFIG_NOMOUNT"})
+        values = inventory_tool.parse_symbols(base + "# CONFIG_NOMOUNT is not set\n")
+        audit = inventory_tool.validate_wild_full_contract(values, "n")
+        self.assertEqual(audit["observed_disabled"], {"CONFIG_NOMOUNT": "n"})
+        self.assertNotIn("CONFIG_NOMOUNT", audit["required_builtin_symbols"])
+        for line in ("", "CONFIG_NOMOUNT=y\n", "CONFIG_NOMOUNT=m\n"):
+            with self.subTest(line=line), self.assertRaises(SystemExit):
+                inventory_tool.validate_wild_full_contract(inventory_tool.parse_symbols(base + line), "n")
 
     def test_extract_banner_accepts_repeated_identical_full_banner(self):
         expected = "6.6.142-android15-8-gki"
@@ -211,23 +245,15 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         self.assertEqual(audit["pstore"]["compiled_state"], "incomplete")
         self.assertEqual(audit["pstore"]["runtime_state"], "not-tested")
 
-    def test_nomount_overlap_contract_requires_open_redirect_disabled(self):
-        values = {
-            symbol: "y" for symbol in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS
-        }
-        values["CONFIG_KSU_SUSFS_OPEN_REDIRECT"] = "n"
+    def test_nomount_contract_requires_open_redirect_builtin(self):
+        values = {symbol: "y" for symbol in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS}
         contract = inventory_tool.validate_wild_full_contract(values)
-        self.assertEqual(
-            contract["required_disabled_symbols"],
-            ["CONFIG_KSU_SUSFS_OPEN_REDIRECT"],
-        )
-        self.assertEqual(
-            contract["observed_disabled"],
-            {"CONFIG_KSU_SUSFS_OPEN_REDIRECT": "n"},
-        )
-        values["CONFIG_KSU_SUSFS_OPEN_REDIRECT"] = "y"
-        with self.assertRaisesRegex(SystemExit, "must be disabled"):
-            inventory_tool.validate_wild_full_contract(values)
+        self.assertIn("CONFIG_KSU_SUSFS_OPEN_REDIRECT", contract["required_builtin_symbols"])
+        self.assertEqual(contract["required_disabled_symbols"], [])
+        for value in ("n", "m", "absent"):
+            values["CONFIG_KSU_SUSFS_OPEN_REDIRECT"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "built-in"):
+                inventory_tool.validate_wild_full_contract(values)
 
     def test_image_emits_human_readable_selected_symbols(self):
         config = wild_full_config() + (
@@ -283,19 +309,14 @@ class CompiledConfigInventoryTests(unittest.TestCase):
             f"{symbol}=y\n" for symbol in symbols
             if symbol not in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS
         )
-        banner = f'Linux version {target["build_identity"]["kernel_release"]} (builder@host) ({target["official_toolchain"]["clang_version"]}) #1 SMP PREEMPT\0'.encode()
+        banner = f'Linux version {generated_release(target)} (builder@host) ({target["official_toolchain"]["clang_version"]}) #1 SMP PREEMPT Sat Sep  5 04:20:00 UTC 2026\0'.encode()
         image = WORK / "Image"
         output = WORK / "inventory.json"
         image.write_bytes(b"image\0" + banner + image_with_config(compiled))
         repository_commit = "a" * 40
         source_root = self.source_tree(target)
 
-        subprocess.run(
-            [sys.executable, str(TOOL), str(image), str(output),
-             str(TARGET), repository_commit, str(source_root)],
-            check=True,
-            cwd=REPO,
-        )
+        self.assertEqual(self.invoke_target(image, output, repository_commit, source_root).returncode, 0)
 
         actual = json.loads(output.read_text())
         self.assertEqual(actual["observed_compiled_config"], {symbol: "y" for symbol in symbols})
@@ -317,14 +338,43 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         self.assertEqual(identity["official_toolchain"], target["official_toolchain"])
         self.assertEqual(identity["lto_mode"], "full")
         self.assertEqual(identity["page_size_kib"], 4)
-        self.assertEqual(actual["kernel_release"], target["build_identity"]["kernel_release"])
+        self.assertEqual(actual["kernel_release"], generated_release(target))
         self.assertIn(target["official_toolchain"]["clang_version"], actual["kernel_banner"])
-        self.assertIsNone(actual["compiler_identity"]["android_revision"])
-        self.assertEqual(actual["compiler_identity"]["llvm_commit"], "3dea0aa8f4607888d0c32cd7a691d8090b1b73c7")
-        self.assertEqual(actual["compiler_identity"]["expected_toolchain_name"], "zyc-clang-18.0.0git-20240124")
+        self.assertEqual(actual["compiler_identity"]["android_revision"], "r510928")
+        self.assertEqual(actual["compiler_identity"]["llvm_commit"], "477610d4d0d988e69dbc3fae4fe86bff3f07f2b5")
+        self.assertEqual(actual["compiler_identity"]["expected_toolchain_name"], "clang-r510928")
         self.assertEqual(actual["compiler_identity"]["verification"], "matched")
         for key, value in target["build_identity"].items():
             self.assertEqual(identity[key], value)
+
+    def test_target_inventory_rejects_source_integrity_mismatches(self):
+        target = json.loads(TARGET.read_text())
+        compiled = wild_full_config() + "".join(
+            f"{symbol}=y\n" for group in target["droidspaces_contract"]["config_groups"].values()
+            for symbol in group if symbol not in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS
+        )
+        banner = f'Linux version {generated_release(target)} (builder@host) ({target["official_toolchain"]["clang_version"]}) #1 SMP PREEMPT Sat Sep  5 04:20:00 UTC 2026\0'.encode()
+        image, output = WORK / "Image", WORK / "inventory.json"
+        image.write_bytes(banner + image_with_config(compiled))
+        source_root = self.source_tree(target)
+        for path, old, new, status, error in (
+            ('Makefile', 'VERSION = 6', 'VERSION = 5', '', 'kernel version'),
+            ('Makefile', 'PATCHLEVEL = 6', 'PATCHLEVEL = 7', '', 'kernel version'),
+            ('Makefile', f"SUBLEVEL = {target['sublevel']}", 'SUBLEVEL = 0', '', 'kernel version'),
+            ('Makefile', 'EXTRAVERSION =', 'EXTRAVERSION = -custom', '', 'EXTRAVERSION'),
+            ('build.config.common', 'android15', 'android14', '', 'Android/KMI'),
+            ('build.config.common', '=8', '=9', '', 'Android/KMI'),
+            ('Makefile', '', '', ' M Makefile', 'source is dirty'),
+        ):
+            with self.subTest(path=path, new=new, status=status):
+                source_file = source_root / path
+                original = source_file.read_text()
+                source_file.write_text(original.replace(old, new))
+                result = self.invoke_target(image, output, "a" * 40, source_root, status)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+                self.assertFalse(output.exists())
+                source_file.write_text(original)
 
     def test_target_inventory_rejects_wrong_embedded_compiler(self):
         target = json.loads(TARGET.read_text())
@@ -338,23 +388,16 @@ class CompiledConfigInventoryTests(unittest.TestCase):
             if symbol not in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS
         )
         wrong = (
-            f'Linux version {target["build_identity"]["kernel_release"]} '
+            f'Linux version {generated_release(target)} '
             "(builder@host) (Android (13290119, based on r547379) "
-            "clang version 20.0.0) #1 SMP\0"
+            "clang version 20.0.0) #1 SMP Sat Sep  5 04:20:00 UTC 2026\0"
         ).encode()
         image = WORK / "Image"
         output = WORK / "inventory.json"
         image.write_bytes(wrong + image_with_config(compiled))
         source_root = self.source_tree(target)
 
-        result = subprocess.run(
-            [sys.executable, str(TOOL), str(image), str(output),
-             str(TARGET), "a" * 40, str(source_root)],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
+        result = self.invoke_target(image, output, "a" * 40, source_root)
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("embedded compiler identity mismatch", result.stderr)
@@ -393,19 +436,12 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         ) + f"# {missing} is not set\n"
         image = WORK / "Image"
         output = WORK / "inventory.json"
-        banner = f'Linux version {target["build_identity"]["kernel_release"]} (builder@host) (clang) #1\0'.encode()
+        banner = f'Linux version {generated_release(target)} (builder@host) (clang) #1\0'.encode()
         payload = banner + image_with_config(compiled)
         image.write_bytes(payload)
         source_root = self.source_tree(target)
 
-        result = subprocess.run(
-            [sys.executable, str(TOOL), str(image), str(output),
-             str(TARGET), "a" * 40, str(source_root)],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
+        result = self.invoke_target(image, output, "a" * 40, source_root)
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(f"compiled config is not built-in y: {missing}=n", result.stderr)
@@ -422,23 +458,16 @@ class CompiledConfigInventoryTests(unittest.TestCase):
             f"{symbol}=y\n" for symbol in symbols
             if symbol not in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS
         )
-        bad = b"Linux version 6.6.142-arbitrary (builder@host) (clang) #1\0"
+        bad = b"Linux version 6.6.142-arbitrary (builder@host) (clang) #1 Sat Sep  5 04:20:00 UTC 2026\0"
         image = WORK / "Image"
         output = WORK / "inventory.json"
         image.write_bytes(bad + image_with_config(compiled))
         source_root = self.source_tree(target)
 
-        result = subprocess.run(
-            [sys.executable, str(TOOL), str(image), str(output),
-             str(TARGET), "a" * 40, str(source_root)],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
+        result = self.invoke_target(image, output, "a" * 40, source_root)
 
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("embedded kernel release mismatch", result.stderr)
+        self.assertIn("kernel release does not match Wild identity", result.stderr)
         self.assertFalse(output.exists())
 
     def test_target_inventory_fails_closed_when_source_capability_is_absent(self):
@@ -453,9 +482,9 @@ class CompiledConfigInventoryTests(unittest.TestCase):
             if symbol not in inventory_tool.WILD_FULL_BUILTIN_SYMBOLS
         )
         banner = (
-            f'Linux version {target["build_identity"]["kernel_release"]} '
+            f'Linux version {generated_release(target)} '
             f'(builder@host) ({target["official_toolchain"]["clang_version"]}) '
-            '#1 SMP PREEMPT\0'
+            '#1 SMP PREEMPT Sat Sep  5 04:20:00 UTC 2026\0'
         ).encode()
         image = WORK / "Image"
         output = WORK / "inventory.json"
@@ -464,14 +493,7 @@ class CompiledConfigInventoryTests(unittest.TestCase):
         source = source_root / target["droidspaces_contract"]["source_capabilities"]["devpts_newinstance"]["path"]
         source.write_text(source.read_text().replace("case Opt_newinstance:", "", 1))
 
-        result = subprocess.run(
-            [sys.executable, str(TOOL), str(image), str(output),
-             str(TARGET), "a" * 40, str(source_root)],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=REPO,
-        )
+        result = self.invoke_target(image, output, "a" * 40, source_root)
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("mount_option_handler", result.stderr)

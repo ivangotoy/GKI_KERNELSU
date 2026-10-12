@@ -7,6 +7,11 @@ import textwrap
 import unittest
 
 
+try:
+    from tests import _disk_scratch
+except ModuleNotFoundError:
+    import _disk_scratch
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEST_TMP_ROOT = pathlib.Path(
     os.environ.get("GKI_TEST_TMPDIR", pathlib.Path.home() / ".cache/gki-patch-reject-tests")
@@ -14,6 +19,18 @@ TEST_TMP_ROOT = pathlib.Path(
 TEST_TMP_ROOT.mkdir(parents=True, exist_ok=True)
 COLLECTOR = ROOT / ".github/actions/scan-patch-rejects/scan.sh"
 ACTION = ROOT / ".github/actions/scan-patch-rejects/action.yml"
+FAMILIES = {
+    "android12": {
+        "scan_root": "$BUILD_DIR",
+        "build_script": ROOT / "build-gki-5.10.sh",
+        "sandbox": ROOT / "tools/run-gki-5.10-sandbox.sh",
+    },
+    "android15": {
+        "scan_root": "$BUILD_ROOT",
+        "build_script": ROOT / "build-gki-6.6.sh",
+        "sandbox": ROOT / "tools/run-gki-6.6-sandbox.sh",
+    },
+}
 
 
 class PatchRejectCollectorTests(unittest.TestCase):
@@ -65,8 +82,7 @@ class PatchRejectCollectorTests(unittest.TestCase):
                 capture_output=True,
             )
             self.assertEqual(result.stdout.strip(), "0")
-            self.assertTrue(output.is_dir())
-            self.assertEqual(list(output.iterdir()), [])
+            self.assertFalse(output.exists())
 
     def test_legacy_filter_can_ignore_only_i2c_nomadik_rejects(self):
         with tempfile.TemporaryDirectory(dir=TEST_TMP_ROOT) as directory:
@@ -87,6 +103,39 @@ class PatchRejectCollectorTests(unittest.TestCase):
             self.assertEqual(result.stdout.strip(), "0")
             self.assertEqual(list(output.iterdir()), [])
 
+
+class PatchRejectWorkflowContractTests(unittest.TestCase):
+
+
+
+    def test_both_sandboxes_bind_a_disk_backed_reject_staging_directory(self):
+        for expected in FAMILIES.values():
+            with self.subTest(sandbox=expected["sandbox"].name):
+                text = expected["sandbox"].read_text()
+                self.assertIn("GKI_PATCH_REJECTS_ROOT", text)
+                self.assertIn("/review/patch-rejects", text)
+                self.assertIn("--setenv GKI_PATCH_REJECTS_DIR", text)
+                self.assertIn("PATCH_REJECT_ARGS", text)
+
+    def test_both_build_cleanup_traps_collect_before_deleting_and_preserve_status(self):
+        for expected in FAMILIES.values():
+            with self.subTest(script=expected["build_script"].name):
+                text = expected["build_script"].read_text()
+                start = text.index("cleanup")
+                end = text.index("\n}\n", start)
+                cleanup = text[start:end]
+                self.assertIn("local rc=$?", cleanup)
+                self.assertIn("GKI_PATCH_REJECTS_DIR", cleanup)
+                self.assertIn("scan-patch-rejects/scan.sh", cleanup)
+                self.assertIn(
+                    f'"{expected["scan_root"]}" "$GKI_PATCH_REJECTS_DIR"',
+                    cleanup,
+                )
+                self.assertLess(
+                    cleanup.index("scan-patch-rejects/scan.sh"),
+                    cleanup.index("rm -rf --"),
+                )
+                self.assertIn('return "$rc"', cleanup)
 
 
 if __name__ == "__main__":
