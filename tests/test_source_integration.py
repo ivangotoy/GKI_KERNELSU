@@ -22,6 +22,8 @@ CURRENT_SHA = '2a5ad715dfa84bcfb1b2c5e44ddb911273b5d54f5440518b04c7e1439e894e0c'
 
 
 def adapter_fixture(root, legacy=False, current=False):
+    from tests.bakasu_source_fixture import prepare_source
+    prepare_source(root)
     path = os.environ.get('GKI_SOURCE_CONTEXT_INPUT', SNAPSHOT)
     data = json.loads(gzip.decompress(pathlib.Path(path).read_bytes()))
     raw = data['legacy_patch' if legacy else 'current_patch' if current else 'patch'].encode()
@@ -242,6 +244,7 @@ class SourceBoundaryTests(unittest.TestCase):
                 self.assertEqual(common, [dict(path='common', commit=commit,
                     url='https://android.googlesource.com/kernel/common')])
 
+    pass
 
 
 class AdapterEvidenceTests(unittest.TestCase):
@@ -250,6 +253,8 @@ class AdapterEvidenceTests(unittest.TestCase):
         for legacy, current in ((False, False), (True, False), (False, True)):
             with self.subTest(legacy=legacy, current=current), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
+                from tests.bakasu_producer_fixture import historical_workspace
+                workspace = historical_workspace(root)
                 raw, original, record = adapter_fixture(root, legacy, current)
                 self.assertEqual(record['mode'], 'unchanged' if legacy else 'adapted')
                 adapted = (root / 'susfs-source-context.patch').read_bytes()
@@ -257,26 +262,25 @@ class AdapterEvidenceTests(unittest.TestCase):
                 profile = json.loads((ROOT / '.github/config/android15-6.6.json').read_text())
                 real_output = subprocess.check_output
                 def git_objects(command, **kwargs):
+                    if command == ['git', '-C', str(workspace), 'rev-parse', 'HEAD']:
+                        return 'b' * 40 + '\n'
                     if command[-1].endswith(':' + context.PATCH_PATH):
                         return raw
                     if command[-1].endswith(':fs/super.c'):
                         return original
                     return real_output(command, **kwargs)
-                from tests.official_freshness_fixture import evidence
-                from tools import kernelsu_official_freshness as official
-                freshness = root / 'freshness.json'
-                proof = evidence(*official.workspace_tuple(ROOT, 'android15'))
-                freshness.write_text(json.dumps({p: proof for p in ('pre_build', 'post_compile', 'pre_package')}))
                 image = root / 'Image'
                 image.write_bytes(b'synthetic payload; no compilation')
                 with mock.patch.object(context.subprocess, 'check_output', side_effect=git_objects):
-                    result = archive.provenance('android15', ROOT, image, root, freshness)
+                    phases = root / 'bakasu-pin-integrity.json'
+                    data = json.loads(phases.read_text()); data['phases'] = ['pre_build', 'post_compile', 'pre_package']; phases.write_text(json.dumps(data))
+                    result = archive.provenance('android15', workspace, image, root, phases)
                     self.assertEqual(result['susfs_source_context'], record)
                     for key in record:
                         bad = dict(record, **{key: 'tampered'})
                         (root / 'susfs-source-context.json').write_text(json.dumps(bad))
                         with self.subTest(key=key), self.assertRaises(context.ContextError):
-                            archive.provenance('android15', ROOT, image, root, freshness)
+                            archive.provenance('android15', workspace, image, root, phases)
                     (root / 'susfs-source-context.json').write_text(json.dumps(record))
                     (root / 'susfs-source-context.patch').write_bytes(adapted + b'tampered')
                     with self.assertRaises(context.ContextError):
@@ -295,12 +299,17 @@ class AdapterEvidenceTests(unittest.TestCase):
         program = script.split('python3 - "$REPO_ROOT/tools" "$BUILD_ROOT" "$ANYKERNEL_DIR/gki-provenance.json" <<\'PY\'\n', 1)[1].split('\nPY', 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
+            from tests.bakasu_producer_fixture import historical_workspace
+            workspace = historical_workspace(root)
+            (workspace / 'tools').mkdir()
             raw, original, record = adapter_fixture(root)
             image = root / 'archive.json'
-            phases = {phase: {"fixture": "synthetic freshness"} for phase in ("pre_build", "post_compile", "pre_package")}
+            from tools import bakasu_contract
+            phases = dict(schema_version=1, policy='frozen-immutable-pins', identity=bakasu_contract.identity(),
+                          phases=['pre_build', 'post_compile', 'pre_package'])
             freshness = root / 'freshness.json'
             freshness.write_text(json.dumps(phases))
-            image.write_text(json.dumps(dict(susfs_source_context=record, official_kernel_freshness=phases)))
+            image.write_text(json.dumps(dict(susfs_source_context=record, root_pin_integrity=phases)))
             config = {key: {} for key in re.findall(r'compiled_inventory\["([^"\n]+)"\]', program)}
             config['susfs_compiled_identity'] = dict(version='fixture')
             config['nomount_identity'] = {}
@@ -312,7 +321,7 @@ class AdapterEvidenceTests(unittest.TestCase):
             env = {key: '1' for key in re.findall(r'os.environ\["([^"\n]+)"\]', program)}
             env.update(OUTPUT_CONFIG=str(compiled), OUTPUT_ZIP=str(archive),
                        OUTPUT_PROVENANCE=str(root / 'external.json'), SUSFS_COMMIT='a' * 40,
-                       SELECTED_HEAD_COMMIT='b' * 40, KSUN_FRESHNESS_FILE=str(freshness))
+                       SELECTED_HEAD_COMMIT='b' * 40, BAKASU_INTEGRITY_FILE=str(freshness))
             real_output = subprocess.check_output
             def git_objects(command, **kwargs):
                 if command[-1].endswith(':' + context.PATCH_PATH): return raw
@@ -320,14 +329,19 @@ class AdapterEvidenceTests(unittest.TestCase):
                 return real_output(command, **kwargs)
             # Module imports by the production heredoc must use the same real validator.
             with mock.patch.dict(sys.modules, susfs_source_context=context), \
-                 mock.patch.object(sys, 'argv', ['-', str(ROOT / 'tools'), str(root), str(image)]), \
+                 mock.patch('tools.susfs_read_context.verify', return_value={'fixture': 'read-boundary'}) as read_verify, \
+                 mock.patch.dict(sys.modules, susfs_read_context=__import__('tools.susfs_read_context', fromlist=['verify'])), \
+                 mock.patch.object(sys, 'argv', ['-', str(workspace / 'tools'), str(root), str(image)]), \
                  mock.patch.dict(os.environ, env), \
                  mock.patch.object(context.subprocess, 'check_output', side_effect=git_objects):
                 exec(compile(program, 'production-external-provenance', 'exec'), {})
             result = json.loads((root / 'external.json').read_text())
             self.assertEqual(result['dependencies']['susfs_source_context'], record)
+            self.assertEqual(result['dependencies']['susfs_read_context'], {'fixture': 'read-boundary'})
+            read_verify.assert_called_once()
             self.assertEqual((root / 'susfs4ksu' / context.PATCH_PATH).read_bytes(), raw)
 
+    pass
 
 
 class LegacySourceConfigTests(unittest.TestCase):
@@ -353,3 +367,7 @@ class LegacySourceConfigTests(unittest.TestCase):
                 if fault == 'none':
                     self.assertIn('/fixture-clang/bin', (common / 'build.config.common').read_text())
                     self.assertEqual((common / 'build.config.gki').read_text(), 'DEFCONFIG=gki_defconfig\nPOST_DEFCONFIG_CMDS=""\n\n')
+
+
+class NormalAdapterRetentionTests(unittest.TestCase):
+    pass

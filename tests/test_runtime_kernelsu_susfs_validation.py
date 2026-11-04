@@ -6,16 +6,27 @@ import os
 import pathlib
 import shutil
 import unittest
+import copy
+import sys
+from unittest import mock
+
+try:
+    from tests import _disk_scratch
+except ModuleNotFoundError:
+    import _disk_scratch
+from tools import bakasu_contract
+from tests.bakasu_producer_fixture import historical_workspace
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "runtime-kernelsu-susfs-validation.py"
-WORK = pathlib.Path(os.environ.get("TMPDIR", REPO / "tests")) / f"runtime-ksu-susfs-test-{os.getpid()}"
+WORK = _disk_scratch.ROOT / f"runtime-ksu-susfs-test-{os.getpid()}"
 
 SPEC = importlib.util.spec_from_file_location("runtime_validation", TOOL)
 if SPEC is None or SPEC.loader is None:
     raise AssertionError("runtime validation tool is not importable")
 runtime_tool = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(runtime_tool)
+with mock.patch.object(sys, "path", [str(REPO / "tools"), *sys.path]):
+    SPEC.loader.exec_module(runtime_tool)
 
 BOOT_ID = "22222222-2222-2222-2222-222222222222"
 OLD_BOOT_ID = "11111111-1111-1111-1111-111111111111"
@@ -36,6 +47,15 @@ class RuntimeKernelSUSUSFSValidationTests(unittest.TestCase):
                 shutil.rmtree(path)
             else:
                 path.unlink()
+        # Historical provenance and captures own their workspace identity even
+        # when the enclosing refresh gate has applied a newer BakaSU selection.
+        workspace = WORK / "historical-workspace"
+        workspace.mkdir()
+        historical_workspace(workspace)
+        patch = mock.patch.object(runtime_tool, "__file__",
+                                  str(workspace / "tools/runtime.py"))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def evidence(self, modern=False):
         compiled = WORK / "compiled.json"
@@ -52,8 +72,8 @@ class RuntimeKernelSUSUSFSValidationTests(unittest.TestCase):
                 "normal_image_sha256": "b" * 64,
                 "build_identity": {"kernel_release": release},
                 "dependencies": {
-                    "kernelsu_version": 33250,
-                    "kernelsu_tag": "v3.3.0",
+                    "kernelsu_version": bakasu_contract.identity()["version"],
+                    "kernelsu_tag": bakasu_contract.identity()["tag"],
                     "susfs_version": "v2.2.0",
                 },
             }
@@ -62,12 +82,30 @@ class RuntimeKernelSUSUSFSValidationTests(unittest.TestCase):
                 "payloads": {"Image": {"sha256": "b" * 64}},
                 "embedded_versions": {"Image": release},
                 "component_identities": {
-                    "KernelSU-Next": {"version_code": 33250, "version_tag": "v3.3.0"},
+                    "BakaSU": {"identity": bakasu_contract.identity()},
                     "SUSFS": {"version": "v2.2.0"},
                 },
             }
+        payload["root_pin_integrity"] = {"identity": bakasu_contract.identity()}
         provenance.write_text(json.dumps(payload))
         return compiled, provenance
+
+    def test_both_families_reject_wrong_or_missing_baka_identity(self):
+        for modern in (False, True):
+            for mutation in ("missing", "commit", "version", "tag", "legacy"):
+                compiled, provenance = self.evidence(modern)
+                payload = json.loads(provenance.read_text())
+                if mutation == "missing":
+                    del payload["root_pin_integrity"]
+                elif mutation in ("commit", "version", "tag"):
+                    payload["root_pin_integrity"]["identity"][mutation] = "wrong"
+                elif modern:
+                    payload["dependencies"]["kernelsu_version"] = 33250
+                else:
+                    payload["component_identities"]["KernelSU-Next"] = payload["component_identities"].pop("BakaSU")
+                with self.subTest(modern=modern, mutation=mutation), self.assertRaisesRegex(
+                        runtime_tool.ValidationError, "BakaSU identity mismatch"):
+                    runtime_tool._expected(json.loads(compiled.read_text()), payload)
 
     def capture(self, template):
         root = WORK / "runtime-evidence"
@@ -77,7 +115,8 @@ class RuntimeKernelSUSUSFSValidationTests(unittest.TestCase):
         outputs = {
             "artifact_image": image + "  /data/local/tmp/Image\n",
             "uname": release + "\n",
-            "kernelsu_version": "version_code=33250\nversion_tag=v3.3.0\n",
+            "kernelsu_version": "version_code={}\nversion_tag={}\n".format(
+                bakasu_contract.identity()["version"], bakasu_contract.identity()["tag"]),
             "susfs_support": "Supported\n",
             "susfs_version": "v2.2.0\n",
             "susfs_variant": "GKI\n",
@@ -147,6 +186,11 @@ class RuntimeKernelSUSUSFSValidationTests(unittest.TestCase):
         root = self.capture(template)
         result = runtime_tool.validate_evidence(compiled, provenance, root)
         self.assertEqual(result["artifact"]["kernel_release"], "6.6.142-android15-Wild")
+        payload = json.loads(provenance.read_text())
+        payload["dependencies"]["susfs_version"] = "v2.2.1"
+        provenance.write_text(json.dumps(payload))
+        with self.assertRaisesRegex(runtime_tool.ValidationError, "SUSFS version"):
+            runtime_tool.validate_evidence(compiled, provenance, root)
 
     def test_marker_only_fixture_is_rejected(self):
         compiled, provenance = self.evidence()
@@ -180,6 +224,48 @@ class RuntimeKernelSUSUSFSValidationTests(unittest.TestCase):
         link.symlink_to(real_root, target_is_directory=True)
         with self.assertRaisesRegex(runtime_tool.ValidationError, "symlink|real directory"):
             runtime_tool.validate_evidence(compiled, provenance, link)
+
+
+from tests.bakasu_producer_fixture import Android15Fixture, historical_build
+from tests.bakasu_source_fixture import candidate_source, CANDIDATE_IDENTITY
+
+
+class MovingRuntimeIdentityTests(Android15Fixture, unittest.TestCase):
+    def test_selected_identity_and_tampering(self):
+        # Synthetic source transport with the build815 version metadata.
+        self.root_source = candidate_source(dict(CANDIDATE_IDENTITY, commit_count=4534))
+        plan, profile = self.apply()
+        (self.root / 'build-gki-5.10.sh').write_text(historical_build())
+        selected = profile['kernelsu_identity']
+        self.assertEqual(selected['version'], 35234)
+        self.assertEqual(selected['full_version'], 'v4.2.0-rc3-896e8981')
+        compiled = {'config_sha256': 'a' * 64,
+                    'selected_symbols': {'CONFIG_KSU': 'y', 'CONFIG_KSU_SUSFS': 'y'}}
+        payload = {'normal_image_sha256': 'b' * 64,
+                   'build_identity': {'kernel_release': '6.6.144-android15-Wild'},
+                   'dependencies': {'kernelsu_version': selected['version'],
+                                    'kernelsu_tag': selected['tag'], 'susfs_version': 'v2.2.0'},
+                   'root_pin_integrity': {'identity': selected}}
+        with mock.patch.object(runtime_tool, '__file__', str(self.root / 'tools/runtime.py')):
+            self.assertEqual(runtime_tool._expected(compiled, payload)['kernelsu_version'], 35234)
+            for path, value in ((('root_pin_integrity', 'identity'), bakasu_contract.identity()),
+                                (('dependencies', 'kernelsu_version'), 35224),
+                                (('dependencies', 'kernelsu_tag'), 'wrong')):
+                bad = copy.deepcopy(payload)
+                bad[path[0]][path[1]] = value
+                with self.subTest(path=path), self.assertRaisesRegex(
+                        runtime_tool.ValidationError, 'BakaSU identity mismatch'):
+                    runtime_tool._expected(compiled, bad)
+            historical = {'payloads': {'Image': {'sha256': 'b' * 64}},
+                          'embedded_versions': {'Image': '5.10.269-android12-Wild'},
+                          'component_identities': {'BakaSU': {'identity': bakasu_contract.identity()},
+                                                   'SUSFS': {'version': 'v2.2.0'}},
+                          'root_pin_integrity': {'identity': bakasu_contract.identity()}}
+            self.assertEqual(runtime_tool._expected(compiled, historical)['kernelsu_version'], 35224)
+            # A coherent provenance identity must still match the workspace pin.
+            self.plan_path.unlink()
+            with self.assertRaisesRegex(runtime_tool.ValidationError, 'selected BakaSU source record missing'):
+                runtime_tool._expected(compiled, payload)
 
 
 if __name__ == "__main__":

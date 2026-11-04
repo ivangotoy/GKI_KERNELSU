@@ -1,0 +1,2014 @@
+{
+  "actions/runs/39281923443": {
+    "id": 39281923443,
+    "name": "build module",
+    "node_id": "WFR_kwLOQ0hxNs8AAAAJJWKVcw",
+    "head_branch": "dev",
+    "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+    "path": ".github/workflows/build.yml",
+    "display_title": "kernel: skip d_op hijack for dentries in pseudo filesystems",
+    "run_number": 539,
+    "event": "push",
+    "status": "completed",
+    "conclusion": "success",
+    "workflow_id": 221329739,
+    "check_suite_id": 106446023480,
+    "check_suite_node_id": "CS_kwDOQ0hxNs8AAAAYyK1rOA",
+    "url": "https://api.github.com/repos/maxsteeel/nomount/actions/runs/39281923443",
+    "html_url": "https://github.com/maxsteeel/nomount/actions/runs/39281923443",
+    "pull_requests": [],
+    "created_at": "2026-10-19T15:58:34Z",
+    "updated_at": "2026-10-19T16:24:59Z",
+    "actor": {
+      "login": "maxsteeel",
+      "id": 109047395,
+      "node_id": "U_kgDOBn_uYw",
+      "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/maxsteeel",
+      "html_url": "https://github.com/maxsteeel",
+      "followers_url": "https://api.github.com/users/maxsteeel/followers",
+      "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+      "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+      "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+      "repos_url": "https://api.github.com/users/maxsteeel/repos",
+      "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "run_attempt": 1,
+    "referenced_workflows": [
+      {
+        "path": "maxsteeel/nomount/.github/workflows/build-lkm.yml@e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "ref": "refs/heads/dev"
+      }
+    ],
+    "run_started_at": "2026-10-19T15:58:34Z",
+    "triggering_actor": {
+      "login": "maxsteeel",
+      "id": 109047395,
+      "node_id": "U_kgDOBn_uYw",
+      "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+      "gravatar_id": "",
+      "url": "https://api.github.com/users/maxsteeel",
+      "html_url": "https://github.com/maxsteeel",
+      "followers_url": "https://api.github.com/users/maxsteeel/followers",
+      "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+      "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+      "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+      "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+      "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+      "repos_url": "https://api.github.com/users/maxsteeel/repos",
+      "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+      "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+      "type": "User",
+      "user_view_type": "public",
+      "site_admin": false
+    },
+    "jobs_url": "https://api.github.com/repos/maxsteeel/nomount/actions/runs/39281923443/jobs",
+    "logs_url": "https://api.github.com/repos/maxsteeel/nomount/actions/runs/39281923443/logs",
+    "check_suite_url": "https://api.github.com/repos/maxsteeel/nomount/check-suites/106446023480",
+    "artifacts_url": "https://api.github.com/repos/maxsteeel/nomount/actions/runs/39281923443/artifacts",
+    "cancel_url": "https://api.github.com/repos/maxsteeel/nomount/actions/runs/39281923443/cancel",
+    "rerun_url": "https://api.github.com/repos/maxsteeel/nomount/actions/runs/39281923443/rerun",
+    "previous_attempt_url": null,
+    "workflow_url": "https://api.github.com/repos/maxsteeel/nomount/actions/workflows/221329739",
+    "head_commit": {
+      "id": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+      "tree_id": "2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13",
+      "message": "kernel: skip d_op hijack for dentries in pseudo filesystems",
+      "timestamp": "2026-10-19T15:58:28Z",
+      "author": {
+        "name": "maxsteeel",
+        "email": "109047395+maxsteeel@users.noreply.github.com"
+      },
+      "committer": {
+        "name": "maxsteeel",
+        "email": "109047395+maxsteeel@users.noreply.github.com"
+      }
+    },
+    "repository": {
+      "id": 1128821046,
+      "node_id": "R_kgDOQ0hxNg",
+      "name": "nomount",
+      "full_name": "maxsteeel/nomount",
+      "private": false,
+      "owner": {
+        "login": "maxsteeel",
+        "id": 109047395,
+        "node_id": "U_kgDOBn_uYw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/maxsteeel",
+        "html_url": "https://github.com/maxsteeel",
+        "followers_url": "https://api.github.com/users/maxsteeel/followers",
+        "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+        "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+        "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+        "repos_url": "https://api.github.com/users/maxsteeel/repos",
+        "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "html_url": "https://github.com/maxsteeel/nomount",
+      "description": "NoMount is a VFS (Virtual File System) path redirection framework for Android kernels.",
+      "fork": false,
+      "url": "https://api.github.com/repos/maxsteeel/nomount",
+      "forks_url": "https://api.github.com/repos/maxsteeel/nomount/forks",
+      "keys_url": "https://api.github.com/repos/maxsteeel/nomount/keys{/key_id}",
+      "collaborators_url": "https://api.github.com/repos/maxsteeel/nomount/collaborators{/collaborator}",
+      "teams_url": "https://api.github.com/repos/maxsteeel/nomount/teams",
+      "hooks_url": "https://api.github.com/repos/maxsteeel/nomount/hooks",
+      "issue_events_url": "https://api.github.com/repos/maxsteeel/nomount/issues/events{/number}",
+      "events_url": "https://api.github.com/repos/maxsteeel/nomount/events",
+      "assignees_url": "https://api.github.com/repos/maxsteeel/nomount/assignees{/user}",
+      "branches_url": "https://api.github.com/repos/maxsteeel/nomount/branches{/branch}",
+      "tags_url": "https://api.github.com/repos/maxsteeel/nomount/tags",
+      "blobs_url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs{/sha}",
+      "git_tags_url": "https://api.github.com/repos/maxsteeel/nomount/git/tags{/sha}",
+      "git_refs_url": "https://api.github.com/repos/maxsteeel/nomount/git/refs{/sha}",
+      "trees_url": "https://api.github.com/repos/maxsteeel/nomount/git/trees{/sha}",
+      "statuses_url": "https://api.github.com/repos/maxsteeel/nomount/statuses/{sha}",
+      "languages_url": "https://api.github.com/repos/maxsteeel/nomount/languages",
+      "stargazers_url": "https://api.github.com/repos/maxsteeel/nomount/stargazers",
+      "contributors_url": "https://api.github.com/repos/maxsteeel/nomount/contributors",
+      "subscribers_url": "https://api.github.com/repos/maxsteeel/nomount/subscribers",
+      "subscription_url": "https://api.github.com/repos/maxsteeel/nomount/subscription",
+      "commits_url": "https://api.github.com/repos/maxsteeel/nomount/commits{/sha}",
+      "git_commits_url": "https://api.github.com/repos/maxsteeel/nomount/git/commits{/sha}",
+      "comments_url": "https://api.github.com/repos/maxsteeel/nomount/comments{/number}",
+      "issue_comment_url": "https://api.github.com/repos/maxsteeel/nomount/issues/comments{/number}",
+      "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/{+path}",
+      "compare_url": "https://api.github.com/repos/maxsteeel/nomount/compare/{base}...{head}",
+      "merges_url": "https://api.github.com/repos/maxsteeel/nomount/merges",
+      "archive_url": "https://api.github.com/repos/maxsteeel/nomount/{archive_format}{/ref}",
+      "downloads_url": "https://api.github.com/repos/maxsteeel/nomount/downloads",
+      "issues_url": "https://api.github.com/repos/maxsteeel/nomount/issues{/number}",
+      "pulls_url": "https://api.github.com/repos/maxsteeel/nomount/pulls{/number}",
+      "milestones_url": "https://api.github.com/repos/maxsteeel/nomount/milestones{/number}",
+      "notifications_url": "https://api.github.com/repos/maxsteeel/nomount/notifications{?since,all,participating}",
+      "labels_url": "https://api.github.com/repos/maxsteeel/nomount/labels{/name}",
+      "releases_url": "https://api.github.com/repos/maxsteeel/nomount/releases{/id}",
+      "deployments_url": "https://api.github.com/repos/maxsteeel/nomount/deployments"
+    },
+    "head_repository": {
+      "id": 1128821046,
+      "node_id": "R_kgDOQ0hxNg",
+      "name": "nomount",
+      "full_name": "maxsteeel/nomount",
+      "private": false,
+      "owner": {
+        "login": "maxsteeel",
+        "id": 109047395,
+        "node_id": "U_kgDOBn_uYw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/maxsteeel",
+        "html_url": "https://github.com/maxsteeel",
+        "followers_url": "https://api.github.com/users/maxsteeel/followers",
+        "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+        "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+        "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+        "repos_url": "https://api.github.com/users/maxsteeel/repos",
+        "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "html_url": "https://github.com/maxsteeel/nomount",
+      "description": "NoMount is a VFS (Virtual File System) path redirection framework for Android kernels.",
+      "fork": false,
+      "url": "https://api.github.com/repos/maxsteeel/nomount",
+      "forks_url": "https://api.github.com/repos/maxsteeel/nomount/forks",
+      "keys_url": "https://api.github.com/repos/maxsteeel/nomount/keys{/key_id}",
+      "collaborators_url": "https://api.github.com/repos/maxsteeel/nomount/collaborators{/collaborator}",
+      "teams_url": "https://api.github.com/repos/maxsteeel/nomount/teams",
+      "hooks_url": "https://api.github.com/repos/maxsteeel/nomount/hooks",
+      "issue_events_url": "https://api.github.com/repos/maxsteeel/nomount/issues/events{/number}",
+      "events_url": "https://api.github.com/repos/maxsteeel/nomount/events",
+      "assignees_url": "https://api.github.com/repos/maxsteeel/nomount/assignees{/user}",
+      "branches_url": "https://api.github.com/repos/maxsteeel/nomount/branches{/branch}",
+      "tags_url": "https://api.github.com/repos/maxsteeel/nomount/tags",
+      "blobs_url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs{/sha}",
+      "git_tags_url": "https://api.github.com/repos/maxsteeel/nomount/git/tags{/sha}",
+      "git_refs_url": "https://api.github.com/repos/maxsteeel/nomount/git/refs{/sha}",
+      "trees_url": "https://api.github.com/repos/maxsteeel/nomount/git/trees{/sha}",
+      "statuses_url": "https://api.github.com/repos/maxsteeel/nomount/statuses/{sha}",
+      "languages_url": "https://api.github.com/repos/maxsteeel/nomount/languages",
+      "stargazers_url": "https://api.github.com/repos/maxsteeel/nomount/stargazers",
+      "contributors_url": "https://api.github.com/repos/maxsteeel/nomount/contributors",
+      "subscribers_url": "https://api.github.com/repos/maxsteeel/nomount/subscribers",
+      "subscription_url": "https://api.github.com/repos/maxsteeel/nomount/subscription",
+      "commits_url": "https://api.github.com/repos/maxsteeel/nomount/commits{/sha}",
+      "git_commits_url": "https://api.github.com/repos/maxsteeel/nomount/git/commits{/sha}",
+      "comments_url": "https://api.github.com/repos/maxsteeel/nomount/comments{/number}",
+      "issue_comment_url": "https://api.github.com/repos/maxsteeel/nomount/issues/comments{/number}",
+      "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/{+path}",
+      "compare_url": "https://api.github.com/repos/maxsteeel/nomount/compare/{base}...{head}",
+      "merges_url": "https://api.github.com/repos/maxsteeel/nomount/merges",
+      "archive_url": "https://api.github.com/repos/maxsteeel/nomount/{archive_format}{/ref}",
+      "downloads_url": "https://api.github.com/repos/maxsteeel/nomount/downloads",
+      "issues_url": "https://api.github.com/repos/maxsteeel/nomount/issues{/number}",
+      "pulls_url": "https://api.github.com/repos/maxsteeel/nomount/pulls{/number}",
+      "milestones_url": "https://api.github.com/repos/maxsteeel/nomount/milestones{/number}",
+      "notifications_url": "https://api.github.com/repos/maxsteeel/nomount/notifications{?since,all,participating}",
+      "labels_url": "https://api.github.com/repos/maxsteeel/nomount/labels{/name}",
+      "releases_url": "https://api.github.com/repos/maxsteeel/nomount/releases{/id}",
+      "deployments_url": "https://api.github.com/repos/maxsteeel/nomount/deployments"
+    }
+  },
+  "compare/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3...e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549?per_page=100": {
+    "url": "https://api.github.com/repos/maxsteeel/nomount/compare/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3...e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+    "html_url": "https://github.com/maxsteeel/nomount/compare/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3...e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+    "permalink_url": "https://github.com/maxsteeel/nomount/compare/maxsteeel:0b1c564...maxsteeel:e5fe8a7",
+    "diff_url": "https://github.com/maxsteeel/nomount/compare/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3...e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549.diff",
+    "patch_url": "https://github.com/maxsteeel/nomount/compare/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3...e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549.patch",
+    "base_commit": {
+      "sha": "0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+      "node_id": "C_kwDOQ0hxNtoAKDBiMWM1NjQ1NjU3MWVhOWEyYTdjYTJhMGQzNGVjMGNhNzJmZGVmZTM",
+      "commit": {
+        "author": {
+          "name": "ymuuuu",
+          "email": "mumenyasser101@gmail.com",
+          "date": "2026-10-15T11:25:06Z"
+        },
+        "committer": {
+          "name": "maxsteeel",
+          "email": "109047395+maxsteeel@users.noreply.github.com",
+          "date": "2026-10-19T03:49:46Z"
+        },
+        "message": "module: add x86_64 build and install support\n\nci: add x86_64 build for android15-6.6\n\nThe module source, nm CLI and lkmloader already support x86_64. Extend\nthe CI matrix with an x86_64 android15-6.6 job that prepares its own\nkernel tree from the DDK source (the container ships arm64 only),\nbuild nm-x86_64 and lkmloader-x86_64 via zig, and let customize.sh pick\nthe arch specific module file.\n\narm64 builds are unchanged.\n\nci: fix missing quote in matrix generation step\n\nci: wrap dynamic matrix in include object\n\nmodule: accept KernelSU x64 architecture label\n\nKernelSU's installer reports x86_64 devices as x64 while Magisk uses\nx86_64. Normalize the label once so the binary and module lookup works\nunder both.",
+        "tree": {
+          "sha": "6769ce2b6538f883f09901985c782fd0f9048d0d",
+          "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/6769ce2b6538f883f09901985c782fd0f9048d0d"
+        },
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+        "comment_count": 0,
+        "verification": {
+          "verified": false,
+          "reason": "unsigned",
+          "signature": null,
+          "payload": null,
+          "verified_at": null
+        }
+      },
+      "url": "https://api.github.com/repos/maxsteeel/nomount/commits/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+      "html_url": "https://github.com/maxsteeel/nomount/commit/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+      "comments_url": "https://api.github.com/repos/maxsteeel/nomount/commits/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3/comments",
+      "author": {
+        "login": "ymuuuu",
+        "id": 168992349,
+        "node_id": "U_kgDOChKeXQ",
+        "avatar_url": "https://avatars.githubusercontent.com/u/168992349?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/ymuuuu",
+        "html_url": "https://github.com/ymuuuu",
+        "followers_url": "https://api.github.com/users/ymuuuu/followers",
+        "following_url": "https://api.github.com/users/ymuuuu/following{/other_user}",
+        "gists_url": "https://api.github.com/users/ymuuuu/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/ymuuuu/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/ymuuuu/subscriptions",
+        "organizations_url": "https://api.github.com/users/ymuuuu/orgs",
+        "repos_url": "https://api.github.com/users/ymuuuu/repos",
+        "events_url": "https://api.github.com/users/ymuuuu/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/ymuuuu/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "committer": {
+        "login": "maxsteeel",
+        "id": 109047395,
+        "node_id": "U_kgDOBn_uYw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/maxsteeel",
+        "html_url": "https://github.com/maxsteeel",
+        "followers_url": "https://api.github.com/users/maxsteeel/followers",
+        "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+        "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+        "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+        "repos_url": "https://api.github.com/users/maxsteeel/repos",
+        "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "parents": [
+        {
+          "sha": "48838f0e7913687001848d7d9a6bfe27de11496b",
+          "url": "https://api.github.com/repos/maxsteeel/nomount/commits/48838f0e7913687001848d7d9a6bfe27de11496b",
+          "html_url": "https://github.com/maxsteeel/nomount/commit/48838f0e7913687001848d7d9a6bfe27de11496b"
+        }
+      ]
+    },
+    "merge_base_commit": {
+      "sha": "48838f0e7913687001848d7d9a6bfe27de11496b",
+      "node_id": "C_kwDOQ0hxNtoAKDQ4ODM4ZjBlNzkxMzY4NzAwMTg0OGQ3ZDlhNmJmZTI3ZGUxMTQ5NmI",
+      "commit": {
+        "author": {
+          "name": "maxsteeel",
+          "email": "109047395+maxsteeel@users.noreply.github.com",
+          "date": "2026-10-19T03:16:15Z"
+        },
+        "committer": {
+          "name": "maxsteeel",
+          "email": "109047395+maxsteeel@users.noreply.github.com",
+          "date": "2026-10-19T03:16:15Z"
+        },
+        "message": "module: consolidate boot-time logic into common.sh",
+        "tree": {
+          "sha": "ae8ae02d24f9bb2ace600f136d6351dd52d91b6e",
+          "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/ae8ae02d24f9bb2ace600f136d6351dd52d91b6e"
+        },
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/48838f0e7913687001848d7d9a6bfe27de11496b",
+        "comment_count": 0,
+        "verification": {
+          "verified": false,
+          "reason": "unsigned",
+          "signature": null,
+          "payload": null,
+          "verified_at": null
+        }
+      },
+      "url": "https://api.github.com/repos/maxsteeel/nomount/commits/48838f0e7913687001848d7d9a6bfe27de11496b",
+      "html_url": "https://github.com/maxsteeel/nomount/commit/48838f0e7913687001848d7d9a6bfe27de11496b",
+      "comments_url": "https://api.github.com/repos/maxsteeel/nomount/commits/48838f0e7913687001848d7d9a6bfe27de11496b/comments",
+      "author": {
+        "login": "maxsteeel",
+        "id": 109047395,
+        "node_id": "U_kgDOBn_uYw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/maxsteeel",
+        "html_url": "https://github.com/maxsteeel",
+        "followers_url": "https://api.github.com/users/maxsteeel/followers",
+        "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+        "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+        "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+        "repos_url": "https://api.github.com/users/maxsteeel/repos",
+        "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "committer": {
+        "login": "maxsteeel",
+        "id": 109047395,
+        "node_id": "U_kgDOBn_uYw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/maxsteeel",
+        "html_url": "https://github.com/maxsteeel",
+        "followers_url": "https://api.github.com/users/maxsteeel/followers",
+        "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+        "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+        "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+        "repos_url": "https://api.github.com/users/maxsteeel/repos",
+        "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "parents": [
+        {
+          "sha": "8175c9dcfbb333bfb1d14603c65c370687c5aa5b",
+          "url": "https://api.github.com/repos/maxsteeel/nomount/commits/8175c9dcfbb333bfb1d14603c65c370687c5aa5b",
+          "html_url": "https://github.com/maxsteeel/nomount/commit/8175c9dcfbb333bfb1d14603c65c370687c5aa5b"
+        }
+      ]
+    },
+    "status": "diverged",
+    "ahead_by": 2,
+    "behind_by": 1,
+    "total_commits": 2,
+    "commits": [
+      {
+        "sha": "49be79a1aece523c22d334d240285eab3ae751a9",
+        "node_id": "C_kwDOQ0hxNtoAKDQ5YmU3OWExYWVjZTUyM2MyMmQzMzRkMjQwMjg1ZWFiM2FlNzUxYTk",
+        "commit": {
+          "author": {
+            "name": "ymuuuu",
+            "email": "mumenyasser101@gmail.com",
+            "date": "2026-10-15T11:25:06Z"
+          },
+          "committer": {
+            "name": "maxsteeel",
+            "email": "109047395+maxsteeel@users.noreply.github.com",
+            "date": "2026-10-19T07:12:54Z"
+          },
+          "message": "module: add x86_64 build and install support\n\nci: add x86_64 build for android15-6.6\n\nThe module source, nm CLI and lkmloader already support x86_64. Extend\nthe CI matrix with an x86_64 android15-6.6 job that prepares its own\nkernel tree from the DDK source (the container ships arm64 only),\nbuild nm-x86_64 and lkmloader-x86_64 via zig, and let customize.sh pick\nthe arch specific module file.\n\narm64 builds are unchanged.\n\nci: fix missing quote in matrix generation step\n\nci: wrap dynamic matrix in include object\n\nmodule: accept KernelSU x64 architecture label\n\nKernelSU's installer reports x86_64 devices as x64 while Magisk uses\nx86_64. Normalize the label once so the binary and module lookup works\nunder both.\n\nci: compile all KMIs in x86_64\n\nCo-Authored-By: maxsteeel <109047395+maxsteeel@users.noreply.github.com>",
+          "tree": {
+            "sha": "61913f74c7a55c2182d4d00072f06d76e68a8b7a",
+            "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/61913f74c7a55c2182d4d00072f06d76e68a8b7a"
+          },
+          "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/49be79a1aece523c22d334d240285eab3ae751a9",
+          "comment_count": 0,
+          "verification": {
+            "verified": false,
+            "reason": "unsigned",
+            "signature": null,
+            "payload": null,
+            "verified_at": null
+          }
+        },
+        "url": "https://api.github.com/repos/maxsteeel/nomount/commits/49be79a1aece523c22d334d240285eab3ae751a9",
+        "html_url": "https://github.com/maxsteeel/nomount/commit/49be79a1aece523c22d334d240285eab3ae751a9",
+        "comments_url": "https://api.github.com/repos/maxsteeel/nomount/commits/49be79a1aece523c22d334d240285eab3ae751a9/comments",
+        "author": {
+          "login": "ymuuuu",
+          "id": 168992349,
+          "node_id": "U_kgDOChKeXQ",
+          "avatar_url": "https://avatars.githubusercontent.com/u/168992349?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/ymuuuu",
+          "html_url": "https://github.com/ymuuuu",
+          "followers_url": "https://api.github.com/users/ymuuuu/followers",
+          "following_url": "https://api.github.com/users/ymuuuu/following{/other_user}",
+          "gists_url": "https://api.github.com/users/ymuuuu/gists{/gist_id}",
+          "starred_url": "https://api.github.com/users/ymuuuu/starred{/owner}{/repo}",
+          "subscriptions_url": "https://api.github.com/users/ymuuuu/subscriptions",
+          "organizations_url": "https://api.github.com/users/ymuuuu/orgs",
+          "repos_url": "https://api.github.com/users/ymuuuu/repos",
+          "events_url": "https://api.github.com/users/ymuuuu/events{/privacy}",
+          "received_events_url": "https://api.github.com/users/ymuuuu/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": false
+        },
+        "committer": {
+          "login": "maxsteeel",
+          "id": 109047395,
+          "node_id": "U_kgDOBn_uYw",
+          "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/maxsteeel",
+          "html_url": "https://github.com/maxsteeel",
+          "followers_url": "https://api.github.com/users/maxsteeel/followers",
+          "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+          "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+          "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+          "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+          "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+          "repos_url": "https://api.github.com/users/maxsteeel/repos",
+          "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+          "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": false
+        },
+        "parents": [
+          {
+            "sha": "48838f0e7913687001848d7d9a6bfe27de11496b",
+            "url": "https://api.github.com/repos/maxsteeel/nomount/commits/48838f0e7913687001848d7d9a6bfe27de11496b",
+            "html_url": "https://github.com/maxsteeel/nomount/commit/48838f0e7913687001848d7d9a6bfe27de11496b"
+          }
+        ]
+      },
+      {
+        "sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "node_id": "C_kwDOQ0hxNtoAKGU1ZmU4YTdmN2RlMWFiMjA5YWQ1MTY0YzI5MTdiZTBhMGJkM2I1NDk",
+        "commit": {
+          "author": {
+            "name": "maxsteeel",
+            "email": "109047395+maxsteeel@users.noreply.github.com",
+            "date": "2026-10-19T15:58:28Z"
+          },
+          "committer": {
+            "name": "maxsteeel",
+            "email": "109047395+maxsteeel@users.noreply.github.com",
+            "date": "2026-10-19T15:58:28Z"
+          },
+          "message": "kernel: skip d_op hijack for dentries in pseudo filesystems",
+          "tree": {
+            "sha": "2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13",
+            "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13"
+          },
+          "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+          "comment_count": 0,
+          "verification": {
+            "verified": false,
+            "reason": "unsigned",
+            "signature": null,
+            "payload": null,
+            "verified_at": null
+          }
+        },
+        "url": "https://api.github.com/repos/maxsteeel/nomount/commits/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "html_url": "https://github.com/maxsteeel/nomount/commit/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "comments_url": "https://api.github.com/repos/maxsteeel/nomount/commits/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/comments",
+        "author": {
+          "login": "maxsteeel",
+          "id": 109047395,
+          "node_id": "U_kgDOBn_uYw",
+          "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/maxsteeel",
+          "html_url": "https://github.com/maxsteeel",
+          "followers_url": "https://api.github.com/users/maxsteeel/followers",
+          "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+          "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+          "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+          "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+          "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+          "repos_url": "https://api.github.com/users/maxsteeel/repos",
+          "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+          "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": false
+        },
+        "committer": {
+          "login": "maxsteeel",
+          "id": 109047395,
+          "node_id": "U_kgDOBn_uYw",
+          "avatar_url": "https://avatars.githubusercontent.com/u/109047395?v=4",
+          "gravatar_id": "",
+          "url": "https://api.github.com/users/maxsteeel",
+          "html_url": "https://github.com/maxsteeel",
+          "followers_url": "https://api.github.com/users/maxsteeel/followers",
+          "following_url": "https://api.github.com/users/maxsteeel/following{/other_user}",
+          "gists_url": "https://api.github.com/users/maxsteeel/gists{/gist_id}",
+          "starred_url": "https://api.github.com/users/maxsteeel/starred{/owner}{/repo}",
+          "subscriptions_url": "https://api.github.com/users/maxsteeel/subscriptions",
+          "organizations_url": "https://api.github.com/users/maxsteeel/orgs",
+          "repos_url": "https://api.github.com/users/maxsteeel/repos",
+          "events_url": "https://api.github.com/users/maxsteeel/events{/privacy}",
+          "received_events_url": "https://api.github.com/users/maxsteeel/received_events",
+          "type": "User",
+          "user_view_type": "public",
+          "site_admin": false
+        },
+        "parents": [
+          {
+            "sha": "49be79a1aece523c22d334d240285eab3ae751a9",
+            "url": "https://api.github.com/repos/maxsteeel/nomount/commits/49be79a1aece523c22d334d240285eab3ae751a9",
+            "html_url": "https://github.com/maxsteeel/nomount/commit/49be79a1aece523c22d334d240285eab3ae751a9"
+          }
+        ]
+      }
+    ],
+    "files": [
+      {
+        "sha": "4879f58a342eac75066bfafae7d2b5260fddd906",
+        "filename": ".github/workflows/build-lkm.yml",
+        "status": "modified",
+        "additions": 36,
+        "deletions": 10,
+        "changes": 46,
+        "blob_url": "https://github.com/maxsteeel/nomount/blob/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/.github%2Fworkflows%2Fbuild-lkm.yml",
+        "raw_url": "https://github.com/maxsteeel/nomount/raw/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/.github%2Fworkflows%2Fbuild-lkm.yml",
+        "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/.github%2Fworkflows%2Fbuild-lkm.yml?ref=e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "patch": "@@ -46,7 +46,7 @@ jobs:\n     name: Select KMI builds\n     runs-on: ubuntu-latest\n     outputs:\n-      kmi: ${{ steps.matrix.outputs.kmi }}\n+      matrix: ${{ steps.matrix.outputs.matrix }}\n \n     steps:\n       - name: Generate build matrix\n@@ -73,27 +73,28 @@ jobs:\n               {kmi: \"android15-6.6\",  enabled: (if $force_all then true else (env.KMI_ANDROID15_6_6 == \"true\") end)},\n               {kmi: \"android16-6.12\", enabled: (if $force_all then true else (env.KMI_ANDROID16_6_12 == \"true\") end)}\n             ] | map(select(.enabled).kmi) as $selected\n-              | if $selected == [] then map(.kmi) else $selected end')\"\n+              | (if $selected == [] then map(.kmi) else $selected end) as $kmis\n+              | {include: ( ($kmis | map({kmi: ., arch: \"arm64\"})) + ($kmis | map({kmi: ., arch: \"x86_64\"})) )}')\"\n \n-          echo \"kmi=$matrix\" >> \"$GITHUB_OUTPUT\"\n+          echo \"matrix=$matrix\" >> \"$GITHUB_OUTPUT\"\n \n   build:\n-    name: Build ${{ matrix.kmi }}\n+    name: Build ${{ matrix.kmi }} ${{ matrix.arch }}\n     needs: select-kmis\n     runs-on: ubuntu-24.04\n     timeout-minutes: 60\n \n     strategy:\n       fail-fast: false\n-      matrix:\n-        kmi: ${{ fromJSON(needs.select-kmis.outputs.kmi) }}\n+      matrix: ${{ fromJSON(needs.select-kmis.outputs.matrix) }}\n \n     container:\n       image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}\n+      options: --privileged\n \n     env:\n       SRC_DIR: ${{ github.workspace }}/kernel/src\n-      ARTIFACT: artifacts/nomount-${{ matrix.kmi }}.ko\n+      ARTIFACT: artifacts/nomount-${{ matrix.kmi }}${{ matrix.arch == 'x86_64' && '-x86_64' || '' }}.ko\n \n     steps:\n       - name: Checkout repo\n@@ -115,17 +116,42 @@ jobs:\n           fi\n \n           echo \"KMI: ${{ matrix.kmi }}\"\n+          echo \"Arch: ${{ matrix.arch }}\"\n           echo \"KDIR: $KDIR\"\n           clang --version\n           ld.lld --version\n \n+      - name: Prepare x86_64 kdir\n+        if: ${{ matrix.arch == 'x86_64' }}\n+        run: |\n+          set -euo pipefail\n+          unset ARCH CROSS_COMPILE\n+          export ARCH=x86_64\n+          KDIR_X64=\"/opt/ddk/kdir-x64/${{ matrix.kmi }}\"\n+          mkdir -p \"$KDIR_X64\"\n+          pushd \"/opt/ddk/src/${{ matrix.kmi }}\"\n+          MODPOST=scripts/mod/modpost.c\n+          sed -i -E 's/^([[:space:]]*)check_exports\\(mod\\);/\\1\\/\\/ check_exports(mod);/' \"$MODPOST\"\n+          sed -i -E 's/^([[:space:]]*)s->module = exp->module;/\\1\\/\\/ s->module = exp->module;/' \"$MODPOST\"\n+          sed -i 's/^static void check_exports(/static void __attribute__((unused)) check_exports(/' \"$MODPOST\"\n+          sed -i 's/__version_ext_names\\\\\") =\\\\n/__version_ext_names\\\\\") = \\\\\"\\\\\"\\\\n/' \"$MODPOST\"\n+          make ARCH=x86_64 O=\"$KDIR_X64\" LLVM=1 LLVM_IAS=1 -j$(nproc) x86_64_defconfig \n+          scripts/config --file \"$KDIR_X64/.config\" -d LTO_CLANG -e LTO_NONE -d LTO_CLANG_THIN -d LTO_CLANG_FULL -d THINLTO\n+          make ARCH=x86_64 O=\"$KDIR_X64\" LLVM=1 LLVM_IAS=1 -j$(nproc) modules_prepare\n+          popd\n+\n       - name: Build module\n         run: |\n           set -euo pipefail\n           git config --global --add safe.directory '*' || true\n \n+          if [ \"${{ matrix.arch }}\" = \"x86_64\" ]; then\n+            unset ARCH CROSS_COMPILE\n+            export KDIR=\"/opt/ddk/kdir-x64/${{ matrix.kmi }}\"\n+          fi\n+\n           # strip page pinner symbols\n-          for MM in /opt/ddk/src/*/include/linux/mm.h /opt/ddk/kdir/*/include/linux/mm.h; do\n+          for MM in /opt/ddk/src/*/include/linux/mm.h /opt/ddk/kdir/*/include/linux/mm.h /opt/ddk/kdir-x64/*/include/linux/mm.h; do\n             [ -f \"$MM\" ] || continue\n             if grep -q '^#include <linux/page_pinner.h>' \"$MM\"; then\n               cp \"$MM\" \"$MM.orig\"\n@@ -134,7 +160,7 @@ jobs:\n             fi\n           done\n \n-          CONFIG_NOMOUNT=m make -j\"$(nproc)\" -C \"$KDIR\" ARCH=arm64 LLVM=1 LLVM_IAS=1 M=\"$SRC_DIR\" modules\n+          CONFIG_NOMOUNT=m make -j\"$(nproc)\" -C \"$KDIR\" ARCH=${{ matrix.arch }} LLVM=1 LLVM_IAS=1 M=\"$SRC_DIR\" modules\n \n       - name: Collect module\n         run: |\n@@ -146,5 +172,5 @@ jobs:\n       - name: Upload module\n         uses: actions/upload-artifact@v7\n         with:\n-          name: nomount-${{ matrix.kmi }}\n+          name: nomount-${{ matrix.kmi }}${{ matrix.arch == 'x86_64' && '-x86_64' || '' }}\n           path: ${{ env.ARTIFACT }}"
+      },
+      {
+        "sha": "53a50f8d005ac42641d2574f7372efae14336571",
+        "filename": ".github/workflows/build.yml",
+        "status": "modified",
+        "additions": 7,
+        "deletions": 0,
+        "changes": 7,
+        "blob_url": "https://github.com/maxsteeel/nomount/blob/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/.github%2Fworkflows%2Fbuild.yml",
+        "raw_url": "https://github.com/maxsteeel/nomount/raw/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/.github%2Fworkflows%2Fbuild.yml",
+        "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/.github%2Fworkflows%2Fbuild.yml?ref=e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "patch": "@@ -52,9 +52,13 @@ jobs:\n           zig cc -target arm-linux -Oz -static -nostdlib -ffreestanding -fno-unwind-tables -fno-ident -Wno-invalid-noreturn \\\n             -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--entry=_start nm.c -o ../../bin/nm-arm\n \n+          zig cc -target x86_64-linux -Oz -static -nostdlib -ffreestanding -fno-unwind-tables -fno-ident -Wno-invalid-noreturn \\\n+            -Wl,--entry=_start nm.c -o ../../bin/nm-x86_64\n+\n           cd ../../bin\n           ../sstrip -z nm-arm64\n           ../sstrip -z nm-arm\n+          ../sstrip -z nm-x86_64\n \n           wc -c nm-*\n           file nm-*\n@@ -72,6 +76,9 @@ jobs:\n           zig cc -target arm-linux -Oz -static -Wl,--gc-sections,-z,norelro -fno-unwind-tables \\\n             -fno-ident -flto -fmerge-all-constants -fomit-frame-pointer src/lkmloader.c -o lkmloader-arm\n \n+          zig cc -target x86_64-linux -Oz -static -Wl,--gc-sections,-z,norelro -fno-unwind-tables \\\n+            -fno-ident -flto -fmerge-all-constants -fomit-frame-pointer src/lkmloader.c -o lkmloader-x86_64\n+\n           ../sstrip -z lkmloader-*\n           wc -c lkmloader-*\n           file lkmloader-*"
+      },
+      {
+        "sha": "2b02ca9a38e5ef3c820e641103fa12621af5fa0c",
+        "filename": "kernel/src/nomount.c",
+        "status": "modified",
+        "additions": 3,
+        "deletions": 2,
+        "changes": 5,
+        "blob_url": "https://github.com/maxsteeel/nomount/blob/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/kernel%2Fsrc%2Fnomount.c",
+        "raw_url": "https://github.com/maxsteeel/nomount/raw/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/kernel%2Fsrc%2Fnomount.c",
+        "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/kernel%2Fsrc%2Fnomount.c?ref=e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "patch": "@@ -346,7 +346,7 @@ static struct dentry *nm_hijacked_lookup(struct inode *dir, struct dentry *dentr\n \n     if (likely(orig_iop && orig_iop->lookup)) {\n         target = (res = orig_iop->lookup(dir, dentry, flags)) ? res : dentry;\n-        if (likely(!IS_ERR(target)))\n+        if (likely(!IS_ERR(target)) && !nm_is_pseudo_fs(dir->i_sb))\n             nm_hijack_dentry_ops(dir, target, false);\n         return res;\n     }\n@@ -710,7 +710,8 @@ static struct dentry *nm_dir_lookup(struct inode *dir, struct dentry *dentry, un\n \n     if (r_dir->i_op->lookup) {\n         res = r_dir->i_op->lookup(r_dir, dentry, flags);\n-        if (!IS_ERR(res ? res : dentry)) nm_hijack_dentry_ops(dir, res ? res : dentry, false);\n+        if (!IS_ERR(res ? res : dentry) && !nm_is_pseudo_fs(r_dir->i_sb))\n+            nm_hijack_dentry_ops(dir, res ? res : dentry, false);\n         return res;\n     }\n     return ERR_PTR(-EOPNOTSUPP);"
+      },
+      {
+        "sha": "9566ebcc23da8d119d774801fae4c55e2a7948b4",
+        "filename": "kernel/src/nomount.h",
+        "status": "modified",
+        "additions": 22,
+        "deletions": 0,
+        "changes": 22,
+        "blob_url": "https://github.com/maxsteeel/nomount/blob/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/kernel%2Fsrc%2Fnomount.h",
+        "raw_url": "https://github.com/maxsteeel/nomount/raw/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/kernel%2Fsrc%2Fnomount.h",
+        "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/kernel%2Fsrc%2Fnomount.h?ref=e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "patch": "@@ -10,6 +10,7 @@\n #include <linux/rwsem.h>\n #include <linux/atomic.h>\n #include <linux/file.h>\n+#include <linux/magic.h>\n #include <linux/key-type.h>\n #include <linux/highmem.h>\n #include <linux/version.h>\n@@ -441,6 +442,27 @@ static inline bool nm_inode_is_virtual(struct inode *inode) {\n     return inode->i_op == &nm_file_iops || inode->i_op == &nm_dir_iops;\n }\n \n+static bool nm_is_pseudo_fs(struct super_block *sb)\n+{\n+    switch (sb->s_magic) {\n+    case PROC_SUPER_MAGIC:\n+    case SYSFS_MAGIC:\n+    case DEVPTS_SUPER_MAGIC:\n+    case DEBUGFS_MAGIC:\n+    case TRACEFS_MAGIC:\n+    case SECURITYFS_MAGIC:\n+    case CGROUP_SUPER_MAGIC:\n+#ifdef CGROUP2_SUPER_MAGIC\n+    case CGROUP2_SUPER_MAGIC:\n+#endif\n+    case SELINUX_MAGIC:\n+    case BPF_FS_MAGIC:\n+        return true;\n+    default:\n+        return false;\n+    }\n+}\n+\n /* RCU read lock scope guard */\n static __always_inline void __nm_rcu_unlock(int *g) { (void)g; rcu_read_unlock(); }\n #define rcu_guard() rcu_read_lock(); int __attribute__((cleanup(__nm_rcu_unlock), unused)) __UNIQUE_ID(rcug)"
+      },
+      {
+        "sha": "84802b5d321cf23b17f3ed973ba9f8b47568fe28",
+        "filename": "module/customize.sh",
+        "status": "modified",
+        "additions": 14,
+        "deletions": 7,
+        "changes": 21,
+        "blob_url": "https://github.com/maxsteeel/nomount/blob/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/module%2Fcustomize.sh",
+        "raw_url": "https://github.com/maxsteeel/nomount/raw/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549/module%2Fcustomize.sh",
+        "contents_url": "https://api.github.com/repos/maxsteeel/nomount/contents/module%2Fcustomize.sh?ref=e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+        "patch": "@@ -7,6 +7,11 @@ ui_print \" \"\n \n ui_print \"- Device Architecture: $ARCH\"\n \n+# KernelSU reports x86_64 devices as \"x64\", Magisk as \"x86_64\"\n+ARCH_BIN=\"$ARCH\"\n+[ \"$ARCH_BIN\" = \"x64\" ] && ARCH_BIN=\"x86_64\"\n+\n+# Check root implementation\n if [ \"$KSU\" = \"true\" ] || command -v ksud >/dev/null 2>&1 || [ -x /data/adb/ksu/bin/ksud ]; then\n   ROOT_IMP=ksu\n   ui_print \"- Root implementation: KernelSU\"\n@@ -17,10 +22,10 @@ else\n   abort \"! Unsupported root env\"\n fi\n \n-if [ ! -f \"$MODPATH/bin/nm-$ARCH\" ]; then\n+if [ ! -f \"$MODPATH/bin/nm-$ARCH_BIN\" ]; then\n   abort \"! Unsupported architecture: $ARCH\"\n fi\n-mv \"$MODPATH/bin/nm-$ARCH\" \"$MODPATH/bin/nm\"\n+mv \"$MODPATH/bin/nm-$ARCH_BIN\" \"$MODPATH/bin/nm\"\n set_perm \"$MODPATH/bin/nm\" 0 0 0755\n \n mkdir -p \"/data/adb/$ROOT_IMP/bin\"\n@@ -30,7 +35,7 @@ else\n   ui_print \"! Failed to create 'nm' symlink, skipping..\"\n fi\n \n-mv \"$MODPATH/bin/lkmloader-$ARCH\" \"$MODPATH/lkm/lkmloader\"\n+mv \"$MODPATH/bin/lkmloader-$ARCH_BIN\" \"$MODPATH/lkm/lkmloader\"\n set_perm \"$MODPATH/lkm/lkmloader\" 0 0 0755\n rm -rf \"$MODPATH\"/bin/nm-* \"$MODPATH\"/bin/lkmloader-*\n \n@@ -53,6 +58,8 @@ try_load_ko() {\n OLD_MODPATH=\"/data/adb/modules/nomount\"\n KVER=$(uname -r | cut -d'.' -f1,2)\n AKVER=$(uname -r | grep -oE 'android[0-9]+')\n+ARCH_SFX=\"\"\n+[ \"$ARCH_BIN\" = \"x86_64\" ] && ARCH_SFX=\"-x86_64\"\n \n if [ -n \"$AKVER\" ]; then\n   ui_print \"- Detected Kernel: $KVER ($AKVER branch)\"\n@@ -89,13 +96,13 @@ elif [ \"$LKM_RUNNING\" = true ]; then\n   ui_print \"  [*] Active LKM detected.\"\n   ui_print \"  [*] Verifying new driver (no unload)...\"\n \n-  EXACT=\"$MODPATH/lkm/nomount-${AKVER}-${KVER}.ko\"\n+  EXACT=\"$MODPATH/lkm/nomount-${AKVER}-${KVER}${ARCH_SFX}.ko\"\n   CANDIDATE=\"\"\n \n   if [ -n \"$AKVER\" ] && [ -f \"$EXACT\" ]; then\n     CANDIDATE=\"$EXACT\"\n   else\n-    for mod in \"$MODPATH\"/lkm/nomount*-${KVER}.ko; do\n+    for mod in \"$MODPATH\"/lkm/nomount*-${KVER}${ARCH_SFX}.ko; do\n       [ -f \"$mod\" ] || continue\n       CANDIDATE=\"$mod\"\n       break\n@@ -125,13 +132,13 @@ elif [ \"$LKM_RUNNING\" = true ]; then\n else\n   ui_print \"  [*] Built-in support not found. Attempting LKM injection...\"\n \n-  EXACT=\"$MODPATH/lkm/nomount-${AKVER}-${KVER}.ko\"\n+  EXACT=\"$MODPATH/lkm/nomount-${AKVER}-${KVER}${ARCH_SFX}.ko\"\n   CANDIDATE=\"\"\n \n   if [ -n \"$AKVER\" ] && [ -f \"$EXACT\" ]; then\n     CANDIDATE=\"$EXACT\"\n   else\n-    for mod in \"$MODPATH\"/lkm/nomount*-${KVER}.ko; do\n+    for mod in \"$MODPATH\"/lkm/nomount*-${KVER}${ARCH_SFX}.ko; do\n       [ -f \"$mod\" ] || continue\n       CANDIDATE=\"$mod\"\n       break"
+      }
+    ]
+  },
+  "git/commits/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3": {
+    "sha": "0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+    "node_id": "C_kwDOQ0hxNtoAKDBiMWM1NjQ1NjU3MWVhOWEyYTdjYTJhMGQzNGVjMGNhNzJmZGVmZTM",
+    "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+    "html_url": "https://github.com/maxsteeel/nomount/commit/0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+    "author": {
+      "name": "ymuuuu",
+      "email": "mumenyasser101@gmail.com",
+      "date": "2026-10-15T11:25:06Z"
+    },
+    "committer": {
+      "name": "maxsteeel",
+      "email": "109047395+maxsteeel@users.noreply.github.com",
+      "date": "2026-10-19T03:49:46Z"
+    },
+    "tree": {
+      "sha": "6769ce2b6538f883f09901985c782fd0f9048d0d",
+      "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/6769ce2b6538f883f09901985c782fd0f9048d0d"
+    },
+    "message": "module: add x86_64 build and install support\n\nci: add x86_64 build for android15-6.6\n\nThe module source, nm CLI and lkmloader already support x86_64. Extend\nthe CI matrix with an x86_64 android15-6.6 job that prepares its own\nkernel tree from the DDK source (the container ships arm64 only),\nbuild nm-x86_64 and lkmloader-x86_64 via zig, and let customize.sh pick\nthe arch specific module file.\n\narm64 builds are unchanged.\n\nci: fix missing quote in matrix generation step\n\nci: wrap dynamic matrix in include object\n\nmodule: accept KernelSU x64 architecture label\n\nKernelSU's installer reports x86_64 devices as x64 while Magisk uses\nx86_64. Normalize the label once so the binary and module lookup works\nunder both.",
+    "parents": [
+      {
+        "sha": "48838f0e7913687001848d7d9a6bfe27de11496b",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/48838f0e7913687001848d7d9a6bfe27de11496b",
+        "html_url": "https://github.com/maxsteeel/nomount/commit/48838f0e7913687001848d7d9a6bfe27de11496b"
+      }
+    ],
+    "verification": {
+      "verified": false,
+      "reason": "unsigned",
+      "signature": null,
+      "payload": null,
+      "verified_at": null
+    }
+  },
+  "git/commits/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549": {
+    "sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+    "node_id": "C_kwDOQ0hxNtoAKGU1ZmU4YTdmN2RlMWFiMjA5YWQ1MTY0YzI5MTdiZTBhMGJkM2I1NDk",
+    "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+    "html_url": "https://github.com/maxsteeel/nomount/commit/e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+    "author": {
+      "name": "maxsteeel",
+      "email": "109047395+maxsteeel@users.noreply.github.com",
+      "date": "2026-10-19T15:58:28Z"
+    },
+    "committer": {
+      "name": "maxsteeel",
+      "email": "109047395+maxsteeel@users.noreply.github.com",
+      "date": "2026-10-19T15:58:28Z"
+    },
+    "tree": {
+      "sha": "2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13",
+      "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13"
+    },
+    "message": "kernel: skip d_op hijack for dentries in pseudo filesystems",
+    "parents": [
+      {
+        "sha": "49be79a1aece523c22d334d240285eab3ae751a9",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/commits/49be79a1aece523c22d334d240285eab3ae751a9",
+        "html_url": "https://github.com/maxsteeel/nomount/commit/49be79a1aece523c22d334d240285eab3ae751a9"
+      }
+    ],
+    "verification": {
+      "verified": false,
+      "reason": "unsigned",
+      "signature": null,
+      "payload": null,
+      "verified_at": null
+    }
+  },
+  "actions/runs/39281923443/artifacts?per_page=100": {
+    "total_count": 16,
+    "artifacts": [
+      {
+        "id": 12202370210,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMjM3MDIxMA==",
+        "name": "nomount-android16-6.12",
+        "size_in_bytes": 26436,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12202370210",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12202370210/zip",
+        "expired": false,
+        "digest": "sha256:1403b6e69f814505527de1a9b4a0a46e62a014669ea6941d7551a2c2ae0c3230",
+        "created_at": "2026-10-19T16:00:14Z",
+        "updated_at": "2026-10-19T16:00:14Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12202345220,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMjM0NTIyMA==",
+        "name": "nomount-android15-6.6-x86_64",
+        "size_in_bytes": 23938,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12202345220",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12202345220/zip",
+        "expired": false,
+        "digest": "sha256:835876e78be79098a27dd753f9072fedeb99b94634dd2f71a34eeaf5c38bf9c4",
+        "created_at": "2026-10-19T16:00:05Z",
+        "updated_at": "2026-10-19T16:00:05Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201841294,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTg0MTI5NA==",
+        "name": "nomount-android13-5.10-x86_64",
+        "size_in_bytes": 21047,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201841294",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201841294/zip",
+        "expired": false,
+        "digest": "sha256:e9ee90b98def34195f234d516788dd1aed1d9078a707a7a8e82d6978fe9554a5",
+        "created_at": "2026-10-19T15:59:51Z",
+        "updated_at": "2026-10-19T15:59:51Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201696853,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTY5Njg1Mw==",
+        "name": "nomount-android16-6.12-x86_64",
+        "size_in_bytes": 24161,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201696853",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201696853/zip",
+        "expired": false,
+        "digest": "sha256:1609332b6d47ed63dd5841f0147f221efc51785d2fae3dc3dc1c895bfbfbe6cf",
+        "created_at": "2026-10-19T16:00:30Z",
+        "updated_at": "2026-10-19T16:00:30Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201460974,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTQ2MDk3NA==",
+        "name": "nomount-android14-6.1-x86_64",
+        "size_in_bytes": 22030,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201460974",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201460974/zip",
+        "expired": false,
+        "digest": "sha256:c2bbb67ec68babb3f1d56980e95fa637d4b547a1eaf1fd6ca58f4ab61db5384e",
+        "created_at": "2026-10-19T16:00:06Z",
+        "updated_at": "2026-10-19T16:00:06Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201366666,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTM2NjY2Ng==",
+        "name": "nomount-android13-5.10",
+        "size_in_bytes": 26440,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201366666",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201366666/zip",
+        "expired": false,
+        "digest": "sha256:0e6286920f4ba5046700cc757f26e35992afddd65be422bff696f60d33af52f2",
+        "created_at": "2026-10-19T15:59:42Z",
+        "updated_at": "2026-10-19T15:59:42Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201131135,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTEzMTEzNQ==",
+        "name": "nomount-android15-6.6",
+        "size_in_bytes": 23344,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201131135",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201131135/zip",
+        "expired": false,
+        "digest": "sha256:77f2356e1201dffdfd7d1d3a8301fb5f199b553157bafd85077429fd21204271",
+        "created_at": "2026-10-19T15:59:58Z",
+        "updated_at": "2026-10-19T15:59:58Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201121992,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTEyMTk5Mg==",
+        "name": "nomount-android13-5.15",
+        "size_in_bytes": 28072,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201121992",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201121992/zip",
+        "expired": false,
+        "digest": "sha256:8b440f270712e2425ee1b23754d95f6f7b2efb42b88e03779ae38a957cffa371",
+        "created_at": "2026-10-19T16:00:00Z",
+        "updated_at": "2026-10-19T16:00:00Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201077048,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTA3NzA0OA==",
+        "name": "module-base",
+        "size_in_bytes": 97677,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201077048",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201077048/zip",
+        "expired": false,
+        "digest": "sha256:c5e1099d0a1cdae8e29d61b65e441297dcd0145d38263f85074f750913ce359b",
+        "created_at": "2026-10-19T16:00:03Z",
+        "updated_at": "2026-10-19T16:00:03Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201062134,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTA2MjEzNA==",
+        "name": "nomount-android14-5.15-x86_64",
+        "size_in_bytes": 21727,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201062134",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201062134/zip",
+        "expired": false,
+        "digest": "sha256:65b2f2979c118614ac13103b801ad3d9a72d3f73f2f5583c06f0bd9a9cd790e0",
+        "created_at": "2026-10-19T16:00:00Z",
+        "updated_at": "2026-10-19T16:00:00Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12201027145,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMTAyNzE0NQ==",
+        "name": "nomount-android14-5.15",
+        "size_in_bytes": 28852,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201027145",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12201027145/zip",
+        "expired": false,
+        "digest": "sha256:637cecc948e76c3a61ea6ce916ae885d403a79157e75aa45ee5b6ab35af9701a",
+        "created_at": "2026-10-19T15:59:43Z",
+        "updated_at": "2026-10-19T15:59:43Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12200862646,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMDg2MjY0Ng==",
+        "name": "nomount-android12-5.10",
+        "size_in_bytes": 24762,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12200862646",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12200862646/zip",
+        "expired": false,
+        "digest": "sha256:6ecc466da52b0cf057d155d5e27ef80032df445b8d22541fc9f7aaa38eb15b96",
+        "created_at": "2026-10-19T15:59:41Z",
+        "updated_at": "2026-10-19T15:59:41Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12200852754,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMDg1Mjc1NA==",
+        "name": "nomount-android12-5.10-x86_64",
+        "size_in_bytes": 21718,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12200852754",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12200852754/zip",
+        "expired": false,
+        "digest": "sha256:9cd9abb1f465a0e4978924c44ef4dbdcc880f68b7ee392517f0d17f6889e8f4d",
+        "created_at": "2026-10-19T15:59:54Z",
+        "updated_at": "2026-10-19T15:59:54Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12200234163,
+        "node_id": "MDg6QXJ0aWZhY3QxMjIwMDIzNDE2Mw==",
+        "name": "nomount-android14-6.1",
+        "size_in_bytes": 22693,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12200234163",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12200234163/zip",
+        "expired": false,
+        "digest": "sha256:4363e77756c207ea7a27fc117506ecd31a11bba1ec9bdde9827e92577080382e",
+        "created_at": "2026-10-19T15:59:47Z",
+        "updated_at": "2026-10-19T15:59:47Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12199839733,
+        "node_id": "MDg6QXJ0aWZhY3QxMjE5OTgzOTczMw==",
+        "name": "NoMount-v2.1.1-dev-e5fe8a7-583",
+        "size_in_bytes": 446065,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12199839733",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12199839733/zip",
+        "expired": false,
+        "digest": "sha256:cead3ffb0342375e85ac5f15e7fe81876805d6cb94f35a4484763afcf1afdf3e",
+        "created_at": "2026-10-19T16:01:17Z",
+        "updated_at": "2026-10-19T16:01:17Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      },
+      {
+        "id": 12198804824,
+        "node_id": "MDg6QXJ0aWZhY3QxMjE5ODgwNDgyNA==",
+        "name": "nomount-android13-5.15-x86_64",
+        "size_in_bytes": 21099,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12198804824",
+        "archive_download_url": "https://api.github.com/repos/maxsteeel/nomount/actions/artifacts/12198804824/zip",
+        "expired": false,
+        "digest": "sha256:0f6f11b1fa489ae22eafde9bc19805f3d856240d5b9cada76df4ebeed7058d3c",
+        "created_at": "2026-10-19T15:59:47Z",
+        "updated_at": "2026-10-19T15:59:47Z",
+        "expires_at": "2027-01-17T15:58:34Z",
+        "workflow_run": {
+          "id": 39281923443,
+          "repository_id": 1128821046,
+          "head_repository_id": 1128821046,
+          "head_branch": "dev",
+          "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549"
+        }
+      }
+    ]
+  },
+  "git/trees/6769ce2b6538f883f09901985c782fd0f9048d0d?recursive=1": {
+    "sha": "6769ce2b6538f883f09901985c782fd0f9048d0d",
+    "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/6769ce2b6538f883f09901985c782fd0f9048d0d",
+    "tree": [
+      {
+        "path": ".gitattributes",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "dfe0770424b2a19faf507a501ebfc23be8f54e7b",
+        "size": 66,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/dfe0770424b2a19faf507a501ebfc23be8f54e7b"
+      },
+      {
+        "path": ".github",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "c4f1d71260be6be380916b3e16758003576a2bfa",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/c4f1d71260be6be380916b3e16758003576a2bfa"
+      },
+      {
+        "path": ".github/scripts",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "d8eb336d28b5cbe4d584f2289086ddc125bdd40c",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/d8eb336d28b5cbe4d584f2289086ddc125bdd40c"
+      },
+      {
+        "path": ".github/scripts/telegram_upload.py",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "90cebddee9c999491666a31b05052cd34073c1d5",
+        "size": 1844,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/90cebddee9c999491666a31b05052cd34073c1d5"
+      },
+      {
+        "path": ".github/workflows",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "6c04736a866ef1b00be6cc109e3bedacc112d483",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/6c04736a866ef1b00be6cc109e3bedacc112d483"
+      },
+      {
+        "path": ".github/workflows/build-lkm.yml",
+        "mode": "100755",
+        "type": "blob",
+        "sha": "446d05c34d1a8b6109af72f8e497fb191023ae04",
+        "size": 6634,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/446d05c34d1a8b6109af72f8e497fb191023ae04"
+      },
+      {
+        "path": ".github/workflows/build.yml",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "53a50f8d005ac42641d2574f7372efae14336571",
+        "size": 7714,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/53a50f8d005ac42641d2574f7372efae14336571"
+      },
+      {
+        "path": ".gitignore",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7068dc1bf644b4fad878a78108ee7ddb7a907cd4",
+        "size": 83,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/7068dc1bf644b4fad878a78108ee7ddb7a907cd4"
+      },
+      {
+        "path": "LICENSE",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "size": 35149,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+      },
+      {
+        "path": "README.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "8d84b7acc9a637f9fb4ab8ac35dc1722468be538",
+        "size": 9168,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/8d84b7acc9a637f9fb4ab8ac35dc1722468be538"
+      },
+      {
+        "path": "assets",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "ed081277d93d369bd5d83d6e8eb2b6dd491b465e",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/ed081277d93d369bd5d83d6e8eb2b6dd491b465e"
+      },
+      {
+        "path": "assets/module_1.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d09e2054cf969eb4f415a72a87762b43110537df",
+        "size": 85859,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/d09e2054cf969eb4f415a72a87762b43110537df"
+      },
+      {
+        "path": "assets/module_2.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "02f9169999fdc671da2b294c0f020806b2272bb8",
+        "size": 92707,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/02f9169999fdc671da2b294c0f020806b2272bb8"
+      },
+      {
+        "path": "assets/module_3.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "23420dbf47a9fe32cfb93da3272187e59044b0a7",
+        "size": 42629,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/23420dbf47a9fe32cfb93da3272187e59044b0a7"
+      },
+      {
+        "path": "assets/module_4.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c5468305cb529b959b2d0b548f096074f974385a",
+        "size": 44728,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/c5468305cb529b959b2d0b548f096074f974385a"
+      },
+      {
+        "path": "assets/module_5.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "ec0418448ac4b458537c3da764fbfd9d74979849",
+        "size": 150311,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/ec0418448ac4b458537c3da764fbfd9d74979849"
+      },
+      {
+        "path": "assets/module_6.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "94da5903b4af47a787344635eb77236f3bd4a1e8",
+        "size": 69683,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/94da5903b4af47a787344635eb77236f3bd4a1e8"
+      },
+      {
+        "path": "assets/module_7.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "bcb56d53ab9a17422a5358e514e40a946a03f5be",
+        "size": 67395,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/bcb56d53ab9a17422a5358e514e40a946a03f5be"
+      },
+      {
+        "path": "assets/module_8.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "2076a48c65dc005f1fa844fd1397b845441c7325",
+        "size": 101191,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/2076a48c65dc005f1fa844fd1397b845441c7325"
+      },
+      {
+        "path": "crowdin.yml",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f4ae1db39a483741591450c66ed001ab90818c27",
+        "size": 131,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/f4ae1db39a483741591450c66ed001ab90818c27"
+      },
+      {
+        "path": "kernel",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "dd626975c65b644fb445df7ffe9df8cea514df3b",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/dd626975c65b644fb445df7ffe9df8cea514df3b"
+      },
+      {
+        "path": "kernel/LICENSE",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+        "size": 18092,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/d159169d1050894d3ea3b98e1c965c4058208fe1"
+      },
+      {
+        "path": "kernel/README.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0643a6441730dcb613fb44e6f0210add5f4e3c26",
+        "size": 2730,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/0643a6441730dcb613fb44e6f0210add5f4e3c26"
+      },
+      {
+        "path": "kernel/setup.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7663650132d8b756c0a0ebc25a40536073541a4a",
+        "size": 3311,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/7663650132d8b756c0a0ebc25a40536073541a4a"
+      },
+      {
+        "path": "kernel/src",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "54035786536a251799a707eee92ee6ba7774b8ee",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/54035786536a251799a707eee92ee6ba7774b8ee"
+      },
+      {
+        "path": "kernel/src/Kconfig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "638b9427ef638f786d288d0a93f731676cf32c62",
+        "size": 234,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/638b9427ef638f786d288d0a93f731676cf32c62"
+      },
+      {
+        "path": "kernel/src/Makefile",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "35710cda171161578e498e809d89be9a673ea2d3",
+        "size": 681,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/35710cda171161578e498e809d89be9a673ea2d3"
+      },
+      {
+        "path": "kernel/src/nomount.c",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "bebb9fc6ca5c217569a91985d74e1a65142a12be",
+        "size": 66539,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/bebb9fc6ca5c217569a91985d74e1a65142a12be"
+      },
+      {
+        "path": "kernel/src/nomount.h",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "560256c8f4fcffb9569629797efbf24d5b0bbc0c",
+        "size": 13888,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/560256c8f4fcffb9569629797efbf24d5b0bbc0c"
+      },
+      {
+        "path": "module",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "7c3bcc65bdfdac250da02cf93ddffcced3358213",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/7c3bcc65bdfdac250da02cf93ddffcced3358213"
+      },
+      {
+        "path": "module/boot-completed.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "57e7da7554d57d3d4aee099053f5a816db1f90ea",
+        "size": 374,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/57e7da7554d57d3d4aee099053f5a816db1f90ea"
+      },
+      {
+        "path": "module/common.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b636527e7bd4f54896209d6867b1aaf544d8e7e1",
+        "size": 3092,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/b636527e7bd4f54896209d6867b1aaf544d8e7e1"
+      },
+      {
+        "path": "module/customize.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "84802b5d321cf23b17f3ed973ba9f8b47568fe28",
+        "size": 5836,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/84802b5d321cf23b17f3ed973ba9f8b47568fe28"
+      },
+      {
+        "path": "module/metainstall.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "bcff7551356637bc5ae96a8df561a97a1bfd8d36",
+        "size": 1273,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/bcff7551356637bc5ae96a8df561a97a1bfd8d36"
+      },
+      {
+        "path": "module/metamount.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "477bd7c207fb59321d0c6855860592845fa460d1",
+        "size": 2201,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/477bd7c207fb59321d0c6855860592845fa460d1"
+      },
+      {
+        "path": "module/module.prop",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0cc0d39d7df9e9f6448403b50887adcc20ae5b1a",
+        "size": 172,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/0cc0d39d7df9e9f6448403b50887adcc20ae5b1a"
+      },
+      {
+        "path": "module/post-fs-data.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d0e56e7338e9b8df1fafb42d93d6be871c62c759",
+        "size": 473,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/d0e56e7338e9b8df1fafb42d93d6be871c62c759"
+      },
+      {
+        "path": "module/rule-paths.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "831629068e21d51e0874210148a055b2bb9eb9da",
+        "size": 683,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/831629068e21d51e0874210148a055b2bb9eb9da"
+      },
+      {
+        "path": "module/service.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "9455530fc662f6771004362e452938a5efbbb5e7",
+        "size": 566,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/9455530fc662f6771004362e452938a5efbbb5e7"
+      },
+      {
+        "path": "module/uninstall.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "60bcacaf5b9fa928b2f6101849c6285244607c24",
+        "size": 140,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/60bcacaf5b9fa928b2f6101849c6285244607c24"
+      },
+      {
+        "path": "module/webroot",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "0492c25a93a60477f3a97080405adb2662670a0e",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/0492c25a93a60477f3a97080405adb2662670a0e"
+      },
+      {
+        "path": "module/webroot/index.html",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0e52679c0f125d7a85418eab73c828343b2bb3bf",
+        "size": 16370,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/0e52679c0f125d7a85418eab73c828343b2bb3bf"
+      },
+      {
+        "path": "module/webroot/index.js",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "6ae78a3acc1a685f94f6e374438cbaeaa77f413b",
+        "size": 84368,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/6ae78a3acc1a685f94f6e374438cbaeaa77f413b"
+      },
+      {
+        "path": "module/webroot/locales",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "937841606344c641975016f903d60c55c4957166",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/937841606344c641975016f903d60c55c4957166"
+      },
+      {
+        "path": "module/webroot/locales/ar-dz.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c4a90d58ab4ab0baffec01a6992b49c9b051d3d0",
+        "size": 4546,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/c4a90d58ab4ab0baffec01a6992b49c9b051d3d0"
+      },
+      {
+        "path": "module/webroot/locales/ar.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "24316728f242203cd4c5cbf0f7272d56701c5d41",
+        "size": 4326,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/24316728f242203cd4c5cbf0f7272d56701c5d41"
+      },
+      {
+        "path": "module/webroot/locales/bn.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "8b6ac23b156fde0d2f086db120cef77738d6df29",
+        "size": 5728,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/8b6ac23b156fde0d2f086db120cef77738d6df29"
+      },
+      {
+        "path": "module/webroot/locales/de.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f0ef357d539085d7c034932746b7722b8f6b378a",
+        "size": 3693,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/f0ef357d539085d7c034932746b7722b8f6b378a"
+      },
+      {
+        "path": "module/webroot/locales/en.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7ebd79c4b401342165f80e7aec4d1f9fa1e7b11b",
+        "size": 3197,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/7ebd79c4b401342165f80e7aec4d1f9fa1e7b11b"
+      },
+      {
+        "path": "module/webroot/locales/es.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "248480400f0db818e58dfce304ceffe75c06811d",
+        "size": 3458,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/248480400f0db818e58dfce304ceffe75c06811d"
+      },
+      {
+        "path": "module/webroot/locales/id.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a9c1a2db7dc6a40dab961fe730e9408b2f53472a",
+        "size": 3387,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/a9c1a2db7dc6a40dab961fe730e9408b2f53472a"
+      },
+      {
+        "path": "module/webroot/locales/ja.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b46d14ea088d220eaba8672424be4e4e85ffe893",
+        "size": 4372,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/b46d14ea088d220eaba8672424be4e4e85ffe893"
+      },
+      {
+        "path": "module/webroot/locales/pl.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b1ce9c91b267e61fd7e64c94a51632471a03f13a",
+        "size": 3749,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/b1ce9c91b267e61fd7e64c94a51632471a03f13a"
+      },
+      {
+        "path": "module/webroot/locales/ru.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "6e215944d57607a8c9863239c2a47595b7c6cda8",
+        "size": 4511,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/6e215944d57607a8c9863239c2a47595b7c6cda8"
+      },
+      {
+        "path": "module/webroot/locales/tr.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "cfd7be456e1a9efcc729c622114343ebe1ce1e52",
+        "size": 3569,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/cfd7be456e1a9efcc729c622114343ebe1ce1e52"
+      },
+      {
+        "path": "module/webroot/locales/vi.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "5525c8ffac4a62385172726173d362b62fee50b3",
+        "size": 3783,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/5525c8ffac4a62385172726173d362b62fee50b3"
+      },
+      {
+        "path": "module/webroot/locales/zh.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a360dc9bbdcbf9b63cb29acee2a22d94b239bf19",
+        "size": 3264,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/a360dc9bbdcbf9b63cb29acee2a22d94b239bf19"
+      },
+      {
+        "path": "module/webroot/styles.css",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "eaf6da3301ee78f74ff4b30361fc205218ce267a",
+        "size": 26838,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/eaf6da3301ee78f74ff4b30361fc205218ce267a"
+      },
+      {
+        "path": "userspace",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "a0d83c87c046fa7ceb90a435ba6b6788588e7a54",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/a0d83c87c046fa7ceb90a435ba6b6788588e7a54"
+      },
+      {
+        "path": "userspace/src",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "a4133d98a425be95cb0bdd84d1761b58cbc90437",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/a4133d98a425be95cb0bdd84d1761b58cbc90437"
+      },
+      {
+        "path": "userspace/src/nm.c",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "3d03b86d551eaba5defe20040107072f1d3c8b63",
+        "size": 10411,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/3d03b86d551eaba5defe20040107072f1d3c8b63"
+      },
+      {
+        "path": "userspace/src/nm.h",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c8d67e947694002954d4f8f169651afa7663be1b",
+        "size": 11358,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/c8d67e947694002954d4f8f169651afa7663be1b"
+      }
+    ],
+    "truncated": false
+  },
+  "git/trees/2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13?recursive=1": {
+    "sha": "2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13",
+    "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/2785b2d4fbe7b90fb1b4872c55a2c1c3929a0f13",
+    "tree": [
+      {
+        "path": ".gitattributes",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "dfe0770424b2a19faf507a501ebfc23be8f54e7b",
+        "size": 66,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/dfe0770424b2a19faf507a501ebfc23be8f54e7b"
+      },
+      {
+        "path": ".github",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "6b51e32d7866f2b5d5f3ccccc16b559befb868ff",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/6b51e32d7866f2b5d5f3ccccc16b559befb868ff"
+      },
+      {
+        "path": ".github/scripts",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "d8eb336d28b5cbe4d584f2289086ddc125bdd40c",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/d8eb336d28b5cbe4d584f2289086ddc125bdd40c"
+      },
+      {
+        "path": ".github/scripts/telegram_upload.py",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "90cebddee9c999491666a31b05052cd34073c1d5",
+        "size": 1844,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/90cebddee9c999491666a31b05052cd34073c1d5"
+      },
+      {
+        "path": ".github/workflows",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "bcebe090170d1417063cb2328df71ca3b63d5423",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/bcebe090170d1417063cb2328df71ca3b63d5423"
+      },
+      {
+        "path": ".github/workflows/build-lkm.yml",
+        "mode": "100755",
+        "type": "blob",
+        "sha": "4879f58a342eac75066bfafae7d2b5260fddd906",
+        "size": 6633,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/4879f58a342eac75066bfafae7d2b5260fddd906"
+      },
+      {
+        "path": ".github/workflows/build.yml",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "53a50f8d005ac42641d2574f7372efae14336571",
+        "size": 7714,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/53a50f8d005ac42641d2574f7372efae14336571"
+      },
+      {
+        "path": ".gitignore",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7068dc1bf644b4fad878a78108ee7ddb7a907cd4",
+        "size": 83,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/7068dc1bf644b4fad878a78108ee7ddb7a907cd4"
+      },
+      {
+        "path": "LICENSE",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "size": 35149,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/f288702d2fa16d3cdf0035b15a9fcbc552cd88e7"
+      },
+      {
+        "path": "README.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "8d84b7acc9a637f9fb4ab8ac35dc1722468be538",
+        "size": 9168,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/8d84b7acc9a637f9fb4ab8ac35dc1722468be538"
+      },
+      {
+        "path": "assets",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "ed081277d93d369bd5d83d6e8eb2b6dd491b465e",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/ed081277d93d369bd5d83d6e8eb2b6dd491b465e"
+      },
+      {
+        "path": "assets/module_1.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d09e2054cf969eb4f415a72a87762b43110537df",
+        "size": 85859,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/d09e2054cf969eb4f415a72a87762b43110537df"
+      },
+      {
+        "path": "assets/module_2.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "02f9169999fdc671da2b294c0f020806b2272bb8",
+        "size": 92707,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/02f9169999fdc671da2b294c0f020806b2272bb8"
+      },
+      {
+        "path": "assets/module_3.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "23420dbf47a9fe32cfb93da3272187e59044b0a7",
+        "size": 42629,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/23420dbf47a9fe32cfb93da3272187e59044b0a7"
+      },
+      {
+        "path": "assets/module_4.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c5468305cb529b959b2d0b548f096074f974385a",
+        "size": 44728,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/c5468305cb529b959b2d0b548f096074f974385a"
+      },
+      {
+        "path": "assets/module_5.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "ec0418448ac4b458537c3da764fbfd9d74979849",
+        "size": 150311,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/ec0418448ac4b458537c3da764fbfd9d74979849"
+      },
+      {
+        "path": "assets/module_6.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "94da5903b4af47a787344635eb77236f3bd4a1e8",
+        "size": 69683,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/94da5903b4af47a787344635eb77236f3bd4a1e8"
+      },
+      {
+        "path": "assets/module_7.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "bcb56d53ab9a17422a5358e514e40a946a03f5be",
+        "size": 67395,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/bcb56d53ab9a17422a5358e514e40a946a03f5be"
+      },
+      {
+        "path": "assets/module_8.jpg",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "2076a48c65dc005f1fa844fd1397b845441c7325",
+        "size": 101191,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/2076a48c65dc005f1fa844fd1397b845441c7325"
+      },
+      {
+        "path": "crowdin.yml",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f4ae1db39a483741591450c66ed001ab90818c27",
+        "size": 131,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/f4ae1db39a483741591450c66ed001ab90818c27"
+      },
+      {
+        "path": "kernel",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "c36af4fbff333ff2fd89f02d2586dcae842e2a91",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/c36af4fbff333ff2fd89f02d2586dcae842e2a91"
+      },
+      {
+        "path": "kernel/LICENSE",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+        "size": 18092,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/d159169d1050894d3ea3b98e1c965c4058208fe1"
+      },
+      {
+        "path": "kernel/README.md",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0643a6441730dcb613fb44e6f0210add5f4e3c26",
+        "size": 2730,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/0643a6441730dcb613fb44e6f0210add5f4e3c26"
+      },
+      {
+        "path": "kernel/setup.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7663650132d8b756c0a0ebc25a40536073541a4a",
+        "size": 3311,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/7663650132d8b756c0a0ebc25a40536073541a4a"
+      },
+      {
+        "path": "kernel/src",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "1b007e35cc3e0d1edb3387272c6a8d7e0cd24607",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/1b007e35cc3e0d1edb3387272c6a8d7e0cd24607"
+      },
+      {
+        "path": "kernel/src/Kconfig",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "638b9427ef638f786d288d0a93f731676cf32c62",
+        "size": 234,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/638b9427ef638f786d288d0a93f731676cf32c62"
+      },
+      {
+        "path": "kernel/src/Makefile",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "35710cda171161578e498e809d89be9a673ea2d3",
+        "size": 681,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/35710cda171161578e498e809d89be9a673ea2d3"
+      },
+      {
+        "path": "kernel/src/nomount.c",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "2b02ca9a38e5ef3c820e641103fa12621af5fa0c",
+        "size": 66615,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/2b02ca9a38e5ef3c820e641103fa12621af5fa0c"
+      },
+      {
+        "path": "kernel/src/nomount.h",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "9566ebcc23da8d119d774801fae4c55e2a7948b4",
+        "size": 14352,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/9566ebcc23da8d119d774801fae4c55e2a7948b4"
+      },
+      {
+        "path": "module",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "7c3bcc65bdfdac250da02cf93ddffcced3358213",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/7c3bcc65bdfdac250da02cf93ddffcced3358213"
+      },
+      {
+        "path": "module/boot-completed.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "57e7da7554d57d3d4aee099053f5a816db1f90ea",
+        "size": 374,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/57e7da7554d57d3d4aee099053f5a816db1f90ea"
+      },
+      {
+        "path": "module/common.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b636527e7bd4f54896209d6867b1aaf544d8e7e1",
+        "size": 3092,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/b636527e7bd4f54896209d6867b1aaf544d8e7e1"
+      },
+      {
+        "path": "module/customize.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "84802b5d321cf23b17f3ed973ba9f8b47568fe28",
+        "size": 5836,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/84802b5d321cf23b17f3ed973ba9f8b47568fe28"
+      },
+      {
+        "path": "module/metainstall.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "bcff7551356637bc5ae96a8df561a97a1bfd8d36",
+        "size": 1273,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/bcff7551356637bc5ae96a8df561a97a1bfd8d36"
+      },
+      {
+        "path": "module/metamount.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "477bd7c207fb59321d0c6855860592845fa460d1",
+        "size": 2201,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/477bd7c207fb59321d0c6855860592845fa460d1"
+      },
+      {
+        "path": "module/module.prop",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0cc0d39d7df9e9f6448403b50887adcc20ae5b1a",
+        "size": 172,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/0cc0d39d7df9e9f6448403b50887adcc20ae5b1a"
+      },
+      {
+        "path": "module/post-fs-data.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "d0e56e7338e9b8df1fafb42d93d6be871c62c759",
+        "size": 473,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/d0e56e7338e9b8df1fafb42d93d6be871c62c759"
+      },
+      {
+        "path": "module/rule-paths.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "831629068e21d51e0874210148a055b2bb9eb9da",
+        "size": 683,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/831629068e21d51e0874210148a055b2bb9eb9da"
+      },
+      {
+        "path": "module/service.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "9455530fc662f6771004362e452938a5efbbb5e7",
+        "size": 566,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/9455530fc662f6771004362e452938a5efbbb5e7"
+      },
+      {
+        "path": "module/uninstall.sh",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "60bcacaf5b9fa928b2f6101849c6285244607c24",
+        "size": 140,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/60bcacaf5b9fa928b2f6101849c6285244607c24"
+      },
+      {
+        "path": "module/webroot",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "0492c25a93a60477f3a97080405adb2662670a0e",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/0492c25a93a60477f3a97080405adb2662670a0e"
+      },
+      {
+        "path": "module/webroot/index.html",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "0e52679c0f125d7a85418eab73c828343b2bb3bf",
+        "size": 16370,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/0e52679c0f125d7a85418eab73c828343b2bb3bf"
+      },
+      {
+        "path": "module/webroot/index.js",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "6ae78a3acc1a685f94f6e374438cbaeaa77f413b",
+        "size": 84368,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/6ae78a3acc1a685f94f6e374438cbaeaa77f413b"
+      },
+      {
+        "path": "module/webroot/locales",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "937841606344c641975016f903d60c55c4957166",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/937841606344c641975016f903d60c55c4957166"
+      },
+      {
+        "path": "module/webroot/locales/ar-dz.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c4a90d58ab4ab0baffec01a6992b49c9b051d3d0",
+        "size": 4546,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/c4a90d58ab4ab0baffec01a6992b49c9b051d3d0"
+      },
+      {
+        "path": "module/webroot/locales/ar.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "24316728f242203cd4c5cbf0f7272d56701c5d41",
+        "size": 4326,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/24316728f242203cd4c5cbf0f7272d56701c5d41"
+      },
+      {
+        "path": "module/webroot/locales/bn.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "8b6ac23b156fde0d2f086db120cef77738d6df29",
+        "size": 5728,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/8b6ac23b156fde0d2f086db120cef77738d6df29"
+      },
+      {
+        "path": "module/webroot/locales/de.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "f0ef357d539085d7c034932746b7722b8f6b378a",
+        "size": 3693,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/f0ef357d539085d7c034932746b7722b8f6b378a"
+      },
+      {
+        "path": "module/webroot/locales/en.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "7ebd79c4b401342165f80e7aec4d1f9fa1e7b11b",
+        "size": 3197,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/7ebd79c4b401342165f80e7aec4d1f9fa1e7b11b"
+      },
+      {
+        "path": "module/webroot/locales/es.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "248480400f0db818e58dfce304ceffe75c06811d",
+        "size": 3458,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/248480400f0db818e58dfce304ceffe75c06811d"
+      },
+      {
+        "path": "module/webroot/locales/id.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a9c1a2db7dc6a40dab961fe730e9408b2f53472a",
+        "size": 3387,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/a9c1a2db7dc6a40dab961fe730e9408b2f53472a"
+      },
+      {
+        "path": "module/webroot/locales/ja.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b46d14ea088d220eaba8672424be4e4e85ffe893",
+        "size": 4372,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/b46d14ea088d220eaba8672424be4e4e85ffe893"
+      },
+      {
+        "path": "module/webroot/locales/pl.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "b1ce9c91b267e61fd7e64c94a51632471a03f13a",
+        "size": 3749,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/b1ce9c91b267e61fd7e64c94a51632471a03f13a"
+      },
+      {
+        "path": "module/webroot/locales/ru.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "6e215944d57607a8c9863239c2a47595b7c6cda8",
+        "size": 4511,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/6e215944d57607a8c9863239c2a47595b7c6cda8"
+      },
+      {
+        "path": "module/webroot/locales/tr.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "cfd7be456e1a9efcc729c622114343ebe1ce1e52",
+        "size": 3569,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/cfd7be456e1a9efcc729c622114343ebe1ce1e52"
+      },
+      {
+        "path": "module/webroot/locales/vi.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "5525c8ffac4a62385172726173d362b62fee50b3",
+        "size": 3783,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/5525c8ffac4a62385172726173d362b62fee50b3"
+      },
+      {
+        "path": "module/webroot/locales/zh.json",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "a360dc9bbdcbf9b63cb29acee2a22d94b239bf19",
+        "size": 3264,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/a360dc9bbdcbf9b63cb29acee2a22d94b239bf19"
+      },
+      {
+        "path": "module/webroot/styles.css",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "eaf6da3301ee78f74ff4b30361fc205218ce267a",
+        "size": 26838,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/eaf6da3301ee78f74ff4b30361fc205218ce267a"
+      },
+      {
+        "path": "userspace",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "a0d83c87c046fa7ceb90a435ba6b6788588e7a54",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/a0d83c87c046fa7ceb90a435ba6b6788588e7a54"
+      },
+      {
+        "path": "userspace/src",
+        "mode": "040000",
+        "type": "tree",
+        "sha": "a4133d98a425be95cb0bdd84d1761b58cbc90437",
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/trees/a4133d98a425be95cb0bdd84d1761b58cbc90437"
+      },
+      {
+        "path": "userspace/src/nm.c",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "3d03b86d551eaba5defe20040107072f1d3c8b63",
+        "size": 10411,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/3d03b86d551eaba5defe20040107072f1d3c8b63"
+      },
+      {
+        "path": "userspace/src/nm.h",
+        "mode": "100644",
+        "type": "blob",
+        "sha": "c8d67e947694002954d4f8f169651afa7663be1b",
+        "size": 11358,
+        "url": "https://api.github.com/repos/maxsteeel/nomount/git/blobs/c8d67e947694002954d4f8f169651afa7663be1b"
+      }
+    ],
+    "truncated": false
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "scope": "ROOT CORE only; kernel build, runtime validation and calibration pending",
+  "identity": {
+    "implementation": "BakaSU",
+    "repository": "https://github.com/Baka-SU/BakaSU.git",
+    "commit": "9097b1a1c6c889756201bbc5713a84a9b23f7908",
+    "version": 35224,
+    "commit_count": 4524,
+    "version_offset": 30700,
+    "tag": "v4.2.0-rc3",
+    "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+    "full_version": "v4.2.0-rc3-9097b1a1",
+    "manager": "BakaSU Manager",
+    "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+  },
+  "calibration": {
+    "status": "pending",
+    "expected_compiled_config_sha256": null,
+    "observed_normal_image_sha256": null,
+    "source": "pending-bakasu-9097b1a1-root-core"
+  },
+  "source_transformation": {
+    "kernel/Kbuild": {
+      "before_sha256": "6822b3a77638f4be62a76dc9a7b29f5996d51150738faf8991889cdf4149c7f5",
+      "after_sha256": "479d2bf17dcd7f802a00e79d051a9a60c8a13aecde33448019a67ce8cf3fc5c9"
+    },
+    "kernel/tools/susfs_compat.mk": {
+      "before_sha256": "25eb93fe03d155f5cb19f1de8a4e291d88f0016ff0f7e53b558f63fae1a9e2a7",
+      "after_sha256": "bd6dcc6cae597e893457d02fe85e868dec88a8d4f3dd573cff1e5c168b3d90b0"
+    }
+  },
+  "retained_nonroot_profile": {
+    "target": "generic-android-gki-6.6",
+    "version": "android15-6.6",
+    "kernel_version": "6.6.144",
+    "sublevel": 144,
+    "source_mode": "pinned-live-lts-head",
+    "source_branch_ref": "refs/heads/android15-6.6-lts",
+    "selected_head_commit": "712c2cd5cdc1c35470b3142e46622c0a8decc7c4",
+    "source_date_epoch": 1790686972,
+    "source_date_iso8601": "2026-09-29T13:02:52Z",
+    "patchlevel_baseline": {
+      "tag": "android15-6.6.142_r00",
+      "tag_ref": "refs/tags/android15-6.6.142_r00",
+      "tag_object": "28753897204dc59c4c79f00e7dfc3f3d5e2068d6",
+      "peeled_commit": "1782065b5f3dad41d3785247e50820553c3473e6"
+    },
+    "manifest_branch": "common-android15-6.6-lts",
+    "manifest_head": "a669ea9178b4538fd7e701fee316c6531e5d6804",
+    "kmi_generation": 8,
+    "page_size_kib": 4,
+    "wild_feature_reference_commit": "785114abfa66dd8a86aa01a3f61a5942f238f3d7",
+    "wild_updates_through_commit": "e0ecd61219baaa0c3eae821246e31136302fd0dc",
+    "wild_updates_through_date": "2026-10-01",
+    "wild_release_reference": {
+      "release": "r5",
+      "name": "6.6.102-android15-2025-10-AnyKernel3.zip",
+      "sha256": "b1e1022f5ededf9ebb30cd8c8f2abb92c8ce264838908aad636ee5c6d1e7ad7c",
+      "compiled_config_sha256": "c66e539ca877fcbcacb5023fde636f2b09b9284b82d5cf7d6a0db522f02a4024"
+    },
+    "resolved_manifest": {
+      "path": ".github/config/manifests/android15-6.6.144-lts-head.xml",
+      "project_count": 33,
+      "sha256": "1f0cd87e178d2c8afa746e0a2dd8b6b857b718fe3add92ae41dbcc28c0cf143a"
+    },
+    "official_toolchain": {
+      "name": "clang-r510928",
+      "selection": "manifest-prebuilt",
+      "source_repository_commit": "62dc563017359bca29c4a08f5f27d8ecae763462",
+      "toolchain_tree": "59e32846f81c481717f686f631936c12b3ce3445",
+      "llvm_commit": "477610d4d0d988e69dbc3fae4fe86bff3f07f2b5",
+      "clang_sha256": "dc739fc44bb889146bd47732912cad457200af7de7c2fb5a7509b7a9974d6d67",
+      "clang_binary_sha256": "76a620d8177fb973af7470a54d3b57f328e8dc1693d6017dab0d1496435fe271",
+      "lld_sha256": "27fdf99341929eab1f615a3172169b8dadd117b76a05b0abfa0a21873d1626a0",
+      "clang_version": "Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 18.0.0 (https://android.googlesource.com/toolchain/llvm-project 477610d4d0d988e69dbc3fae4fe86bff3f07f2b5)",
+      "lld_version": "LLD 18.0.0 (compatible with GNU linkers)"
+    },
+    "repo_launcher": {
+      "version": "2.54",
+      "commit": "97dc5c1bd9527c2abe2183b16a4b7ef037dc34a7",
+      "sha256": "6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5"
+    },
+    "dependencies": {
+      "kernel_patches": "f569cc9e69d6f03a488c391db4cc00db8ead7a59",
+      "anykernel3": "e1e9dce98430c5c6f231f7094a8c7f4ecaf50948",
+      "susfs": "2d11d711de80f0f749b3055f8da8f7b9682454e4",
+      "baseband_guard": "a54e0dc6cf0aff4dd87fec49644a02d2eb612905",
+      "droidspaces": "0aa20da53656790aee4747537bfacb301b165aec"
+    },
+    "droidspaces_contract": {
+      "source_commit": "0aa20da53656790aee4747537bfacb301b165aec",
+      "document": {
+        "path": "Documentation/Kernel-Configuration.md",
+        "sha256": "1d53dff96e212caca97f86f0d585a0c1ac0099b3aedb9072a446ef3b9d5c09db"
+      },
+      "kmi_patch": {
+        "path": "Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch",
+        "sha256": "47fc945b2d73d9737d56c0f1c3a74cda0a95c30f9dc1b1abe546fa48940c4460",
+        "kernel_series": "below-6.12",
+        "kmi_generations": [
+          6,
+          7,
+          8
+        ]
+      },
+      "policy": {
+        "requested_value": "y",
+        "all_requests_built_in": true,
+        "ordinary_abi_compare_bypass": false,
+        "promotion_requires": "device boot/vendor-module and droidspaces-check validation",
+        "build_evidence_claims_device_runtime_validation": false
+      },
+      "symbol_mappings": {
+        "CONFIG_NETFILTER_XT_TARGET_REJECT": "CONFIG_IP_NF_TARGET_REJECT"
+      },
+      "config_groups": {
+        "gki_optional_recommended": [
+          "CONFIG_IP6_NF_NAT",
+          "CONFIG_IP6_NF_TARGET_MASQUERADE",
+          "CONFIG_IP_NF_TARGET_REJECT",
+          "CONFIG_IP_SET",
+          "CONFIG_IP_SET_HASH_IP",
+          "CONFIG_IP_SET_HASH_NET",
+          "CONFIG_MACVLAN",
+          "CONFIG_NETFILTER_XT_MATCH_RECENT",
+          "CONFIG_NETFILTER_XT_SET",
+          "CONFIG_NETFILTER_XT_TARGET_LOG",
+          "CONFIG_TMPFS_POSIX_ACL",
+          "CONFIG_TMPFS_XATTR",
+          "CONFIG_USER_NS"
+        ],
+        "gki_required": [
+          "CONFIG_DEVTMPFS",
+          "CONFIG_IPC_NS",
+          "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE",
+          "CONFIG_PID_NS",
+          "CONFIG_POSIX_MQUEUE",
+          "CONFIG_SYSVIPC"
+        ]
+      },
+      "source_capabilities": {
+        "devpts_newinstance": {
+          "path": "fs/devpts/inode.c",
+          "required_unique_markers": {
+            "filesystem_mount_hook": ".mount\t\t= devpts_mount,",
+            "mount_option_handler": "case Opt_newinstance:",
+            "mount_option_token": "{Opt_newinstance, \"newinstance\"},",
+            "private_instance_mount": "return mount_nodev(fs_type, flags, data, devpts_fill_super);",
+            "private_instance_semantics": "Mount a new (private) instance of devpts.  PTYs created in this"
+          }
+        }
+      }
+    },
+    "build_identity": {
+      "artifact_stem": "gki-a15-6.6.144",
+      "kernel_release": "6.6.144-android15-Wild",
+      "label": "gki-android15-6.6-lts-daily",
+      "profile": "daily-driver",
+      "source_short": "712c2cd"
+    },
+    "build_profile": {
+      "name": "Wild-compatible Generic Android GKI 6.6 pinned live LTS head candidate",
+      "performance_patches": [
+        {
+          "path": "common/mem_opt_prefetch.patch",
+          "sha256": "da6572571b56afe8d6d0aac34727a362770bfbd32359e2fd13b1c00be2063ee4",
+          "application_mode": "direct"
+        },
+        {
+          "path": "common/clear_page_16bytes_align.patch",
+          "sha256": "a4058de7b35494e88d58e5b74142fecde8c15d81bd0bf5307544b01225ce9bcc",
+          "application_mode": "android15-6.6-symbol-port"
+        }
+      ],
+      "device_patches": "generic-none-required",
+      "build_system": "Kleaf/Bazel",
+      "lto_mode": "full",
+      "image_payloads": [
+        "Image"
+      ],
+      "component_pin_policy": "frozen-immutable-pins",
+      "nomount_requested_value": "y"
+    }
+  },
+  "immutable_source": {
+    "kernel/runtime/ksud_integration.c": {
+      "url": "https://raw.githubusercontent.com/Baka-SU/BakaSU/9097b1a1c6c889756201bbc5713a84a9b23f7908/kernel/runtime/ksud_integration.c",
+      "sha256": "15213ebd26c0086ee9f475fcd3908bfbc99b1817cc1f2711e292f895ab416893"
+    },
+    "kernel/runtime/ksud.h": {
+      "url": "https://raw.githubusercontent.com/Baka-SU/BakaSU/9097b1a1c6c889756201bbc5713a84a9b23f7908/kernel/runtime/ksud.h",
+      "sha256": "5707e75ec2c61c4b156d9c83c57fe2c7a4bf5ed890fe94a476cad21570469942"
+    },
+    "kernel/feature/selinux_hide.c": {
+      "url": "https://raw.githubusercontent.com/Baka-SU/BakaSU/9097b1a1c6c889756201bbc5713a84a9b23f7908/kernel/feature/selinux_hide.c",
+      "sha256": "510387d7f9d473109f256bf4b52fe4fb15d651e96ce235fa228db918bc68192e"
+    }
+  },
+  "android12_read_adapter": {
+    "susfs_commit": "82f08351fadb8b19dd6591bd14634d02ad832145",
+    "patch_path": "kernel_patches/50_add_susfs_in_gki-android12-5.10.patch",
+    "patch_sha256": "279a4b6e38dc47b418ebb02d3cf2a2efdfd0c1e39eef60012aaff4fa47df3d4b",
+    "definition": "kernel/runtime/ksud_integration.c",
+    "signature": "int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr)",
+    "header_declares_read_hook": false,
+    "changes": [
+      "matching int extern declaration",
+      "fd, &buf, &count call arguments"
+    ],
+    "preimage_policy": "derive fs/read_write.c from exact selected common Git object plus immutable SUSFS patch; verify dependency worktree bytes and record hashes"
+  }
+}

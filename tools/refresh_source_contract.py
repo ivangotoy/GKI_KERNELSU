@@ -30,6 +30,106 @@ def fixed_blob(repository,commit,path,expected):
     return evidence
 
 
+BAKASU_URL = 'https://github.com/Baka-SU/BakaSU.git'
+BAKASU_REF = 'refs/heads/main'
+
+
+def discover_bakasu(old, family, audit_root, ls_remote, fetch, git_text, fetch_tags):
+    """Observe main twice around a source and complete-history audit."""
+    new = ls_remote(BAKASU_URL, BAKASU_REF)
+    repository = audit_root / 'bakasu-candidate.git'
+    fetch(repository, BAKASU_URL, BAKASU_REF, old, new)
+    fetch_tags(repository)
+    result = bakasu_snapshot(repository, old, new, family, git_text, audit_root)
+    if ls_remote(BAKASU_URL, BAKASU_REF) != new:
+        raise ContractError('BakaSU main moved during source audit')
+    return result
+
+
+def bakasu_snapshot(repository, old, new, family, git_text, scratch):
+    """Derive a candidate from complete Git history and the selected Git blobs.
+
+    The caller owns transport, including fetching tags and checking main again
+    after this audit. This proof is neither calibration nor release approval.
+    """
+    try:
+        from . import bakasu_source, bakasu_contract
+    except ImportError:
+        import bakasu_source, bakasu_contract
+    if family not in ('android12-5.10', 'android15-6.6'):
+        raise ContractError('unknown BakaSU source family')
+    if any(not isinstance(pin, str) or re.fullmatch('[0-9a-f]{40}', pin) is None
+           or pin == '0' * 40 for pin in (old, new)):
+        raise ContractError('invalid BakaSU source revision')
+    if git_text(repository, 'rev-parse', '--is-shallow-repository') != 'false':
+        raise ContractError('BakaSU version requires complete Git history')
+    if (git_text(repository, 'rev-parse', 'refs/audit/live^{commit}') != new
+            or git_text(repository, 'rev-parse', old + '^{commit}') != old):
+        raise ContractError('BakaSU audited revision changed')
+    if git_text(repository, 'merge-base', old, new) != old:
+        raise ContractError('BakaSU main is not forward or unchanged')
+    count = git_text(repository, 'rev-list', '--count', new)
+    if re.fullmatch('[1-9][0-9]*', count) is None:
+        raise ContractError('invalid BakaSU commit count')
+    tag = git_text(repository, 'describe', '--tags', '--abbrev=0', new)
+    # Validate the tag before using it as a Git revision.
+    if re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?', tag) is None:
+        raise ContractError('invalid BakaSU version tag')
+    tag_commit = git_text(repository, 'rev-parse', 'refs/tags/' + tag + '^{commit}')
+    selected = bakasu_source.validate_identity(dict(
+        commit=new, commit_count=int(count), tag=tag, tag_commit=tag_commit))
+    if git_text(repository, 'merge-base', tag_commit, new) != tag_commit:
+        raise ContractError('BakaSU version tag is not an ancestor')
+    with tempfile.TemporaryDirectory(prefix='bakasu-source-', dir=scratch) as directory:
+        checkout = pathlib.Path(directory)
+        hashes = {}
+        modes = {}
+        paths = bakasu_source.SOURCE_PATHS
+        if family in ('android12-5.10', 'android15-6.6'):
+            try:
+                from . import android12_bakasu_source as a12
+            except ImportError:
+                import android12_bakasu_source as a12
+            kbuild, _ = blob(repository, new, 'kernel/Kbuild')
+            if hashlib.sha256(kbuild).hexdigest() == a12.HASHES['kernel/Kbuild']:
+                paths = tuple(a12.HASHES)
+        for name in paths:
+            if name == 'kernel/include/uapi':
+                # Capture link text, never dereference a Git symlink.
+                tree = git_text(repository, 'ls-tree', new, '--', name).split()
+                raw = git_text(repository, 'show', f'{new}:{name}').encode()
+                if (len(tree) != 4 or tree[:2] != ['120000', 'blob'] or tree[3] != name
+                        or tree[2] != hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest()):
+                    raise ContractError('BakaSU UAPI Git link changed')
+                evidence = dict(commit=new, path=name, mode='120000', sha256=hashlib.sha256(raw).hexdigest())
+            else:
+                raw, evidence = blob(repository, new, name)
+            if (evidence.get('commit') != new or evidence.get('path') != name
+                    or evidence.get('mode') not in (('120000',) if name == 'kernel/include/uapi' else ('100644', '100755'))
+                    or evidence.get('sha256') != hashlib.sha256(raw).hexdigest()):
+                raise ContractError('BakaSU Git blob binding changed: ' + name)
+            if len(paths) > len(bakasu_source.SOURCE_PATHS) and evidence['mode'] != a12.MODES[name]:
+                raise ContractError('BakaSU Git mode changed: ' + name)
+            destination = checkout / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if name == 'kernel/include/uapi':
+                destination.symlink_to(raw.decode())
+            else:
+                destination.write_bytes(raw)
+            hashes[name] = evidence['sha256']
+            modes[name] = evidence['mode']
+        source = bakasu_source.candidate(checkout, selected, hashes,
+                    modes=modes if len(paths) > len(bakasu_source.SOURCE_PATHS) else None)
+        transformation = bakasu_source.apply(checkout, source=source)
+        if bakasu_source.verify(checkout, source=source) != transformation:
+            raise ContractError('BakaSU transformed source proof changed')
+    return dict(family=family, component=dict(
+        name='BakaSU', url=BAKASU_URL, ref=BAKASU_REF, old=old, new=new,
+        relation='unchanged' if old == new else 'forward'),
+        identity=bakasu_contract.identity(source=source), source=source,
+        transformation=transformation)
+
+
 DROIDSPACES_FIELD = 'droidspaces_source_contract'
 HISTORICAL_PLAN_SHA256 = 'deafd290e1b882990ebeb8b0edaf54c8dfa48e819f6a934df7c95a9539f9348a'
 
@@ -61,7 +161,14 @@ def validate_droidspaces_evidence(plan, contract, *, applied=False, require=Fals
                 and contract['source_commit'] == plan['components']['droidspaces']['new']):
             return
         raise ContractError('DroidSpaces source evidence is required')
-    if (plan.get('schema_version') != 2
+    baka_plan = (type(plan.get('schema_version')) is int and plan['schema_version'] == 3
+                 and plan.get('family') == 'android15-6.6'
+                 and plan.get('root_implementation') == 'bakasu'
+                 and set(plan.get('components', {})) == {'bakasu', 'susfs', 'kernel_patches',
+                     'anykernel3', 'baseband_guard', 'droidspaces'})
+    legacy_plan = (type(plan.get('schema_version')) is int and plan['schema_version'] == 2
+                   and 'root_implementation' not in plan and 'family' not in plan)
+    if (not (baka_plan or legacy_plan)
             or not isinstance(evidence, dict) or set(evidence) != {'schema_version', 'old', 'new'}
             or type(evidence['schema_version']) is not int or evidence['schema_version'] != 1):
         raise ContractError('DroidSpaces source evidence schema changed')
@@ -178,7 +285,7 @@ def prepare(manifest, root):
         indent=2, sort_keys=True) + '\n')
 
 
-def finish(manifest, root):
+def finish(manifest, root, *, workspace=None, family=None):
     inputs = json.loads((root / 'source-inputs.json').read_text())
     if inputs['manifest_sha256'] != hashlib.sha256(manifest.read_bytes()).hexdigest():
         raise ContractError('source preparation manifest changed')
@@ -208,17 +315,25 @@ def finish(manifest, root):
             from susfs_source_context import load_evidence
         common = next(project for project in inputs['projects'] if project['path'] == 'common')
         result['susfs_source_context'] = load_evidence(root, repositories['susfs4ksu']['commit'], common['commit'])
-    freshness = root / 'kernelsu-official-freshness.json'
-    if freshness.exists():
-        result['official_kernel_freshness'] = json.loads(freshness.read_text())
+    try:
+        from . import bakasu_contract, bakasu_source
+    except ImportError:
+        import bakasu_contract, bakasu_source
+    workspace = pathlib.Path(__file__).resolve().parents[1] if workspace is None else workspace
+    family = ('android12' if any(p['path'] == 'build' for p in inputs['projects']) else 'android15') if family is None else family
+    selection = bakasu_contract.active_selection(workspace, family)
+    selected = bakasu_contract.selected_identity(selection)
+    source = None if selection is None else selection['source']
+    if repositories.get('kernel/BakaSU', {}).get('commit') != selected['commit']:
+        raise ContractError('source integration BakaSU commit changed')
+    result['bakasu_source'] = bakasu_contract.load_source_evidence(root, source=source, family=family)
+    bakasu_source.verify(root / 'kernel/BakaSU', source=source, family=family)
+    result['root_pin_integrity'] = json.loads((root / 'bakasu-pin-integrity.json').read_text())
+    expected = dict(schema_version=1, policy='frozen-immutable-pins',
+                    identity=selected, phases=['pre_build'])
+    if result['root_pin_integrity'] != expected:
+        raise ContractError('source integration BakaSU pin evidence changed')
     if any(project['path'] == 'build' for project in inputs['projects']):
-        try:
-            from .kernelsu_kbuild_context import verify
-        except ImportError:
-            from kernelsu_kbuild_context import verify
-        identity = result['official_kernel_freshness']['pre_build']['identity']
-        result['kernelsu_kbuild_context'] = verify(
-            root, repositories['kernel/KernelSU-Next']['commit'], str(identity['version']), identity['tag'])
         try:
             from .susfs_statfs_context import verify as verify_statfs
         except ImportError:
@@ -231,7 +346,15 @@ def finish(manifest, root):
             from susfs_read_context import verify as verify_read
         result['susfs_read_context'] = verify_read(
             root, repositories['susfs4ksu']['commit'], repositories['kernel/common']['commit'],
-            repositories['kernel/KernelSU-Next']['commit'])
+            repositories['kernel/BakaSU']['commit'], source=source)
+    elif family == 'android15':
+        try:
+            from .susfs_read_context import verify as verify_read
+        except ImportError:
+            from susfs_read_context import verify as verify_read
+        result['susfs_read_context'] = verify_read(
+            root, repositories['susfs4ksu']['commit'], repositories['kernel/common']['commit'],
+            repositories['kernel/BakaSU']['commit'], source=source, family=family)
     (root / 'source-integration.json').write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
     print('SOURCE_INTEGRATION_READY=' + str(root / 'source-integration.json'))
 
@@ -242,9 +365,14 @@ if __name__ == '__main__':
     parser.add_argument('command', choices=('prepare', 'finish'))
     parser.add_argument('manifest', type=pathlib.Path)
     parser.add_argument('root', type=pathlib.Path)
+    parser.add_argument('--workspace', type=pathlib.Path)
+    parser.add_argument('--family', choices=('android12', 'android15'))
     args = parser.parse_args()
     try:
-        (prepare if args.command == 'prepare' else finish)(args.manifest, args.root)
+        if args.command == 'prepare':
+            prepare(args.manifest, args.root)
+        else:
+            finish(args.manifest, args.root, workspace=args.workspace, family=args.family)
     except (ContractError, OSError, subprocess.SubprocessError) as error:
         parser.error(str(error))
 
@@ -258,8 +386,7 @@ def audit(workspace,repositories,components,family,audit_root):
             matches=re.findall(r'^readonly '+re.escape(name)+r'="([^"\n]+)"$',build,re.M)
             if len(matches)!=1:raise ContractError(f'ambiguous fixed build input: {name}')
             return matches[0]
-        for key,path,constant in [('KERNELSU_COMMIT','kernel/setup.sh','KERNELSU_SETUP_SHA256'),
-                                  ('BASEBAND_GUARD_COMMIT','setup.sh','BASEBAND_GUARD_SETUP_SHA256')]:
+        for key,path,constant in [('BASEBAND_GUARD_COMMIT','setup.sh','BASEBAND_GUARD_SETUP_SHA256')]:
             evidence[key]=fixed_blob(repositories[key],pin(key),path,assignment(constant))
         bbg='BASEBAND_GUARD_COMMIT'
     elif family=='android15-6.6':

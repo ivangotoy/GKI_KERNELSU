@@ -66,6 +66,29 @@ def _unique_object(pairs):
 
 
 CONTRACT_PATH = pathlib.Path(__file__).resolve().parents[1] / ".github/config/nomount.json"
+REVIEWED_REWRITE_HEAD = "2ef0b153d85cfa67408b520f8c66e1c5952de594"
+REVIEWED_REWRITE_PATH = pathlib.Path(__file__).resolve().parents[1] / "reproducibility/nomount-reviewed-source-rewrite.json"
+REVIEWED_REWRITE_SHA256 = "39f756bc32717c29ca589b87b13dcd769906ddf300bdb782933295d1be2cddb9"
+REVIEWED_REWRITES = {
+    REVIEWED_REWRITE_HEAD: (REVIEWED_REWRITE_PATH, REVIEWED_REWRITE_SHA256),
+    "49be79a1aece523c22d334d240285eab3ae751a9": (
+        REVIEWED_REWRITE_PATH.with_name("nomount-reviewed-source-rewrite-49be79a.json"),
+        "6b6cbdc55139f0d8584efd538907b5e9c9f3a681aea0628204cca6b5016c4b3b"),
+    "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549": (
+        REVIEWED_REWRITE_PATH.with_name("nomount-reviewed-source-rewrite-e5fe8a7.json"),
+        "50971384e13599ee7b3e93006bde80464b7ce43ea694edc2a5ebb579c67d3a6f"),
+}
+
+
+def reviewed_source_rewrite(head=REVIEWED_REWRITE_HEAD):
+    """Select an exact audited rewrite, preserving the historical default."""
+    if head not in REVIEWED_REWRITES:
+        raise ContractError("NoMount source rewrite is not registered")
+    path, digest = REVIEWED_REWRITES[head]
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ContractError("NoMount reviewed source rewrite evidence changed")
+    return json.loads(raw)
 
 
 def branch_flavor(branch):
@@ -118,6 +141,8 @@ def validate_contract(data: dict) -> None:
             or data["module_asset_url"] != f"https://nightly.link/maxsteeel/nomount/actions/runs/{run_id}/{name}.zip"
             or type(data["module_asset_size"]) is not int or not 0 < data["module_asset_size"] <= 8 * 1024 * 1024):
         raise ContractError("NoMount source/module/build pairing is inconsistent")
+    if data["commit"] in REVIEWED_REWRITES and data != reviewed_source_rewrite(data["commit"])["new"]:
+        raise ContractError("NoMount reviewed rewrite source/module identity changed")
 
 
 def is_exact_contract(data: dict) -> bool:

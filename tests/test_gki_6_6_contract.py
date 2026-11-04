@@ -130,6 +130,45 @@ class PreparedSourceIntegrityTests(unittest.TestCase):
 
 
 class DroidspacesDocumentRegressionTests(unittest.TestCase):
+    def test_4344dc5f_to_6659b5b5_exact_document_transition(self):
+        old = DOCUMENT_FIXTURE['current_document_4344dc5f']
+        new = DOCUMENT_FIXTURE['current_document_6659b5b5']
+        for fixture in (old, new):
+            raw = fixture['text'].encode()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), fixture['sha256'])
+            self.assertEqual(hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest(),
+                             fixture['blob'])
+            self.assertEqual(contract_tool.document_projection(raw),
+                             contract_tool.reviewed_document_projection(contract_tool.MACVLAN_GROUPS))
+        self.assertEqual(old['text'], DOCUMENT_FIXTURE['current_document_8b625e11']['text'])
+        rows = [line for line in new['text'].splitlines(True) if line.startswith('| New mount API |')]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(new['text'].replace(rows[0], ''), old['text'])
+
+    def test_6659b5b5_changed_and_invented_documentation_rejected(self):
+        text = DOCUMENT_FIXTURE['current_document_6659b5b5']['text']
+        prefix, gki = text.split('## GKI kernels (5.4 and newer)\n', 1)
+        for before, after in (
+                ('systemd 259 and newer', 'all systemd versions'),
+                ('kernel 5.2', 'kernel 6.12'),
+                ('`ProtectProc=` does nothing', '`ProtectProc=` works'),
+                ('plain directory', 'secure mount'),
+                ('answers EPERM', 'allows new mount calls'),
+                ('LIBMOUNT_FORCE_MOUNT2=always', 'LIBMOUNT_FORCE_MOUNT2=never'),
+                ('needs that variable passed along', 'needs no environment propagation'),
+                ('Older systemd is left alone.', 'Older systemd requires a kernel patch.'),
+                ('CONFIG_MACVLAN=y', 'CONFIG_MACVLAN=y\nCONFIG_NEW_MOUNT_API=y'),
+                ('5.10 and older', '6.6 and older'),
+                ('These are not optional.', 'These are optional.'),
+                ('# CONFIG_CFS_BANDWIDTH=y', 'CONFIG_CFS_BANDWIDTH=y'),
+                ('## What the check looks for', '## What the check looks for\n## What the check looks for')):
+            self.assertIn(before, gki)
+            with self.subTest(before=before), self.assertRaises(contract_tool.ContractError):
+                contract_tool.document_projection((prefix + '## GKI kernels (5.4 and newer)\n' +
+                                                   gki.replace(before, after, 1)).encode())
+        with self.assertRaises(contract_tool.ContractError):
+            contract_tool.document_projection((text + '\nGKI 6.6 requires an invented mount patch.\n').encode())
+
     def test_current_746a9e1e_exact_projection(self):
         fixture = DOCUMENT_FIXTURE['current_document_746a9e1e']
         raw = fixture['text'].encode()
@@ -143,6 +182,68 @@ class DroidspacesDocumentRegressionTests(unittest.TestCase):
         raw = DOCUMENT_FIXTURE['current_document_746a9e1e']['text']
         prefix, gki = raw.split('## GKI kernels (5.4 and newer)\n', 1)
         changes = [
+            ('## What the check looks for', ''),
+            ('## What the check looks for', '## What the check looks for\n## What the check looks for'),
+            ('## What the check looks for', '## Testing your kernel'),
+            ('## What the check looks for', '## Where to ask'),
+            ('```makefile', '~~~makefile'),
+            ('```makefile', '```bash'),
+            ('### Step 3: Build, flash, check', '```\n### Step 3: Build, flash, check'),
+            ('### Step 3: Build, flash, check', '```bash\ntrue\n```\n### Step 3: Build, flash, check'),
+            ('# --- Below configs are optional but recommended ---', ''),
+            ('# --- Below configs are optional but recommended ---', '# --- Below configs are optional but recommended ---\n# --- Below configs are optional but recommended ---'),
+            ('CONFIG_MACVLAN=y', 'CONFIG_MACVLAN=m'),
+            ('CONFIG_MACVLAN=y', ''),
+            ('CONFIG_MACVLAN=y', 'CONFIG_MACVLAN=y\nCONFIG_MACVLAN=y'),
+            ('CONFIG_MACVLAN=y', 'CONFIG_MACVLAN=y\nCONFIG_FUSE_FS=y'),
+            ('# CONFIG_CFS_BANDWIDTH=y', 'CONFIG_CFS_BANDWIDTH=y'),
+            ('# CONFIG_CGROUP_PIDS=y', 'CONFIG_CGROUP_PIDS=y'),
+            ('5.10 and older', '6.6 and older'),
+            ('5.4 to 6.6', '5.4 to 6.1'),
+            ('fix_sysvipc_kabi_6_7_8.patch', 'fix_sysvipc_kabi_1_2_3.patch'),
+            ('./resources/kernel-patches/GKI/below-kernel-6.12/', './unreviewed/'),
+            ('These are not optional.', 'These are optional.'),
+            ('Do not turn on anything beyond them.', 'Enable anything else.'),
+            ('Do not disable `CONFIG_MODVERSIONS`', 'Disable `CONFIG_MODVERSIONS`'),
+            ('If any module is a prebuilt with no source, you cannot.', ''),
+            ('probe the running kernel rather than its config', 'require all listed config options'),
+            ('Hardware access is unavailable.', 'Containers cannot start.'),
+            ('Without the bridge alone, NAT uses a direct veth.', ''),
+            ('That limit is skipped.', 'Containers cannot start.'),
+            ('Allow Sandboxing is unavailable.', 'Containers cannot start.'),
+        ]
+        for before, after in changes:
+            with self.subTest(before=before):
+                self.assertIn(before, gki)
+                with self.assertRaises(contract_tool.ContractError):
+                    contract_tool.document_projection((prefix + '## GKI kernels (5.4 and newer)\n' +
+                                                       gki.replace(before, after, 1)).encode())
+        for changed in (
+                raw.replace('## Non-GKI kernels (3.18 to 4.19)', '## Configuring non-GKI kernels (legacy kernels)'),
+                raw + '\n```bash\n',
+                prefix + '## GKI kernels (5.4 and newer)\n' + gki.replace('CONFIG_MACVLAN=y', '').replace(
+                    'CONFIG_SYSVIPC=y', 'CONFIG_SYSVIPC=y\nCONFIG_MACVLAN=y')):
+            with self.assertRaises(contract_tool.ContractError):
+                contract_tool.document_projection(changed.encode())
+
+    def test_current_8b625e11_exact_projection(self):
+        fixture = DOCUMENT_FIXTURE['current_document_8b625e11']
+        raw = fixture['text'].encode()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), fixture['sha256'])
+        self.assertEqual(hashlib.sha1(b'blob ' + str(len(raw)).encode() + b'\0' + raw).hexdigest(),
+                         fixture['blob'])
+        self.assertEqual(contract_tool.document_projection(raw),
+                         contract_tool.document_projection(DOCUMENT_FIXTURE['documents'][2]['text'].encode()))
+
+    def test_current_8b625e11_malformed_and_unreviewed_changes(self):
+        raw = DOCUMENT_FIXTURE['current_document_8b625e11']['text']
+        prefix, gki = raw.split('## GKI kernels (5.4 and newer)\n', 1)
+        changes = [
+            ('without it the container can still spill into swap past its limit', 'without it containers cannot start'),
+            ('A memory-limited container can still use swap.', 'Containers cannot start.'),
+            ('the app greys out **Allow swap**', 'swap is always disabled by default'),
+            ('CONFIG_SYSVIPC=y', 'CONFIG_SYSVIPC=m'),
+            ('CONFIG_SYSVIPC=y', 'CONFIG_SYSVIPC=y\nCONFIG_MEMCG_SWAP=y'),
             ('## What the check looks for', ''),
             ('## What the check looks for', '## What the check looks for\n## What the check looks for'),
             ('## What the check looks for', '## Testing your kernel'),
@@ -266,7 +367,7 @@ class DroidspacesDocumentRegressionTests(unittest.TestCase):
                 changed["build_profile"].pop("nomount_requested_value")
             else:
                 changed["build_profile"]["nomount_requested_value"] = value
-            with self.subTest(value=value), self.assertRaisesRegex(contract_tool.ContractError, "NoMount"):
+            with self.subTest(value=value), self.assertRaisesRegex(contract_tool.ContractError, "retained non-root fields"):
                 contract_tool.validate_target(changed)
 
     def test_authentic_documents_and_repeated_legacy_drift_have_equal_projection(self):
@@ -374,11 +475,11 @@ class Gki66ContractTests(unittest.TestCase):
         self.assertNotIn("android_userspace", self.data)
         for value in (16, 15, None):
             self.assert_rejected(lambda data: data.update(android_userspace=value),
-                                 "must not declare android_userspace")
+                                 "profile field set changed")
             candidate = copy.deepcopy(self.data)
             candidate["android_userspace"] = value
             refresh = contract_tool._load_refresh_tool()
-            with self.assertRaisesRegex(refresh.RefreshError, "must not declare android_userspace"):
+            with self.assertRaisesRegex(ValueError, "profile field set changed"):
                 refresh.validate_config(candidate)
 
     def test_valid_target_emits_all_structural_requests_in_group_order(self):
@@ -413,7 +514,7 @@ class Gki66ContractTests(unittest.TestCase):
         )
         for mutate, message in mutations:
             with self.subTest(message=message):
-                self.assert_rejected(mutate, message)
+                self.assert_rejected(mutate, "DroidSpaces reviewed contract groups changed|retained non-root fields")
 
     def test_rejects_contract_identity_membership_and_build_identity_drift(self):
         mutations = (
@@ -426,7 +527,7 @@ class Gki66ContractTests(unittest.TestCase):
                     value["droidspaces_contract"]["config_groups"]["gki_optional_recommended"]
                     + ["CONFIG_NF_TABLES"])),
             lambda value: value["kernelsu_identity"].update(version=33248),
-            lambda value: value["dependencies"].update(kernelsu_next="0" * 40),
+            lambda value: value["dependencies"].update(bakasu="0" * 40),
             lambda value: value["droidspaces_contract"]["source_capabilities"]["devpts_newinstance"]["required_unique_markers"].update(extra="weak"),
             lambda value: value["build_identity"].update(profile="benchmark"),
             lambda value: value["build_identity"].update(source_short="arbitrary"),
@@ -437,22 +538,20 @@ class Gki66ContractTests(unittest.TestCase):
         )
         for mutate in mutations:
             with self.subTest(mutate=mutate):
-                self.assert_rejected(mutate, "identity|membership|boundary")
+                self.assert_rejected(mutate, "identity|retained non-root fields|DroidSpaces contract/source pin diverged|DroidSpaces reviewed contract groups changed")
 
     def test_rejects_build_contract_recalibration_request_in_pending_candidate(self):
         data = json.loads(TARGET.read_text())
-        data["candidate_calibration"] = {
-            "expected_compiled_config_sha256": "0" * 64,
-            "observed_normal_image_sha256": "0" * 64,
-            "source": contract_tool.pending_calibration_source(data),
-            "recalibration_request": contract_tool.BUILD_CONTRACT_RECALIBRATION_REQUEST,
-        }
+        from tools import bakasu_contract
+        data["candidate_calibration"] = json.loads(bakasu_contract.RECORD.read_text())["calibration"]
+        contract_tool.validate_target(data)
+        data["candidate_calibration"]["recalibration_request"] = contract_tool.BUILD_CONTRACT_RECALIBRATION_REQUEST
         with self.assertRaisesRegex(
-            contract_tool.ContractError, "recalibration request is inconsistent"
+            contract_tool.ContractError, "BakaSU calibration is malformed"
         ):
             contract_tool.validate_target(data)
         data["candidate_calibration"]["recalibration_request"] = "manual"
-        with self.assertRaisesRegex(contract_tool.ContractError, "recalibration"):
+        with self.assertRaisesRegex(contract_tool.ContractError, "BakaSU calibration is malformed"):
             contract_tool.validate_target(data)
 
     def test_rejects_wild_review_release_official_sync_and_manager_drift(self):
@@ -461,23 +560,18 @@ class Gki66ContractTests(unittest.TestCase):
             lambda value: value.update(wild_updates_through_commit="0" * 40),
             lambda value: value.update(wild_updates_through_date="2026-08-12"),
             lambda value: value["wild_release_reference"].update(release="r4"),
-            lambda value: value["kernelsu_official_sync"].update(
-                repository="https://github.com/pershoot/KernelSU-Next.git"),
-            lambda value: value["kernelsu_official_sync"].update(branch="main"),
-            lambda value: value["kernelsu_official_sync"].update(commit="0" * 40),
-            lambda value: value["kernelsu_official_sync"].update(version_offset=0),
-            lambda value: value["kernelsu_official_sync"].update(
-                manager_workflow="unreviewed.yml"),
-            lambda value: value["kernelsu_official_sync"].update(manager_run_id=1),
-            lambda value: value["kernelsu_official_sync"].update(
-                manager_url="https://example.invalid/run"),
+            lambda value: value["kernelsu_identity"].update(repository="https://example.invalid/root"),
+            lambda value: value["kernelsu_identity"].update(commit="0" * 40),
+            lambda value: value["kernelsu_identity"].update(version_offset=0),
+            lambda value: value["kernelsu_identity"].update(manager="unreviewed"),
+            lambda value: value.update(kernelsu_official_sync={"commit": "a" * 40}),
             lambda value: value["dependencies"].update(kernelsu_base="0" * 40),
         )
         for mutate in mutations:
             with self.subTest(mutate=mutate):
                 self.assert_rejected(
                     mutate,
-                    "reviewed-through|release reference|official-sync|manager|component",
+                "retained non-root fields|source review metadata differs from ledger|root identity changed|profile field set changed|dependency identity malformed|BakaSU root identity malformed|invalid BakaSU candidate identity",
                 )
 
     def test_devpts_newinstance_source_capability_is_strict_and_fail_closed(self):

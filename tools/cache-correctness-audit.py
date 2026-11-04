@@ -19,6 +19,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 import nomount_contract
 import susfs_patch_contract
+import bakasu_contract
 
 
 class AuditError(RuntimeError):
@@ -128,9 +129,12 @@ def _validate_compiler_identity(value: Any) -> dict[str, Any]:
         if not isinstance(identity["lld_version"], str) or VERSION_RE.fullmatch(identity["lld_version"]) is None:
             raise AuditError("cache snapshot compiler_identity LLD version is invalid")
         banner = identity["banner"]
-        if not isinstance(banner, str) or f"ZyC clang version {identity['clang_version']}" not in banner or identity["llvm_commit"] not in banner or f"LLD {identity['lld_version']}" not in banner:
+        if not isinstance(banner, str) or f"ZyC clang version {identity['clang_version']}" not in banner or identity["llvm_commit"] not in banner or (set(identity) == base and f"LLD {identity['lld_version']}" not in banner):
             raise AuditError("cache snapshot compiler_identity banner binding is invalid")
         if set(identity) == verified:
+            embedded_linker = re.search(r"\bLLD\s+([0-9]+(?:\.[0-9]+){1,3})\b", banner)
+            if embedded_linker and embedded_linker.group(1) != identity['lld_version']:
+                raise AuditError("cache snapshot compiler_identity linker banner mismatch")
             pinned = {
                 ("17.0.0", "c669541c969c70190933b4a16384c60de80242c0", "17.0.0"): (
                     "zyc-clang-17.0.0-20230725",
@@ -182,10 +186,14 @@ def _validate_feature_audit(value: Any) -> dict[str, Any]:
 
 
 def _validate_susfs(value):
-    expected = susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1])
-    if value != expected:
-        raise AuditError("cache snapshot susfs_patches identity mismatch")
-    return value
+    if isinstance(value, dict):
+        try:
+            identity = bakasu_contract.validate_identity(value.get('root_identity'))
+        except (ValueError, TypeError, AttributeError):
+            raise AuditError("cache snapshot BakaSU root identity malformed")
+        if value == bakasu_contract.patches(identity):
+            return value
+    raise AuditError("cache snapshot BakaSU susfs_patches identity mismatch")
 
 
 def _validate_nomount(value: Any) -> dict[str, Any]:
@@ -234,6 +242,8 @@ def _validate_wild(value: Any) -> dict[str, Any]:
 
 def _validate_compiled(compiled: Any) -> dict[str, Any]:
     optional = {"nomount_requested_value"} if isinstance(compiled, dict) and "nomount_requested_value" in compiled else set()
+    if isinstance(compiled, dict) and "kernelsu_identity" in compiled:
+        optional.add("kernelsu_identity")
     value = _expect_dict(compiled, optional | {"config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract"}, "compiled_config")
     if not isinstance(value["config_sha256"], str) or SHA256_RE.fullmatch(value["config_sha256"]) is None:
         raise AuditError("cache snapshot config SHA-256 schema is invalid")
@@ -245,6 +255,15 @@ def _validate_compiled(compiled: Any) -> dict[str, Any]:
     _validate_feature_audit(value["feature_audit"])
     _validate_nomount(value["nomount_identity"])
     _validate_susfs(value["susfs_patches"])
+    if value["susfs_patches"]["root_implementation"] == "bakasu":
+        identity = value["susfs_patches"]["root_identity"]
+        if value.get("kernelsu_identity") != {"source": identity, "compiled_full_version": identity["full_version"]}:
+            raise AuditError("cache snapshot BakaSU compiled identity mismatch")
+        for name, state in (("CONFIG_KSU_MULTI_MANAGER_SUPPORT", "n"), ("CONFIG_KSU_TOOLKIT_SUPPORT", "y")):
+            if value["selected_symbols"].get(name) != state:
+                raise AuditError("cache snapshot BakaSU manager/toolkit config mismatch")
+    elif "kernelsu_identity" in value:
+        raise AuditError("cache snapshot mixed root identity")
     wild = _validate_wild(value["wild_full_contract"])
     observed = wild["observed" if requested == "y" else "observed_disabled"]
     if observed.get("CONFIG_NOMOUNT") != requested:
@@ -279,6 +298,8 @@ def _normalize_provenance(source: dict[str, Any]) -> dict[str, Any]:
     deps = source.get("dependencies")
     if not isinstance(deps, dict):
         raise AuditError("cache snapshot provenance dependencies are invalid")
+    if "bakasu" not in deps or any(key in deps for key in ("kernelsu_next", "KernelSU-Next", "kernelsu_base")):
+        raise AuditError("cache snapshot mixed BakaSU/Next dependencies")
     def dep(simple: str, nested: str) -> str:
         value = deps.get(simple)
         if isinstance(value, dict):
@@ -300,7 +321,7 @@ def _normalize_provenance(source: dict[str, Any]) -> dict[str, Any]:
         "image_sha256": _sha(image_sha, "Image"),
         "kernel_release": release,
         "dependencies": {
-            "kernelsu_next": dep("kernelsu_next", "KernelSU-Next"),
+            "bakasu": dep("bakasu", "BakaSU"),
             "susfs": dep("susfs", "SUSFS"),
             "baseband_guard": dep("baseband_guard", "Baseband-guard"),
             "nomount": _commit(nomount_commit, "nomount"),
@@ -318,13 +339,11 @@ def _validate_provenance(value: Any) -> dict[str, Any]:
     _sha(provenance["image_sha256"], "Image")
     if not isinstance(provenance["kernel_release"], str) or not provenance["kernel_release"] or "\n" in provenance["kernel_release"]:
         raise AuditError("cache snapshot provenance kernel release is invalid")
-    deps = _expect_dict(provenance["dependencies"], {"kernelsu_next", "susfs", "baseband_guard", "nomount", "susfs_patches_sha256"}, "provenance.dependencies")
+    root_key = "bakasu"
+    deps = _expect_dict(provenance["dependencies"], {root_key, "susfs", "baseband_guard", "nomount", "susfs_patches_sha256"}, "provenance.dependencies")
     for key, commit in deps.items():
         if key == "susfs_patches_sha256":
             _sha(commit, key)
-            expected = susfs_patch_contract.identity_digest(susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1]))
-            if commit != expected:
-                raise AuditError("cache snapshot SUSFS patch provenance mismatch")
         else:
             _commit(commit, key)
     linker = _expect_dict(provenance["selected_linker"], {"version"}, "provenance.selected_linker")
@@ -356,6 +375,8 @@ def build_snapshot(compiled_config_path: pathlib.Path, provenance_path: pathlib.
     compiled = {key: raw_compiled.get(key) for key in ("config_sha256", "selected_symbols", "compiler_identity", "feature_audit", "nomount_identity", "susfs_patches", "wild_full_contract")}
     if "nomount_requested_value" in raw_compiled:
         compiled["nomount_requested_value"] = raw_compiled["nomount_requested_value"]
+    if "kernelsu_identity" in raw_compiled:
+        compiled["kernelsu_identity"] = raw_compiled["kernelsu_identity"]
     snapshot = {"schema_version": 2, "policy": POLICY, "compiled_config": compiled, "provenance": _normalize_provenance(_load_json(provenance_path)), "package": _package_evidence(package_path)}
     _validate_snapshot_schema(snapshot)
     return snapshot
@@ -391,6 +412,10 @@ def _validate_snapshot_schema(snapshot: dict[str, Any]) -> None:
     _validate_provenance(value["provenance"])
     compiled = value["compiled_config"]
     provenance = value["provenance"]
+    baka = "bakasu" in provenance["dependencies"]
+    if (not baka or provenance['dependencies']['bakasu'] != compiled['susfs_patches']['root_identity']['commit']
+            or provenance['dependencies']['susfs_patches_sha256'] != susfs_patch_contract.identity_digest(compiled['susfs_patches'])):
+        raise AuditError("cache snapshot root/SUSFS identity mismatch")
     android15 = re.match(r"6\.6\.[0-9]+-android15(?:-|$)", provenance["kernel_release"]) is not None
     policies = (compiled.get("nomount_requested_value"), provenance.get("nomount_requested_value"))
     if android15 or "nomount_requested_value" in compiled or "nomount_requested_value" in provenance:

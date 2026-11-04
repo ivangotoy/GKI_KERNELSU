@@ -1,8 +1,13 @@
 """Bounded review of the shared NoMount source and upstream-built module pair."""
 import hashlib
+import email.utils
 import json
 import pathlib
+import os
+import stat
 import re
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,6 +20,15 @@ else:
 API = "https://api.github.com/repos/maxsteeel/nomount/"
 MAX_BYTES = 8 * 1024 * 1024
 MAX_COMMITS = 100
+# One anonymous quota window plus a two-second margin, shared by all requests
+# in this CLI process (including discovery and closing freshness proofs).
+# Both build scripts invoke this CLI directly; both refresh producers import it
+# without an enclosing subprocess timeout. Their Forgejo jobs remain bounded at
+# 180/240 minutes. Git/curl's 60/90s limits do not enclose these calls. Do not
+# enlarge those job limits or reset this budget at a request/phase boundary.
+RATE_LIMIT_WAIT_BUDGET = 3602
+RATE_LIMIT_MARGIN = 2
+_rate_limit_wait_used = 0.0
 # The approved release pair, not a search for an older successful build.
 APPROVED_COMMIT = "64478a36a65c11c6e647ac5ced73a69e54c2dc97"
 APPROVED_RUN = 38119787363
@@ -29,23 +43,123 @@ SNAPSHOT_FRESHNESS = {
 }
 
 
+def github_origin(url):
+    """Only the exact HTTPS API origin may receive the explicit credential."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return parsed.scheme == "https" and parsed.netloc in ("api.github.com", "api.github.com:443")
+    except ValueError:
+        return False
+
+
+def github_token():
+    """Read only an explicitly selected, owned private regular file."""
+    path = os.environ.get("GKI_GITHUB_TOKEN_FILE")
+    if path is None:
+        return None
+    try:
+        if not path or not os.path.isabs(path):
+            raise ValueError
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_mode & 0o077 or not info.st_mode & 0o400):
+                raise ValueError
+            token = stream.read(257)
+        if not re.fullmatch(rb"[A-Za-z0-9_]{1,255}\n?", token):
+            raise ValueError
+        return token.rstrip(b"\n").decode("ascii")
+    except (OSError, ValueError):
+        raise contract.ContractError("NoMount explicit GitHub credential file is invalid") from None
+
+
 class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, newurl):
-        if urllib.parse.urlsplit(newurl).scheme != "https":
-            raise contract.ContractError("NoMount download redirect left HTTPS")
-        return super().redirect_request(request, fp, code, message, headers, newurl)
+        try:
+            secure = urllib.parse.urlsplit(newurl).scheme == "https"
+        except ValueError:
+            secure = False
+        if not secure:
+            raise contract.ContractError("NoMount download redirect left HTTPS") from None
+        redirected = super().redirect_request(request, fp, code, message, headers, newurl)
+        if redirected is not None and not (
+                github_origin(request.full_url) and github_origin(newurl)
+                and request.get_method() == redirected.get_method() == "GET"):
+            redirected.remove_header("Authorization")
+        return redirected
+
+
+def rate_limit_delay(url, error):
+    """Accept only unambiguous public GitHub rate-limit deadlines."""
+    if (urllib.parse.urlsplit(url).scheme != "https"
+            or urllib.parse.urlsplit(url).netloc != "api.github.com"
+            or urllib.parse.urlsplit(error.url).scheme != "https"
+            or urllib.parse.urlsplit(error.url).netloc != "api.github.com"
+            or error.code not in (403, 429)):
+        raise contract.ContractError("NoMount public upstream request failed")
+    invalid = "NoMount GitHub rate-limit deadline missing, invalid or outside 3602s process wait budget"
+    headers = {}
+    for name in ("X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After"):
+        values = error.headers.get_all(name, []) if error.headers is not None else []
+        if len(values) > 1:
+            raise contract.ContractError(invalid)
+        headers[name] = values[0] if values else None
+    remaining, reset, retry = headers.values()
+    for value in (remaining, reset):
+        if value is not None and not re.fullmatch(r"[0-9]{1,12}", value):
+            raise contract.ContractError(invalid)
+    now = time.time()
+    delays = []
+    if remaining == "0" and reset is not None:
+        delays.append(int(reset) - now)
+    if retry is not None:
+        if re.fullmatch(r"[0-9]{1,12}", retry):
+            delays.append(int(retry))
+        else:
+            try:
+                date = email.utils.parsedate_to_datetime(retry)
+                if email.utils.format_datetime(date, usegmt=True) != retry:
+                    raise ValueError
+                delays.append(date.timestamp() - now)
+            except (ValueError, TypeError, OverflowError):
+                raise contract.ContractError(invalid) from None
+    if not delays or any(delay < 0 or delay + RATE_LIMIT_MARGIN > RATE_LIMIT_WAIT_BUDGET for delay in delays):
+        raise contract.ContractError(invalid)
+    return max(delays) + RATE_LIMIT_MARGIN
 
 
 def request_bytes(url):
     # Public endpoints only. Never consume ambient tokens, netrc or Git config.
-    try:
-        with urllib.request.build_opener(HTTPSRedirect()).open(urllib.request.Request(
-                url, headers={"User-Agent": "gki-nomount-refresh", "Accept": "application/vnd.github+json"}), timeout=30) as response:
-            if urllib.parse.urlsplit(response.url).scheme != "https":
-                raise contract.ContractError("NoMount download left HTTPS")
-            payload = response.read(MAX_BYTES + 1)
-    except (OSError, urllib.error.URLError) as error:
-        raise contract.ContractError("NoMount public upstream request failed") from None
+    global _rate_limit_wait_used
+    token = github_token()
+    request = urllib.request.Request(url, headers={"User-Agent": "gki-nomount-refresh", "Accept": "application/vnd.github+json"})
+    if token is not None and github_origin(url) and request.get_method() == "GET":
+        request.add_header("Authorization", "Bearer " + token)
+    for attempt in range(2):
+        try:
+            with urllib.request.build_opener(HTTPSRedirect()).open(request, timeout=30) as response:
+                if urllib.parse.urlsplit(response.url).scheme != "https":
+                    raise contract.ContractError("NoMount download left HTTPS")
+                payload = response.read(MAX_BYTES + 1)
+            break
+        except urllib.error.HTTPError as error:
+            try:
+                if attempt:
+                    raise contract.ContractError("NoMount public upstream request failed after one rate-limit retry")
+                delay = rate_limit_delay(url, error)
+            except contract.ContractError as failure:
+                raise failure from None
+            finally:
+                error.close()
+            if _rate_limit_wait_used + delay > RATE_LIMIT_WAIT_BUDGET:
+                raise contract.ContractError("NoMount GitHub rate-limit 3602s process wait budget exhausted") from None
+            _rate_limit_wait_used += delay
+            print(f"NoMount GitHub rate limit: waiting {delay:.2f}s; one retry; "
+                  f"{RATE_LIMIT_WAIT_BUDGET - _rate_limit_wait_used:.2f}s process wait budget left", file=sys.stderr)
+            time.sleep(delay)
+        except (OSError, urllib.error.URLError):
+            raise contract.ContractError("NoMount public upstream request failed") from None
     if len(payload) > MAX_BYTES:
         raise contract.ContractError("NoMount upstream response exceeds review bound")
     return payload
@@ -133,6 +247,11 @@ def root_entries(tree):
 def assert_current(pair, observed_head):
     """Allow only the reviewed one-parent Crowdin move; keep consumed SHA exact."""
     contract.validate_contract(pair)
+    if pair["commit"] in contract.REVIEWED_REWRITES:
+        if observed_head != pair["commit"]:
+            raise contract.ContractError("NoMount reviewed rewrite branch tip moved")
+        reprove_source_rewrite(pair["commit"])
+        return None
     if pair["commit"] == APPROVED_COMMIT:
         assert_approved_pair(pair)
     if observed_head == pair["commit"]:
@@ -167,17 +286,58 @@ def assert_current(pair, observed_head):
 
 def assert_transition_live(value, ls_remote):
     pair = value["new"]
+    rewrite = pair["commit"] in contract.REVIEWED_REWRITES
+    if rewrite:
+        validate_transition(value, value["old"])
     observed = ls_remote(pair["repository"], pair["source_ref"])
     expected = value.get("freshness", {}).get("observed_head", pair["commit"])
     if observed != expected or assert_current(pair, observed) != value.get("freshness"):
         raise contract.ContractError("NoMount source moved during component review")
-    if "freshness" in value and ls_remote(pair["repository"], pair["source_ref"]) != observed:
+    if ("freshness" in value or rewrite) and ls_remote(pair["repository"], pair["source_ref"]) != observed:
         raise contract.ContractError("NoMount source moved during freshness proof")
 
 
 def reprove_snapshot(value, ls_remote):
-    if value["new"]["commit"] == APPROVED_COMMIT or "freshness" in value:
+    if value["new"]["commit"] in (APPROVED_COMMIT, *contract.REVIEWED_REWRITES) or "freshness" in value:
         assert_transition_live(value, ls_remote)
+
+
+def rewrite_comparison(comparison):
+    """Ancestry evidence only; compare.files uses the wrong base for source review."""
+    return {**{k: comparison.get(k) for k in ("status", "ahead_by", "behind_by", "total_commits")},
+            **{k: {"sha": comparison.get(k, {}).get("sha")} for k in ("base_commit", "merge_base_commit")},
+            "commits": [{"sha": c.get("sha")} for c in comparison.get("commits", [])]}
+
+
+def reprove_source_rewrite(head=contract.REVIEWED_REWRITE_HEAD):
+    evidence = contract.reviewed_source_rewrite(head)
+    old, new, audit = evidence["old"], evidence["new"], evidence["audit"]
+    comparison = api(f"compare/{old['commit']}...{new['commit']}?per_page={MAX_COMMITS}")
+    if rewrite_comparison(comparison) != audit["comparison"]:
+        raise contract.ContractError("NoMount reviewed rewrite ancestry/counts changed")
+    # Compare complete direct old/new inventories, including modes and all trees.
+    # This binds unchanged inputs too and never substitutes a merge-base diff.
+    for side, pair in (("old", old), ("new", new)):
+        obj = api("git/commits/" + pair["commit"])
+        tree = audit[side + "_root_tree"]
+        if obj.get("sha") != pair["commit"] or obj.get("tree", {}).get("sha") != tree:
+            raise contract.ContractError("NoMount reviewed rewrite commit/tree changed")
+        if ("commit_parents" in audit
+                and [p.get("sha") for p in obj.get("parents", [])] != audit["commit_parents"][side]):
+            raise contract.ContractError("NoMount reviewed rewrite commit parents changed")
+        obj = api(f"git/trees/{tree}?recursive=1")
+        entries = [{k: e.get(k) for k in ("path", "mode", "type", "sha")} for e in obj.get("tree", [])]
+        if (obj.get("sha") != tree or obj.get("truncated") is not False
+                or any(not isinstance(e["path"], str) for e in entries)
+                or sorted(entries, key=lambda e: e["path"]) != audit["inventories"][side]):
+            raise contract.ContractError("NoMount reviewed rewrite direct source inventory changed")
+    build = new["module_build"]
+    check_run(api(f"actions/runs/{build['run_id']}"), new["commit"], build["run_id"], "dev")
+    artifact = select_artifact(build["run_id"], new["commit"], "dev")
+    if (artifact["id"] != build["artifact_id"] or artifact["name"] != new["module_artifact_name"]
+            or artifact["digest"] != build["artifact_digest"]
+            or artifact["size_in_bytes"] != new["module_asset_size"]):
+        raise contract.ContractError("NoMount reviewed rewrite module artifact changed")
 
 
 def validate_transition(value, current, *, applied=False):
@@ -196,6 +356,10 @@ def validate_transition(value, current, *, applied=False):
         if audit is not None:
             raise contract.ContractError("unchanged NoMount pair has transition evidence")
         return False
+    if new["commit"] in contract.REVIEWED_REWRITES:
+        if value != contract.reviewed_source_rewrite(new["commit"]):
+            raise contract.ContractError("NoMount transition is not the exact reviewed source rewrite")
+        return True
     if (new["schema_version"] != 3 or old["commit"] == new["commit"]
             or int(new["module_properties"]["versionCode"]) <= int(old["module_properties"]["versionCode"])):
         raise contract.ContractError("NoMount source/module advance is not strictly forward")
@@ -225,6 +389,9 @@ def discover(workspace, output_dir, ls_remote):
         head = APPROVED_COMMIT
     if head == old["commit"]:
         transition = {"old": old, "new": old, "audit": None}
+        if head in contract.REVIEWED_REWRITES:
+            assert_transition_live(transition, ls_remote)
+            return transition
         proof = assert_current(old, observed_head)
         if proof is not None:
             transition["freshness"] = proof
@@ -234,19 +401,29 @@ def discover(workspace, output_dir, ls_remote):
         raise contract.ContractError("NoMount live source is malformed")
     comparison = api(f"compare/{old['commit']}...{head}?per_page={MAX_COMMITS}")
     commits = comparison.get("commits", [])
-    if (comparison.get("status") != "ahead" or comparison.get("behind_by") != 0
+    rewrite = head in contract.REVIEWED_REWRITES
+    if rewrite:
+        evidence = contract.reviewed_source_rewrite(head)
+        if old != evidence["old"] or rewrite_comparison(comparison) != evidence["audit"]["comparison"]:
+            raise contract.ContractError("NoMount source is not the exact reviewed rewrite")
+    elif (comparison.get("status") != "ahead" or comparison.get("behind_by") != 0
             or type(comparison.get("ahead_by")) is not int or not 0 < comparison["ahead_by"] <= MAX_COMMITS
             or comparison.get("total_commits") != len(commits) or comparison["ahead_by"] != len(commits)
             or comparison.get("base_commit", {}).get("sha") != old["commit"]
             or comparison.get("merge_base_commit", {}).get("sha") != old["commit"]):
         raise contract.ContractError("NoMount source is not a bounded forward descendant")
-    old_tree, new_tree = kernel_tree(old["commit"]), kernel_tree(head)
-    response = ({"total_count": 1, "workflow_runs": [api(f"actions/runs/{APPROVED_RUN}")]}
-                if head == APPROVED_COMMIT else
+    old_tree, new_tree = ((evidence["old"]["kernel_source_tree"], evidence["new"]["kernel_source_tree"])
+                          if rewrite else (kernel_tree(old["commit"]), kernel_tree(head)))
+    exact_run = evidence["new"]["module_build"]["run_id"] if rewrite else APPROVED_RUN
+    response = ({"total_count": 1, "workflow_runs": [api(f"actions/runs/{exact_run}")]}
+                if rewrite or head == APPROVED_COMMIT else
                 api(f"actions/workflows/build.yml/runs?head_sha={head}&status=success&per_page=100"))
     runs = response.get("workflow_runs", [])
     if type(response.get("total_count")) is not int or response["total_count"] != len(runs) or not 0 < len(runs) <= 100:
         raise contract.ContractError("NoMount exact-source module build is absent or listing incomplete")
+    runs = [run for run in runs if run.get("head_branch") in ("dev", "master")]
+    if not runs:
+        raise contract.ContractError("NoMount exact-source module build has no authorized branch")
     for run in runs:
         check_run(run, head)
     selected = max(runs, key=lambda r: r["id"])
@@ -271,6 +448,8 @@ def discover(workspace, output_dir, ls_remote):
         "merge_base": comparison["merge_base_commit"]["sha"], "commits": [c["sha"] for c in commits],
         "changed_paths": sorted(f["filename"] for f in comparison.get("files", [])),
         "old_kernel_source_tree": old_tree, "new_kernel_source_tree": new_tree}}
+    if rewrite:
+        transition["audit"] = evidence["audit"]
     proof = assert_current(new, observed_head)
     if proof is not None:
         transition["freshness"] = proof
@@ -312,9 +491,9 @@ def asset_bytes(value, directory):
 def main():
     import argparse
     if __package__:
-        from .kernelsu_semantic_freshness import exact_remote_branch
+        from .remote_branch import exact_remote_branch
     else:
-        from kernelsu_semantic_freshness import exact_remote_branch
+        from remote_branch import exact_remote_branch
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--contract", type=pathlib.Path, required=True)
@@ -323,7 +502,7 @@ def main():
     pair = contract.load_contract(args.contract)
     observed = args.live or exact_remote_branch(pair["repository"], pair["source_ref"])
     proof = assert_current(pair, observed)
-    if proof is not None and exact_remote_branch(pair["repository"], pair["source_ref"]) != observed:
+    if (proof is not None or pair["commit"] in contract.REVIEWED_REWRITES) and exact_remote_branch(pair["repository"], pair["source_ref"]) != observed:
         raise contract.ContractError("NoMount source moved during freshness proof")
     print(json.dumps({"consumed_commit": pair["commit"], "observed_head": observed, "freshness": proof}, sort_keys=True))
 

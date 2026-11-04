@@ -12,6 +12,7 @@ import sys
 import nomount_contract
 import susfs_patch_contract
 import gki_6_6_contract
+import bakasu_contract
 
 IKCONFIG_START = b"IKCFG_ST"
 IKCONFIG_END = b"IKCFG_ED"
@@ -57,6 +58,15 @@ WILD_FULL_BUILTIN_SYMBOLS = (
 )
 
 WILD_FULL_DISABLED_SYMBOLS = ()
+
+# Optional resource limits, separate from Wild and upstream DroidSpaces requirements.
+DROIDSPACES_LIMIT_SYMBOLS = (
+    "CONFIG_CGROUPS",
+    "CONFIG_CGROUP_SCHED",
+    "CONFIG_FAIR_GROUP_SCHED",
+    "CONFIG_CFS_BANDWIDTH",
+    "CONFIG_CGROUP_PIDS",
+)
 
 SELECTED_SYMBOLS = (
     "CONFIG_NOMOUNT",
@@ -336,7 +346,7 @@ def verify_expected_compiler_identity(
         expected["clang_version"],
     )
     expected_llvm_match = re.search(
-        r"toolchain/llvm-project\s+([0-9a-f]{40})", expected["clang_version"]
+        r"(?:toolchain/llvm-project|https://github\.com/llvm/llvm-project)\s+([0-9a-f]{40})", expected["clang_version"]
     )
     expected_values = {
         "android_revision": (
@@ -345,6 +355,9 @@ def verify_expected_compiler_identity(
         "clang_version": expected_clang_match.group(1) if expected_clang_match else None,
         "llvm_commit": expected_llvm_match.group(1) if expected_llvm_match else None,
     }
+    linker = re.search(r"\bLLD\s+([0-9]+(?:\.[0-9]+){1,3})\b", expected['lld_version'])
+    if identity.get('lld_version') is not None and linker:
+        expected_values['lld_version'] = linker.group(1)
     mismatches = [
         f"{key}={identity.get(key)!r} expected {value!r}"
         for key, value in expected_values.items()
@@ -356,11 +369,24 @@ def verify_expected_compiler_identity(
         raise RuntimeError("embedded compiler identity mismatch: " + "; ".join(mismatches))
     return {
         **identity,
+        # A missing linker banner is bound to the verified selected linker.
+        "lld_version": identity.get('lld_version') or (linker.group(1) if linker else None),
         "expected_toolchain_name": expected["name"],
         "expected_lld_version": expected["lld_version"],
         "linker_evidence": "selected build provenance; linker is not required in linux_banner",
         "verification": "matched",
     }
+
+
+def verify_bakasu_identity(image_path, values, target):
+    for symbol, expected in (("CONFIG_KSU_MULTI_MANAGER_SUPPORT", "n"),
+                             ("CONFIG_KSU_TOOLKIT_SUPPORT", "y")):
+        if values.get(symbol) != expected:
+            raise SystemExit(f"BakaSU requires {symbol}={expected}")
+    full_version = target["kernelsu_identity"]["full_version"]
+    if full_version.encode() + b"\0" not in image_path.read_bytes():
+        raise SystemExit("BakaSU compiled full-version string is absent")
+    return {"source": target["kernelsu_identity"], "compiled_full_version": full_version}
 
 
 def main() -> int:
@@ -379,13 +405,25 @@ def main() -> int:
     values = parse_symbols(decoded)
     nomount_identity = nomount_contract.load_contract(NOMOUNT_CONTRACT)
     target = gki_6_6_contract.load_target(pathlib.Path(sys.argv[3])) if len(sys.argv) == 6 else None
+    if target is not None:
+        gki_6_6_contract.verify_compiled_calibration(target, image_config)
     nomount_requested_value = target["build_profile"]["nomount_requested_value"] if target else "y"
     wild_full_contract = validate_wild_full_contract(values, nomount_requested_value)
+    requested_limits = {
+        symbol: values.get(symbol, "absent") for symbol in DROIDSPACES_LIMIT_SYMBOLS
+    }
+    for symbol, value in requested_limits.items():
+        expected = "n" if symbol in ("CONFIG_CFS_BANDWIDTH", "CONFIG_CGROUP_PIDS") else "y"
+        if value != expected:
+            raise SystemExit(
+                f"DroidSpaces optional limit config requires {expected}: {symbol}={value}"
+            )
     feature_audit = build_feature_audit(values)
     selected_symbols = tuple(
         dict.fromkeys(
             (
                 *SELECTED_SYMBOLS,
+                *DROIDSPACES_LIMIT_SYMBOLS,
                 *WILD_FULL_BUILTIN_SYMBOLS,
                 *WILD_FULL_DISABLED_SYMBOLS,
                 *FEATURE_AUDIT_SYMBOLS,
@@ -404,7 +442,7 @@ def main() -> int:
         contract_symbols = tuple(
             symbol for _, symbol, _ in gki_6_6_contract.contract_requests(target)
         )
-        selected_symbols = tuple(dict.fromkeys((*SELECTED_SYMBOLS, *contract_symbols)))
+        selected_symbols = tuple(dict.fromkeys((*SELECTED_SYMBOLS, *DROIDSPACES_LIMIT_SYMBOLS, *contract_symbols)))
         observed = {symbol: values.get(symbol, "absent") for symbol in contract_symbols}
         for symbol, value in observed.items():
             if value != "y":
@@ -437,6 +475,10 @@ def main() -> int:
         kernel_banner = extract_unique_banner(image_path)
         compiler_identity = parse_compiler_identity(kernel_banner)
 
+    root_target = bakasu_contract.workspace_profile(
+        pathlib.Path(__file__).resolve().parents[1], 'android15' if target is not None else 'android12')
+    if target is not None and root_target['kernelsu_identity'] != target['kernelsu_identity']:
+        raise SystemExit('compiled target differs from selected BakaSU source')
     inventory = {
         "source": "embedded IKCONFIG",
         "image": "Image",
@@ -445,13 +487,17 @@ def main() -> int:
             name: values.get(name, "absent") for name in selected_symbols
         },
         "nomount_identity": nomount_identity,
-        "susfs_patches": susfs_patch_contract.load_contract(pathlib.Path(__file__).resolve().parents[1]),
+        "susfs_patches": bakasu_contract.patches(root_target["kernelsu_identity"]),
         "wild_full_contract": wild_full_contract,
         "feature_audit": feature_audit,
+        "droidspaces_requested_limits": requested_limits,
         "kernel_banner": kernel_banner,
         "compiler_identity": compiler_identity,
         "susfs_compiled_identity": susfs_compiled_identity,
     }
+    inventory["kernelsu_identity"] = verify_bakasu_identity(image_path, values, root_target)
+    for symbol in ("CONFIG_KSU_MULTI_MANAGER_SUPPORT", "CONFIG_KSU_TOOLKIT_SUPPORT"):
+        inventory["selected_symbols"][symbol] = values[symbol]
     if target is not None:
         inventory.update(
             nomount_requested_value=nomount_requested_value,

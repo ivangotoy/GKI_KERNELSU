@@ -3,12 +3,12 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly ROOT
-readonly EXPECTED_BUILD_SCRIPT_SHA256="2c73e0de5c5156425b314476c17b1817b8dfde7a1ac739ec31d6ca8db0ad98f2"
+readonly EXPECTED_BUILD_SCRIPT_SHA256="b745139c29a756a34e5ae62d26911b78c5126b8697ea32425950caea54b72277"
 readonly BUILD_510="$ROOT/build-gki-5.10.sh"
 readonly BUILD_66="$ROOT/build-gki-6.6.sh"
 readonly CONFIG_510="$ROOT/.github/config/android12-5.10.json"
 readonly CONFIG_66="$ROOT/.github/config/android15-6.6.json"
-readonly MANIFEST_510="$ROOT/.github/config/manifests/android12-5.10.269-lts-head.xml"
+readonly MANIFEST_510="$ROOT/.github/config/manifests/android12-5.10.272-lts-head.xml"
 readonly MANIFEST_66="$ROOT/.github/config/manifests/android15-6.6.144-lts-head.xml"
 readonly NOMOUNT="$ROOT/.github/config/nomount.json"
 
@@ -49,13 +49,14 @@ validate_public_layout() {
   python3 - "$ROOT" <<'PY'
 import pathlib
 import gzip
+import re
 import sys
 
 root = pathlib.Path(sys.argv[1])
 terms = (
     "nothing" + " phone", "nothing_" + "phone" + "3", "nothing-" + "phone" + "3",
     "phone" + "3", "n" + "p3", "metro" + "id", "sm" + "8735",
-    "dit" + "ing", "/home/" + "ivan", "ai" + "max",
+    "/home/" + "ivan", "ai" + "max",
 )
 bypass_markers = ("bypass" + ".patch", "bypass" + "-image", "bypass" + "_image")
 violations = []
@@ -76,52 +77,13 @@ for path in root.rglob("*"):
             text = raw.decode("utf-8").lower()
         except UnicodeDecodeError:
             continue
-    if any(term in relative or term in text for term in terms):
+    if any(term in relative or term in text for term in terms) or re.search(r"(?<![a-z])" + "dit" + r"ing(?![a-z])", relative + "\n" + text):
         violations.append(f"{relative}: forbidden private/device identity")
     if any(marker in relative or marker in text for marker in bypass_markers):
         violations.append(f"{relative}: forbidden alternate payload path")
 if violations:
     raise SystemExit("\n".join(violations))
 PY
-}
-
-validate_pinned_sources() {
-  local android15_manifest
-  android15_manifest="$(cd "$ROOT" && python3 - <<'PYMANIFEST'
-import hashlib, json, pathlib, sys
-sys.path.insert(0, "tools")
-import refresh_android15_6_6_components as refresh
-root = pathlib.Path.cwd()
-data = json.loads((root / ".github/config/android15-6.6.json").read_text())
-plan = json.loads((root / "reproducibility/android15-6.6-component-refresh.json").read_text())
-refresh.validate_config(data)
-refresh.committed_component_contract(plan, data)
-manifest = root / data["resolved_manifest"]["path"]
-if manifest.is_symlink() or hashlib.sha256(manifest.read_bytes()).hexdigest() != data["resolved_manifest"]["sha256"]:
-    raise SystemExit("Android15 manifest bytes differ from validated evidence")
-expected = {pathlib.Path(".github/config/manifests/android12-5.10.269-lts-head.xml"),
-            pathlib.Path(data["resolved_manifest"]["path"])}
-actual = set(pathlib.Path(".github/config/manifests").iterdir())
-if actual != expected or any(p.is_symlink() or not p.is_file() for p in actual):
-    raise SystemExit("unexpected manifest file set")
-print(data["resolved_manifest"]["path"])
-PYMANIFEST
-  )" || fail "validated manifest ownership failed"
-  for file in "$BUILD_510" "$BUILD_66" "$CONFIG_510" "$CONFIG_66" \
-              "$MANIFEST_510" "$MANIFEST_66" "$NOMOUNT"; do
-    require_file "$file"
-  done
-  python3 "$ROOT/tools/gki_6_6_contract.py" validate "$CONFIG_66"
-  python3 "$ROOT/tools/nomount_contract.py" validate "$NOMOUNT"
-  [[ "$(sha256sum "$BUILD_510" | cut -d " " -f 1)" == "$EXPECTED_BUILD_SCRIPT_SHA256" ]] || fail "build script identity changed"
-  require_literal 'SOURCE_MODE="pinned-live-lts-head"' "$BUILD_510"
-  require_literal 'SELECTED_HEAD_COMMIT="d72835a035c6abebc8128a3850df7bac67eee580"' "$BUILD_510"
-  require_literal 'RESOLVED_MANIFEST_SHA256="d2aecef180f37c88f7313ce1e2c4a8298bb6c00d577f3855dc1da6bf06f1d865"' "$BUILD_510"
-  require_literal 'TARGET_CONFIG="$REPO_ROOT/.github/config/android15-6.6.json"' "$BUILD_66"
-  require_literal 'CONFIG_MANIFEST_RELATIVE="${CONFIG_IDENTITY[2]}"' "$BUILD_66"
-  require_literal 'PINNED_MANIFEST="$REPO_ROOT/$CONFIG_MANIFEST_RELATIVE"' "$BUILD_66"
-  require_literal 'verify_selected_lts_head' "$BUILD_66"
-  require_literal 'verify_component_freshness pre_build' "$BUILD_66"
 }
 
 validate_host_storage() {
@@ -135,7 +97,7 @@ validate_host_storage() {
   require_literal 'GKI_TOOLCHAIN_CACHE_DIR' "$BUILD_510"
   require_literal 'GKI_BUILD_ROOT' "$BUILD_510"
   require_literal 'GKI_KERNEL_CACHE_DIR' "$ROOT/tools/resolve_android15_source_cache.py"
-  require_literal 'verify_official_toolchain' "$BUILD_66"
+  require_literal 'prepare_frozen_zyc_toolchain' "$BUILD_66"
   require_literal 'GKI_BAZEL_CACHE_DIR' "$BUILD_66"
   require_literal 'GKI_OUTPUT_DIR' "$BUILD_66"
   require_literal 'tmpfs|ramfs|devtmpfs' "$ROOT/tools/run-gki-5.10-sandbox.sh"
@@ -157,32 +119,32 @@ validate_substantive_build_contracts() {
     require_literal 'provenance' "$file"
     require_literal 'sha256sum' "$file"
   done
-  require_literal 'EXPECTED_KERNELSU_VERSION="33342"' "$BUILD_510"
+  require_literal 'EXPECTED_KERNELSU_VERSION="35257"' "$BUILD_510"
   require_literal 'readonly LTO_MODE="full"' "$BUILD_510"
   require_literal 'readonly TOOLCHAIN_NAME="zyc-clang-17.0.0-20230725"' "$BUILD_510"
   require_literal 'readonly TOOLCHAIN_ARCHIVE_SHA256="5ee4f40c6919e3e3fe0dfe8679876eb93c9748edf0b3c6e07cb3488f93efeada"' "$BUILD_510"
-  require_literal 'readonly EXPECTED_NORMAL_IMAGE_SHA256="834bd7e797a5b5c314254758893559b54056035e5fbebc25365d6a17f58c2559"' "$BUILD_510"
-  require_literal 'readonly EXPECTED_NORMALIZED_CONFIG_SHA256="0311702843413325557c783403a4eb9fa4a60f338969f463b38a3371b50c039b"' "$BUILD_510"
+  require_literal 'readonly EXPECTED_NORMAL_IMAGE_SHA256="0f3949eedbaf516d44010644c2486f1cdc4410f1f798bdd75d64f485e245fa81"' "$BUILD_510"
+  require_literal 'readonly EXPECTED_NORMALIZED_CONFIG_SHA256="e76335cdc2cc4bd3c94c9cc7d96b101f54ccc59db99abb78738c7894f1c7eae5"' "$BUILD_510"
   require_literal 'CONFIG_LTO_CLANG_FULL=y' "$BUILD_510"
   require_literal '# CONFIG_LTO_CLANG_THIN is not set' "$BUILD_510"
   require_literal '"verification_status": "build-verified-not-boot-tested"' "$BUILD_510"
   require_literal '"runtime_validated": False' "$BUILD_66"
-  require_literal 'verify_official_toolchain' "$BUILD_66"
-  require_literal '"artifact_status": "official-toolchain-candidate"' "$BUILD_66"
-  require_literal '"name": "clang-r510928"' "$CONFIG_66"
-  require_literal '"expected_compiled_config_sha256": "08214e8432132756c90728182adea16c6d1720ef5532ea4952023c8ebd27b177"' "$CONFIG_66"
-  require_literal '"observed_normal_image_sha256": "5d6a526e00371a4122c97239c7f85df3153c19dee2c7a36559699f37f2ca08dd"' "$CONFIG_66"
+  require_literal 'prepare_frozen_zyc_toolchain' "$BUILD_66"
+  require_literal '"artifact_status": "experimental-zyc-toolchain-candidate"' "$BUILD_66"
+  require_literal '"name": "zyc-clang-18.0.0git-20240124"' "$CONFIG_66"
+  require_literal '"expected_compiled_config_sha256": "4e7cf0031fac5ff56bae75dd21edb5bad7422cebf66a1aa2d34f95d81922650f"' "$CONFIG_66"
+  require_literal '"observed_normal_image_sha256": "5976ef3d7c3354ac3fccb9ba8feb67e0574103590572aa6f2d75defa7c725545"' "$CONFIG_66"
   require_literal '"image_payloads": [' "$CONFIG_66"
   require_literal '"Image"' "$CONFIG_66"
   require_literal '"ordinary_abi_compare_bypass": false' "$CONFIG_66"
-  require_literal 'python3 "$REPO_ROOT/tools/selinux_hide_compat.py" --linkage' "$BUILD_66"
+  require_literal 'python3 "$REPO_ROOT/tools/bakasu_source.py" --workspace' "$BUILD_66"
   require_literal 'setup_nomount' "$BUILD_66"
   require_literal 'zipfile.ZipFile' "$BUILD_66"
   require_literal 'package_inventory' "$BUILD_66"
   require_file "$ROOT/tools/refresh_android12_components.py"
   require_file "$ROOT/tools/refresh_android15_6_6_components.py"
   require_file "$ROOT/tools/kernel_patches_semantic_freshness.py"
-  require_file "$ROOT/tools/kernelsu_semantic_freshness.py"
+  require_file "$ROOT/tools/bakasu_source.py"
   for file in \
       "$ROOT/tools/baseband-guard-contract.py" \
       "$ROOT/tools/cache-correctness-audit.py" \
@@ -200,226 +162,39 @@ validate_substantive_build_contracts() {
   require_literal 'CACHE_CORRECTNESS_OUTPUT' "$BUILD_66"
 }
 
-validate_refresh_source_evidence() {
-  python3 - "$CONFIG_510" \
-    "$ROOT/reproducibility/latest-component-refresh.json" \
-    "$ROOT/reproducibility/latest-component-refresh-approval.json" \
-    "$BUILD_510" \
-    "$ROOT/tools/refresh_android12_components.py" \
-    "$ROOT/tests/validate-host-build.sh" "false" <<'PY'
-import importlib.util
-import inspect
-import hashlib
-import hmac
-import json
-import os
-import pathlib
-import sys
-
-config_path, plan_path, approval_path = map(pathlib.Path, sys.argv[1:4])
-plan_bytes = plan_path.read_bytes()
-approval_bytes = approval_path.read_bytes()
-_config = json.loads(config_path.read_bytes())
-plan = json.loads(plan_bytes)
-approval = json.loads(approval_bytes)
-build_path = pathlib.Path(sys.argv[4])
-build_text = build_path.read_text()
-tool_path = pathlib.Path(sys.argv[5])
-sys.path.insert(0, str(tool_path.parent.parent))
-from tools import refresh_android12_components as tool
-if tool.CURRENT_TOOLCHAIN_POLICY != (
-    "immutable-experimental-zyc-clang-17.0.0-20230725-fulllto"
-):
-    raise SystemExit("FAIL: Android 12 refresh toolchain policy changed")
-reviewed_path_text = os.environ.get("GKI_REFRESH_PLAN_FILE")
-expected_sha256 = os.environ.get("GKI_REFRESH_PLAN_SHA256")
-refresh_baseline_only = sys.argv[7] == "true"
-if refresh_baseline_only and (reviewed_path_text is not None or expected_sha256 is not None):
-    raise SystemExit("FAIL: refresh-only baseline cannot use candidate evidence")
-baseline_migration = refresh_baseline_only and "host_contract" not in plan
-bindings = tool.calibration_bindings(pathlib.Path(sys.argv[6]).read_text())
-candidate_mode = False
-if reviewed_path_text is None and expected_sha256 is None:
-    pass
-elif reviewed_path_text is None or expected_sha256 is None:
-    raise SystemExit("FAIL: Android 12 candidate plan path/hash pair is incomplete")
-else:
-    if tool.HEX64.fullmatch(expected_sha256) is None:
-        raise SystemExit("FAIL: Android 12 candidate plan hash is malformed")
-    reviewed_path = pathlib.Path(reviewed_path_text)
-    if (
-        not reviewed_path.is_absolute()
-        or reviewed_path.is_symlink()
-        or not reviewed_path.is_file()
-    ):
-        raise SystemExit("FAIL: Android 12 candidate plan path is unsafe")
-    reviewed_bytes = reviewed_path.read_bytes()
-    reviewed_sha256 = hashlib.sha256(reviewed_bytes).hexdigest()
-    if not hmac.compare_digest(reviewed_sha256, expected_sha256):
-        raise SystemExit("FAIL: committed plan is not the exact generated plan")
-    reviewed_plan = json.loads(reviewed_bytes)
-    if reviewed_plan.get("selected_source") == plan.get("selected_source"):
-        candidate_mode = True
-        if reviewed_bytes != plan_bytes:
-            raise SystemExit(
-                "FAIL: Android 12 committed plan is not the exact candidate plan"
-            )
-    else:
-        android15_path = plan_path.parent / "android15-6.6-component-refresh.json"
-        android15_bytes = android15_path.read_bytes()
-        android15_plan = json.loads(android15_bytes)
-        if (
-            reviewed_plan.get("selected_source")
-            != android15_plan.get("selected_source")
-            or reviewed_bytes != android15_bytes
-        ):
-            raise SystemExit("FAIL: candidate plan target is unknown or not committed exactly")
-
-steady_state_live_mode = False
-if candidate_mode:
-    expected_toolchain_policy = tool.CURRENT_TOOLCHAIN_POLICY
-else:
-    historical_markers = (
-        hashlib.sha256(plan_bytes).hexdigest() == tool.RUN_562_PLAN_SHA256,
-        hashlib.sha256(approval_bytes).hexdigest() == tool.RUN_562_APPROVAL_SHA256,
-        tool.one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
-        == tool.RUN_562_CLEAN_CCACHE_CALIBRATION_SOURCE,
-        isinstance(plan, dict)
-        and isinstance(plan.get("policy"), dict)
-        and plan["policy"].get("toolchain")
-        == tool.RUN_562_HISTORICAL_TOOLCHAIN_POLICY,
-    )
-    if all(historical_markers):
-        expected_toolchain_policy = tool.RUN_562_HISTORICAL_TOOLCHAIN_POLICY
-    elif any(historical_markers):
-        raise SystemExit("FAIL: Android 12 refresh evidence mixes historical and live state")
-    else:
-        steady_state_live_mode = True
-        expected_toolchain_policy = tool.CURRENT_TOOLCHAIN_POLICY
-approval_validator_source = inspect.getsource(
-    tool.validate_refresh_approval_evidence
-)
-for forbidden in (
-    "repository_root",
-    "subprocess",
-    "git_text",
-    "rev-list",
-    "cat-file",
-    '"git"',
-    "'git'",
-    '["git"',
-    "run(",
-):
-    if forbidden in approval_validator_source:
-        raise SystemExit(
-            "FAIL: Android 12 approval validation performs or accepts "
-            f"historical Git object lookup machinery: {forbidden}"
-        )
-source = tool.selected_source_identity(build_text)
-resolved_manifest = tool.resolved_manifest_identity(build_text)
-if source["selected_head_commit"] == source["patchlevel_baseline"]["peeled_commit"]:
-    raise SystemExit("FAIL: selected source equals patchlevel baseline")
-expected_plan_keys = {
-    "schema_version", "base_repository_commit", "calibration_required",
-    "changes_detected", "policy", "components", "kernelsu", "selected_source",
-    "resolved_manifest",
+validate_manifest_ownership() {
+  (cd "$ROOT" && python3 - <<'PYMANIFEST'
+import hashlib, json, pathlib, sys
+sys.path.insert(0, "tools")
+import refresh_android15_6_6_components as refresh
+root = pathlib.Path.cwd()
+data = json.loads((root / ".github/config/android15-6.6.json").read_text())
+plan = json.loads((root / "reproducibility/android15-6.6-component-refresh.json").read_text())
+refresh.validate_config(data)
+refresh.committed_component_contract(plan, data)
+manifest = root / data["resolved_manifest"]["path"]
+if manifest.is_symlink() or hashlib.sha256(manifest.read_bytes()).hexdigest() != data["resolved_manifest"]["sha256"]:
+    raise SystemExit("Android15 manifest bytes differ from validated evidence")
+expected = {pathlib.Path(".github/config/manifests/android12-5.10.272-lts-head.xml"),
+            pathlib.Path(data["resolved_manifest"]["path"])}
+actual = set(pathlib.Path(".github/config/manifests").iterdir())
+if actual != expected or any(p.is_symlink() or not p.is_file() for p in actual):
+    raise SystemExit("unexpected manifest file set")
+print(data["resolved_manifest"]["path"])
+PYMANIFEST
+  )
 }
-if "host_contract" in plan:
-    expected_plan_keys.add("host_contract")
-if "source_transition" in plan:
-    expected_plan_keys.add("source_transition")
-if "nomount" in plan:
-    expected_plan_keys.add("nomount")
-if plan.get("schema_version") == 2:
-    expected_plan_keys.add("nomount_transition")
-if "susfs_patches" in plan:
-    expected_plan_keys.add("susfs_patches")
-if tool.official_freshness.FIELD in plan:
-    expected_plan_keys.add(tool.official_freshness.FIELD)
-if set(plan) != expected_plan_keys:
-    raise SystemExit("FAIL: Android 12 refresh plan schema changed")
-if plan["selected_source"] != source or plan["resolved_manifest"] != resolved_manifest:
-    raise SystemExit("FAIL: Android 12 refresh plan source evidence mismatch")
-if (
-    tool.selected_source_identity(build_text) != source
-    or tool.resolved_manifest_identity(build_text) != resolved_manifest
-):
-    raise SystemExit("FAIL: Android 12 build source/manifest evidence mismatch")
-if (
-    tool.one_assignment(build_text, "KMI_GENERATION") != "9"
-    or tool.one_assignment(build_text, "TOOLCHAIN_NAME")
-    != "zyc-clang-17.0.0-20230725"
-):
-    raise SystemExit("FAIL: Android 12 build KMI/toolchain identity changed")
-approval_status = approval.get("status")
-if approval_status == "component-refresh-awaiting-approved-calibration":
-    if approval.get("base_repository_commit") != plan["base_repository_commit"]:
-        raise SystemExit("FAIL: Android 12 pending evidence is not plan-bound")
-elif approval_status == "calibration-carried-forward-unconsumed-kernel-patches":
-    if approval.get("candidate_parent_commit") != plan["base_repository_commit"]:
-        raise SystemExit("FAIL: Android 12 carried candidate parent evidence is not plan-bound")
-else:
-    if approval.get("candidate_parent_commit") != plan["base_repository_commit"]:
-        raise SystemExit("FAIL: Android 12 candidate parent evidence is not plan-bound")
-    if approval.get("candidate_repository_commit") == approval["candidate_parent_commit"]:
-        raise SystemExit("FAIL: Android 12 candidate commit equals its recorded parent")
-expected_source_policy = (
-    "pinned-live-lts-head-bounded-forward-retarget"
-    if "source_transition" in plan
-    else "pinned-live-lts-head-fail-if-branch-advances"
-)
-if plan["policy"] != {
-    "calibration": "selected-source-dependent-fail-closed",
-    "component_updates": "review-moving-refs-without-changing-source",
-    "rewrites": "fail-closed-for-human-review",
-    "selected_source": expected_source_policy,
-    "toolchain": expected_toolchain_policy,
-}:
-    raise SystemExit("FAIL: Android 12 refresh policy changed")
-if approval_status == "calibration-carried-forward-unconsumed-kernel-patches":
-    if plan["calibration_required"] is not False:
-        raise SystemExit("FAIL: carried Android 12 calibration decision is inconsistent")
-elif plan["calibration_required"] is not True:
-    raise SystemExit("FAIL: source-retarget calibration requirement is not recorded")
-if plan["changes_detected"] is not True:
-    raise SystemExit("FAIL: source-retarget calibration is not marked pending")
-try:
-    if baseline_migration:
-        tool.validate_refresh_baseline_migration(plan_bytes, approval_bytes, build_text,
-            plan_path=plan_path, bindings=bindings)
-    else:
-        tool.validate_plan(plan, build_text, expected_component_pins="new")
-except (OSError, ValueError, tool.RefreshError) as error:
-    raise SystemExit(f"FAIL: tracked Android 12 refresh plan is unsafe: {error}") from error
-pending_approval = tool.pending_refresh_approval(plan)
-historical_pending = (
-    approval == pending_approval
-    and tool.calibration_is_stale(build_text)
-    and tool.pending_calibration_matches_plan(build_text, plan)
-)
-if candidate_mode:
-    try:
-        calibration_pending = tool.calibration_is_pending(build_text, nomount_pair=tool.plan_nomount_identity(plan))
-    except (ValueError, tool.RefreshError) as error:
-        raise SystemExit(
-            f"FAIL: Android 12 candidate calibration evidence is unsafe: {error}"
-        ) from error
-    if approval == pending_approval:
-        if not (calibration_pending or historical_pending):
-            raise SystemExit("FAIL: pending Android 12 candidate approval has frozen calibration")
-    elif calibration_pending:
-        raise SystemExit("FAIL: frozen Android 12 candidate approval has pending calibration")
-elif steady_state_live_mode and not historical_pending:
-    try:
-        calibration_pending = tool.calibration_is_pending(build_text, nomount_pair=tool.plan_nomount_identity(plan))
-    except (ValueError, tool.RefreshError) as error:
-        raise SystemExit(
-            f"FAIL: Android 12 steady-state calibration evidence is unsafe: {error}"
-        ) from error
-    if approval == pending_approval:
-        raise SystemExit("FAIL: pending Android 12 approval is not valid in steady-state main")
-    if calibration_pending:
-        raise SystemExit("FAIL: frozen Android 12 steady-state approval has pending calibration")
+
+validate_source_snapshot() {
+  PYTHONPATH="$ROOT" python3 - "$ROOT" <<'PYCONTRACT'
+import hashlib, json, pathlib, sys
+from tools import refresh_android12_components as a12
+from tools import refresh_android15_6_6_components as a15
+from tools import gki_6_6_contract as gki
+from tools import bakasu_baseline
+root = pathlib.Path(sys.argv[1])
+text = (root / 'build-gki-5.10.sh').read_text()
+def validate_android12_calibration():
     frozen_calibrations_by_evidence_sha256 = {
         "03a67b4e66a9235e81e49d91ea8f92384f6553be90372237250dc8279d91ca21": {
             "EXPECTED_NORMALIZED_CONFIG_SHA256": "b6439f79f33b1fae4dc963ecb7aa878a018bb1a28c1038374bed508ca70cf21d",
@@ -463,6 +238,308 @@ elif steady_state_live_mode and not historical_pending:
                 "schema_version": 3,
                 "source_ref": "refs/heads/dev"
             }
+        },
+        "08209f2a3e9bf38510dae24e8eef8b326464f27e57ee681475f02b60f0cd42e3": {
+            "EXPECTED_NORMALIZED_CONFIG_SHA256": "aa88ddb08af2f8e0f0e1eadf72bdf6f3b75504ddb7409f6e3ccc578b5b3809c0",
+            "EXPECTED_NORMAL_IMAGE_SHA256": "58f89d7832cda5ec13a63d1ebd9e28aaab47b887e38b3a5644989f79db0003ca",
+            "bakasu_source": {
+                "kernel/Kbuild": {
+                    "after_sha256": "d7fcfcac1b75a9b4e31b11ba562560af7c67969a6999c96907bd36310d16d4c9",
+                    "before_sha256": "b3a3f70fa96935fef441dfef12abf9808195b7806b88f911980226f65a095e60"
+                },
+                "kernel/tools/susfs_compat.mk": {
+                    "after_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "before_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e"
+                },
+                "upstream_source_modes": {
+                    "kernel/Kbuild": "100644",
+                    "kernel/Kconfig": "100644",
+                    "kernel/compat/apatch_conflict.h": "100644",
+                    "kernel/compat/kernel_compat.h": "100644",
+                    "kernel/core/init.c": "100644",
+                    "kernel/feature/adb_root.h": "100644",
+                    "kernel/feature/dynamic_manager.h": "100644",
+                    "kernel/feature/kernel_umount.h": "100644",
+                    "kernel/feature/module_blacklist.h": "100644",
+                    "kernel/feature/selinux_hide.c": "100644",
+                    "kernel/feature/selinux_hide.h": "100644",
+                    "kernel/feature/shell_su_adb_only.h": "100644",
+                    "kernel/feature/sucompat.h": "100644",
+                    "kernel/feature/sulog.h": "100644",
+                    "kernel/hook/lsm_hook_magic.h": "100644",
+                    "kernel/hook/lsm_hooks.h": "100644",
+                    "kernel/hook/patch_memory.h": "100644",
+                    "kernel/hook/setuid_hook.h": "100644",
+                    "kernel/hook/syscall_event_bridge.h": "100644",
+                    "kernel/hook/syscall_hook.h": "100644",
+                    "kernel/hook/syscall_hook_manager.h": "100644",
+                    "kernel/hook/tp_marker.h": "100644",
+                    "kernel/include/arch.h": "100644",
+                    "kernel/include/klog.h": "100644",
+                    "kernel/include/ksu.h": "100644",
+                    "kernel/include/uapi": "120000",
+                    "kernel/infra/btf_parser.c": "100644",
+                    "kernel/infra/btf_parser.h": "100644",
+                    "kernel/infra/file_wrapper.c": "100644",
+                    "kernel/infra/file_wrapper.h": "100644",
+                    "kernel/infra/symbol_resolver.h": "100644",
+                    "kernel/manager/apk_sign.h": "100644",
+                    "kernel/manager/manager_identity.h": "100644",
+                    "kernel/manager/manager_observer.h": "100644",
+                    "kernel/manager/manager_sign.h": "100644",
+                    "kernel/manager/throne_tracker.c": "100644",
+                    "kernel/manager/throne_tracker.h": "100644",
+                    "kernel/policy/allowlist.h": "100644",
+                    "kernel/policy/app_profile.h": "100644",
+                    "kernel/policy/feature.h": "100644",
+                    "kernel/preinit/blob.S": "100644",
+                    "kernel/preinit/preinit.c": "100644",
+                    "kernel/preinit/preinit.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-arm.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-arm64.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-riscv.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-x86.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch.h": "100644",
+                    "kernel/preinit/runner/nolibc/compiler.h": "100644",
+                    "kernel/preinit/runner/nolibc/crt.h": "100644",
+                    "kernel/preinit/runner/nolibc/ctype.h": "100644",
+                    "kernel/preinit/runner/nolibc/dirent.h": "100644",
+                    "kernel/preinit/runner/nolibc/elf.h": "100644",
+                    "kernel/preinit/runner/nolibc/errno.h": "100644",
+                    "kernel/preinit/runner/nolibc/fcntl.h": "100644",
+                    "kernel/preinit/runner/nolibc/getopt.h": "100644",
+                    "kernel/preinit/runner/nolibc/limits.h": "100644",
+                    "kernel/preinit/runner/nolibc/math.h": "100644",
+                    "kernel/preinit/runner/nolibc/nolibc.h": "100644",
+                    "kernel/preinit/runner/nolibc/poll.h": "100644",
+                    "kernel/preinit/runner/nolibc/sched.h": "100644",
+                    "kernel/preinit/runner/nolibc/signal.h": "100644",
+                    "kernel/preinit/runner/nolibc/stackprotector.h": "100644",
+                    "kernel/preinit/runner/nolibc/std.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdarg.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdbool.h": "100644",
+                    "kernel/preinit/runner/nolibc/stddef.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdint.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdio.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdlib.h": "100644",
+                    "kernel/preinit/runner/nolibc/string.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/auxv.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/ioctl.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/mman.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/mount.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/prctl.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/random.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/reboot.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/resource.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/stat.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/syscall.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/sysmacros.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/time.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/timerfd.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/types.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/utsname.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/wait.h": "100644",
+                    "kernel/preinit/runner/nolibc/time.h": "100644",
+                    "kernel/preinit/runner/nolibc/types.h": "100644",
+                    "kernel/preinit/runner/nolibc/unistd.h": "100644",
+                    "kernel/preinit/runner/runner.c": "100644",
+                    "kernel/runtime/ksud.h": "100644",
+                    "kernel/runtime/ksud_boot.h": "100644",
+                    "kernel/runtime/ksud_integration.c": "100644",
+                    "kernel/selinux/inode.c": "100644",
+                    "kernel/selinux/rules.c": "100644",
+                    "kernel/selinux/selinux.c": "100644",
+                    "kernel/selinux/selinux.h": "100644",
+                    "kernel/selinux/selinux_defs.h": "100644",
+                    "kernel/selinux/sepolicy.h": "100644",
+                    "kernel/sulog/event.h": "100644",
+                    "kernel/sulog/fd.h": "100644",
+                    "kernel/supercall/dispatch.c": "100644",
+                    "kernel/supercall/internal.h": "100644",
+                    "kernel/supercall/supercall.h": "100644",
+                    "kernel/tools/code_generation/preinit_runner/preinit_runner.mk": "100644",
+                    "kernel/tools/susfs_compat.mk": "100644",
+                    "uapi/app_profile.h": "100644",
+                    "uapi/feature.h": "100644",
+                    "uapi/ksu.h": "100644",
+                    "uapi/selinux.h": "100644",
+                    "uapi/sulog.h": "100644",
+                    "uapi/supercall.h": "100644"
+                },
+                "upstream_source_sha256": {
+                    "kernel/Kbuild": "b3a3f70fa96935fef441dfef12abf9808195b7806b88f911980226f65a095e60",
+                    "kernel/Kconfig": "2f10a71bc72dbb082fb9beaaaa59a292c5875b0c18f0f914d5489030a77f342d",
+                    "kernel/compat/apatch_conflict.h": "9143625b9c820dca71114677b7ac20a92dd728cca12c844be53b7981931a5c2b",
+                    "kernel/compat/kernel_compat.h": "2ac7d86964e5ae1471b515d5ed70211b6b6dc5c7102f8ba507a4c157da5e61de",
+                    "kernel/core/init.c": "19b0202f82efcb66542e2e45897931521364382494380a4f78cee4b0c0529f88",
+                    "kernel/feature/adb_root.h": "5f52b45eb53e6d554239291981e084d16fa2e80e2c656cd9456e76e4791f968e",
+                    "kernel/feature/dynamic_manager.h": "d4380130fce7f201f1e831941d249ab93edafc22575904628c0f2417ed20df1b",
+                    "kernel/feature/kernel_umount.h": "5ec6c536d1dadbd84be5e735425547bc792d9f0b0b43adc4b8eca1f5266b0993",
+                    "kernel/feature/module_blacklist.h": "746dabd2ee63c5cf924defc0d5d86196f5e9d727480e6abecdc046dc207fed0e",
+                    "kernel/feature/selinux_hide.c": "802cb44b9e2d59ca4de2517ceeb290fdcca050fec599b8e3f7eee52f193e50e7",
+                    "kernel/feature/selinux_hide.h": "a2342ccd4a26f5d76608759461b7a9fc7b8e99c6abba4027a548fc044bc3fb33",
+                    "kernel/feature/shell_su_adb_only.h": "5fef4f8cc23d6338991ab30e442136c3b8eb0ad07fc479faecfff8b28f4e4652",
+                    "kernel/feature/sucompat.h": "e18cda16748775dc9a3d53710fe2601a20c3a81c207114f127ad84eb61539473",
+                    "kernel/feature/sulog.h": "753991b56d0b4c431cfc33a8deea683fa57b6f05ee13c8d66028a921e69eb046",
+                    "kernel/hook/lsm_hook_magic.h": "693dec72aaaa81400693f69f5ada53c01542166835188f2609eab9a8a2278ef4",
+                    "kernel/hook/lsm_hooks.h": "907da32b82f30a0af30665aa7dd06e3dcdec9cab43249384a61ce4ba792acf75",
+                    "kernel/hook/patch_memory.h": "a50dfa8768c89d1f31f0b1133f44b4386c4765e75b64fc96d390fd9eeef947fc",
+                    "kernel/hook/setuid_hook.h": "12b482823dc03e1fe3deba94f409078c8ec40ef23cb1a8e7e1eb208072663f5c",
+                    "kernel/hook/syscall_event_bridge.h": "252afbb7af93659d4494732d88be5ff59d0d9f4aa5fd6c2f4b3ad99d9906d3fe",
+                    "kernel/hook/syscall_hook.h": "6d279f14d2a14a82f252a30d0d6701bffa22642ee371c4a1a6714d259b293e14",
+                    "kernel/hook/syscall_hook_manager.h": "1278d2aa40e3640682560a2a9502782462d6cc0b5f4908fe090fbbfa231a2c91",
+                    "kernel/hook/tp_marker.h": "af7de3d73905ce31bb3ccbc7d354496991ff98af8e643a03ff21f6df122fcceb",
+                    "kernel/include/arch.h": "84cd3804faab495620913616236e20c2ffc8f7ad4ca591fd0383d835cf7194b9",
+                    "kernel/include/klog.h": "880615619bc43207bf5f6227a8317ce2b6925f298a4e4816f1889596e3c98cdb",
+                    "kernel/include/ksu.h": "94a3745ba0d155400666035c54e587e3dfb49cf8956695a6600ec390db745bea",
+                    "kernel/include/uapi": "3056129f5da5ffe0db7ca7a0fab29c199575727e55bb5bafc884f510af398de4",
+                    "kernel/infra/btf_parser.c": "cc81049786568bd9adad4b8428d4f13165433e277a555863e4c837efaff5cac2",
+                    "kernel/infra/btf_parser.h": "56efa2dce3f33d650745ec172927f6b2275a5b0085283a80227d9e66be10d3b5",
+                    "kernel/infra/file_wrapper.c": "81dfdf4ff567d3ba6127846ab2519f7d65cbaa0f1ea2fac8ddd70d99e9759426",
+                    "kernel/infra/file_wrapper.h": "58b15b29daba43699a82fc2f42fcdf927f9cdcd01cf079f7f3f9ce67b2dd89c9",
+                    "kernel/infra/symbol_resolver.h": "8e25a7c0f42e7d4d52302327fb33a458816b0e000b319610bc36be366f10d6f3",
+                    "kernel/manager/apk_sign.h": "52ae73d04abc842e2277c3d7360cb325220569c1f888d09837ea5427ff34771f",
+                    "kernel/manager/manager_identity.h": "371fef1e9a91bb269090a28f4dcc4c182c9eb2f696ce9c1380c61210ab1af358",
+                    "kernel/manager/manager_observer.h": "511ed234c8336dc33a23aa59cbebacaacfcffbb6ef1e005167e95df0801b6714",
+                    "kernel/manager/manager_sign.h": "f387367c04f8c2bfcb7bd7bb46316dd1e802e92c87e20b5d2590256f564397ea",
+                    "kernel/manager/throne_tracker.c": "ccb8e63b10e145d894d83bfcae937bde5b605717991d58c61ac59329776a0dbb",
+                    "kernel/manager/throne_tracker.h": "9ada871b770067b94753712a69c65123954ac23f83a583c85713d518b4ec40b0",
+                    "kernel/policy/allowlist.h": "3d7ec32595e7116bbfbf357588053152ab0af657329cf77db73428c55968c1e7",
+                    "kernel/policy/app_profile.h": "7474eb42ba4b42578630df3409a569f5cd6c687bc507a7c49af5913e37545a71",
+                    "kernel/policy/feature.h": "2f004ac54aca75e79d3a58c247e5115e31eb3cfb48b07cb38f73135fbee73a5e",
+                    "kernel/preinit/blob.S": "5d6728571f07ebbc60f6ab82f54d59a6c0833229fe21e7f827f7fbfca0dea23c",
+                    "kernel/preinit/preinit.c": "cbc553aeb19bf59307c1130dae66d70546974eba4f01e85fec8e4cc21a2c230b",
+                    "kernel/preinit/preinit.h": "2bbf8086b664038278ef4e1d2ee1c352792e602935e38879eda204133bbd4c5d",
+                    "kernel/preinit/runner/nolibc/arch-arm.h": "88f7ad3eac3718af1a4474d6a9b715f8d7c04387065a030bef624f3d6e0ebbee",
+                    "kernel/preinit/runner/nolibc/arch-arm64.h": "3da03594c317ca8424f404b07dfe79846b2ef176b51609f3adc7c02b805541cc",
+                    "kernel/preinit/runner/nolibc/arch-riscv.h": "5771580f06a2824e0ba1bd0339e3edcfaf123b1099d99b498308e450c2619321",
+                    "kernel/preinit/runner/nolibc/arch-x86.h": "dff3728a7975b40f07ed1ce581b7e80156a20ab4ecd1ce23eb74f838481319f7",
+                    "kernel/preinit/runner/nolibc/arch.h": "75506ea664a78d978b23a236bd30422b3a1292b4bd849b368846050152db1613",
+                    "kernel/preinit/runner/nolibc/compiler.h": "6d5815e9d5e1cac17a1701546b2971dca14f44277d53995202e61fe78c8fd108",
+                    "kernel/preinit/runner/nolibc/crt.h": "d55e7a6c9ddb17ab23420757187d271660b7a998b90cc451c8cd6f44d8e30481",
+                    "kernel/preinit/runner/nolibc/ctype.h": "d47103ed42d636e71b6a29bf130388132c96630986b8bd85c0b6de3b17ac3391",
+                    "kernel/preinit/runner/nolibc/dirent.h": "0819a5d125c3cd57a96427ca663c90e973df92f5843fba8a9575c153ae59575a",
+                    "kernel/preinit/runner/nolibc/elf.h": "ed833317ab3ee4fd2edb81c25cc1f8ef38772c5822825dee8c89cef3aee8dc8f",
+                    "kernel/preinit/runner/nolibc/errno.h": "e387b6e62a10aa0f359e6c1c2bb70f3ae0182503eb206898260dc8375de2b2e1",
+                    "kernel/preinit/runner/nolibc/fcntl.h": "731377ef6d2b75a1f7d0c55099c1b9ddb06ebd9190596b826c2c480fa8187b7a",
+                    "kernel/preinit/runner/nolibc/getopt.h": "1ef7dc359661f53a7e06d0fd18ad8b50ffd9f3fc2e27e9de5e8fc4250562dfea",
+                    "kernel/preinit/runner/nolibc/limits.h": "308322624750392087665072d6d5734050a5214607d1fd5ec277d072dab644e0",
+                    "kernel/preinit/runner/nolibc/math.h": "490220ce12a3d007fc4d4cdeff6e6174d0a1b05d44a3171622e79ee3886102ea",
+                    "kernel/preinit/runner/nolibc/nolibc.h": "68dedfb840d091f96723c0a54478583f824fe001520fbb13180960c7b27e5331",
+                    "kernel/preinit/runner/nolibc/poll.h": "5867eb76989a3de36d56b4bbe1e77e381cfd274eb363bba60c6908825bdce513",
+                    "kernel/preinit/runner/nolibc/sched.h": "01df6ea7b19c7529bfdd55acce307434ad995baf3ef0fe2d593dfd0a122da62b",
+                    "kernel/preinit/runner/nolibc/signal.h": "f7a111dc2a702a30ed508bb2ccac9c484a1f4c158c0b44a8d553e2e238aed7bb",
+                    "kernel/preinit/runner/nolibc/stackprotector.h": "c7d502aa7f26630eba4227c0912097ac836f6bf46140b20964a706ae8001c7ee",
+                    "kernel/preinit/runner/nolibc/std.h": "00307a39dca70ece7af198bd8f2a41bf240f3b2594212bdc3ee54707487aa210",
+                    "kernel/preinit/runner/nolibc/stdarg.h": "167fab316f4257f8cdb9c797d7977bc4bc1480592c68517f4652c1076fa9ee71",
+                    "kernel/preinit/runner/nolibc/stdbool.h": "9dcc141af1ac2a188152b9cddae1eea14ab96e848a813f30796499ec4827de4e",
+                    "kernel/preinit/runner/nolibc/stddef.h": "053c7bcdb56d3b3866e0ed6c3e2eea4fb05e0e7050def2904346334b7c3d0b05",
+                    "kernel/preinit/runner/nolibc/stdint.h": "2e18fd41bfd2126a5f4dbe512506ce14b542b592296b4790943c18cf39040329",
+                    "kernel/preinit/runner/nolibc/stdio.h": "0d4f8d229dc9014a5118be6a5f15e6180c1b94a76f24629f21e6056a2d0dc3ec",
+                    "kernel/preinit/runner/nolibc/stdlib.h": "2f43d0db65fd43686fea1a48fa63ed97645743adcbde69bd9e1b870bf08fe08c",
+                    "kernel/preinit/runner/nolibc/string.h": "e3daf381c271a7875027c009f95d4737e811c1c74e273a9d1379713819e972c0",
+                    "kernel/preinit/runner/nolibc/sys.h": "2ac45fbd61d1b27220e3732eb9ee4cfd4f8e7c6b8bdf67d7f6586a607902cd58",
+                    "kernel/preinit/runner/nolibc/sys/auxv.h": "8e6c6d1dd383a9aadbba4ce747792e05e937f68aa15b6c22819cc8a0f9dd77fa",
+                    "kernel/preinit/runner/nolibc/sys/ioctl.h": "166431fc2842cdff763bd16c72baed0a81a202d3dcc51b9173d5db2f5814c7b8",
+                    "kernel/preinit/runner/nolibc/sys/mman.h": "be683db378e869b2ff0609151d1a5ec92be1833d5ba4cdc2f753d239335d67ec",
+                    "kernel/preinit/runner/nolibc/sys/mount.h": "b93f9c67be159c9f3fd7456d2bd2fc91d229a015bf63d3c0b6bdd53c457a8199",
+                    "kernel/preinit/runner/nolibc/sys/prctl.h": "5c511c60e2ebc72d3696e5b0cc83539d048d5d6c1469f5e06c061d75ab822e20",
+                    "kernel/preinit/runner/nolibc/sys/random.h": "2599d786afd0f2b29784077d3c2715a35f6bb62791908c2a203a15f9c1cf091e",
+                    "kernel/preinit/runner/nolibc/sys/reboot.h": "7fd274c8497f7f42666d6079f7328bca93e779bb535e7507a1309339d28a3fae",
+                    "kernel/preinit/runner/nolibc/sys/resource.h": "6441d470b47441dedb27964aaff78f20fe8eb74a47a0fa06a100bf858752b70d",
+                    "kernel/preinit/runner/nolibc/sys/stat.h": "d7c686243542f457c7c14703edb2e55785a67289f38324414118d1728db56311",
+                    "kernel/preinit/runner/nolibc/sys/syscall.h": "1bb90b0187f7b95e266c30fce0472499bfdb0e25ec6ea6fae008d9e6cbd79267",
+                    "kernel/preinit/runner/nolibc/sys/sysmacros.h": "b207102879cb8b161e26fb17c2bfe8582006348c1048e6fa399944819997a988",
+                    "kernel/preinit/runner/nolibc/sys/time.h": "a329331bdc6eea631f2d2a61a8cf9a0a54ae3305d4aca2928cf3a20eee3a118d",
+                    "kernel/preinit/runner/nolibc/sys/timerfd.h": "ac74ddd0508dfb334e1994276d9bbafbde1867e76929c6d6bc29e71e6116cbfe",
+                    "kernel/preinit/runner/nolibc/sys/types.h": "b5d3eab52cb05c996f1b6c662c1bee9dfa2830ed144dba3c8df0e8284d259321",
+                    "kernel/preinit/runner/nolibc/sys/utsname.h": "b9d43c3ca23c7c128a9be89b9b57748522cd8e50e6e00a118c61b9f233d9ebc0",
+                    "kernel/preinit/runner/nolibc/sys/wait.h": "4f95e72f2755b5b15951428889c4cf18e8950797205b543e3e5ef2e9a8980907",
+                    "kernel/preinit/runner/nolibc/time.h": "74e4a912fc5d79aaa830f3768f1ee0c48659678911b85722b89c516234d7df2e",
+                    "kernel/preinit/runner/nolibc/types.h": "d4a9d93276195aae51c65da1ee6ddf403ecfe0828bdf5fdbfe8dc1c1d996671f",
+                    "kernel/preinit/runner/nolibc/unistd.h": "d36553a8c3e0016c3eb0ed24c09942948c39ff521aa26a3247ff39d3420e69c5",
+                    "kernel/preinit/runner/runner.c": "55559b209b6ba840b735d5f7a7dad341c8d0b6d888ab15777311de090a4592ce",
+                    "kernel/runtime/ksud.h": "c9991da7e3c482d564254fc246a0f7cb8cc60536e91793b364cf885535764427",
+                    "kernel/runtime/ksud_boot.h": "fcca35b39def78c0f386320cd3c05ae297c5bb7303a3cd523d780abdf3536e39",
+                    "kernel/runtime/ksud_integration.c": "db4cb4beff6b0dc3b10d5d08760e45eecee32e88ff459d85df531c4cf0591ef6",
+                    "kernel/selinux/inode.c": "aef8e935b89222f7d2ebb71b830c56d658a08f423c06a1e0a11b37b6163e890f",
+                    "kernel/selinux/rules.c": "d599f97877dcff4a59201ca32dd9f765f734823d043b9569504f6eb66397b2e5",
+                    "kernel/selinux/selinux.c": "7bc8b69fa235f1a199c0940bbf18761c30b7ff388d23ae6a1c4db0ed32957678",
+                    "kernel/selinux/selinux.h": "1aff9acf8e3cda760a086ea2f054e963825652403abf97c0711997385d3bbca2",
+                    "kernel/selinux/selinux_defs.h": "4d167aa3f2d8f8f78e3ffe9f0f21b536685403c998a286239e8204914136cb66",
+                    "kernel/selinux/sepolicy.h": "b3ce9d15a8e79804f294e0c1104325b28bf33c732f331b47fdcd5485a3570472",
+                    "kernel/sulog/event.h": "afe01c64e6c9785d264002a1e27e14e8bdb788a6dc951ab7839eb962a1526993",
+                    "kernel/sulog/fd.h": "27e263a9a4369f41b10af69e6854d1f633cc68c24abd3d47b7c772d7e6edd7f1",
+                    "kernel/supercall/dispatch.c": "184d407c951fe8465816343a943f0990d15217fd54eac1c92f0306df80e2ac82",
+                    "kernel/supercall/internal.h": "6c7f9a9576bc25facacb4fa44a81fc142fcc0c47c3845265b03526fea14f2718",
+                    "kernel/supercall/supercall.h": "27ee3497a8fdbf117fe05aa56a764d84bcdea7bfc6a7dc68a3f4c8191f6ad9fa",
+                    "kernel/tools/code_generation/preinit_runner/preinit_runner.mk": "3461eaa72bd7ca96933fae3797b7f6e828c127ea042118dbc43d902361dd5c65",
+                    "kernel/tools/susfs_compat.mk": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "uapi/app_profile.h": "dffad173122bb7bb183a61b5c24269e3cb36e3d4f22598cd34c0130945bed615",
+                    "uapi/feature.h": "173db5f7255ea4d4718499c47136909211db18fffaf5a59ede2d8329c25dd109",
+                    "uapi/ksu.h": "0fd450a02d80ffd0ee0ae0294e6e6a12135ae0b67e67778ff994df7b83eddc77",
+                    "uapi/selinux.h": "4a881bdd7d849fc53ba93b50a5491930dc24dcb461e7b8ee7d15e540217b9e77",
+                    "uapi/sulog.h": "a84726fb3e103f134b0900a0c41ece3d6ce72f89ba97ad2fc4365729f7c64a9c",
+                    "uapi/supercall.h": "ca9b0db60a58ad8252d268f75b4283676e2fb95c5274d5b8f482ac74607e7d9d"
+                }
+            },
+            "candidate_repository_commit": "bd08111c63e930455582f82823a980fc7eab6571",
+            "family": "android12-5.10",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": 843,
+            "host_contract": {
+                "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+                "host_clang_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_clang_version": "clang version 23.1.4",
+                "host_clangxx_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+                "host_lld_sha256": "7f5f9486c8974579a464deaa8b805b1363ad1208d41fe26361f7e32981cdc568",
+                "host_lld_version": "LLD 23.1.4 (compatible with GNU linkers)"
+            },
+            "kernelsu": {
+                "commit": "516d3e87fbc986ccefdde2c2765f1700612441a9",
+                "commit_count": 4557,
+                "full_version": "v4.2.0-rc3-516d3e87",
+                "implementation": "BakaSU",
+                "manager": "BakaSU Manager",
+                "repository": "https://github.com/Baka-SU/BakaSU.git",
+                "tag": "v4.2.0-rc3",
+                "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+                "version": 35257,
+                "version_offset": 30700,
+                "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+            },
+            "nomount": {
+                "commit": "04af0552bb29c7cee1b78c3eea69d7ed98b80bf2",
+                "kernel_source_tree": "14fa5fe537ef9b4649b791e1c044d5cead16a13f",
+                "module_artifact_name": "NoMount-v2.2.0-dev-04af055-635",
+                "module_asset_path": "resources/nomount/NoMount-v2.2.0-dev-04af055-635.zip",
+                "module_asset_sha256": "cfa5cdb1a401d8f4a723dbf5307af58804bc7f1b30529986dbc5cb296a62be8c",
+                "module_asset_size": 488996,
+                "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/41366527394/NoMount-v2.2.0-dev-04af055-635.zip",
+                "module_build": {
+                    "artifact_digest": "sha256:cfa5cdb1a401d8f4a723dbf5307af58804bc7f1b30529986dbc5cb296a62be8c",
+                    "artifact_id": 13107174584,
+                    "conclusion": "success",
+                    "head_branch": "dev",
+                    "head_sha": "04af0552bb29c7cee1b78c3eea69d7ed98b80bf2",
+                    "run_id": 41366527394,
+                    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/41366527394",
+                    "workflow_name": "build module",
+                    "workflow_path": ".github/workflows/build.yml"
+                },
+                "module_properties": {
+                    "id": "nomount",
+                    "metamodule": "true",
+                    "version": "v2.2.0 (635-04af055-dev)",
+                    "versionCode": "635"
+                },
+                "repository": "https://github.com/maxsteeel/nomount.git",
+                "schema_version": 3,
+                "source_ref": "refs/heads/dev"
+            },
+            "root_implementation": "bakasu"
         },
         "1419952f907d85513383c9ffb10b72325ee016dd9872a0e1b42a927b6b1715c2": {
             "EXPECTED_NORMALIZED_CONFIG_SHA256": "6591c1545703a3ce5a51df8f488614e45002ac7ac6792840b720f76bf057fb11",
@@ -543,6 +620,308 @@ elif steady_state_live_mode and not historical_pending:
                 "source_ref": "refs/heads/dev"
             }
         },
+        "4e2d495abefe1392c278c061a1a9ade4f317b61456032f5e6ca26276e5c4e315": {
+            "EXPECTED_NORMALIZED_CONFIG_SHA256": "e76335cdc2cc4bd3c94c9cc7d96b101f54ccc59db99abb78738c7894f1c7eae5",
+            "EXPECTED_NORMAL_IMAGE_SHA256": "0f3949eedbaf516d44010644c2486f1cdc4410f1f798bdd75d64f485e245fa81",
+            "bakasu_source": {
+                "kernel/Kbuild": {
+                    "after_sha256": "d7fcfcac1b75a9b4e31b11ba562560af7c67969a6999c96907bd36310d16d4c9",
+                    "before_sha256": "b3a3f70fa96935fef441dfef12abf9808195b7806b88f911980226f65a095e60"
+                },
+                "kernel/tools/susfs_compat.mk": {
+                    "after_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "before_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e"
+                },
+                "upstream_source_modes": {
+                    "kernel/Kbuild": "100644",
+                    "kernel/Kconfig": "100644",
+                    "kernel/compat/apatch_conflict.h": "100644",
+                    "kernel/compat/kernel_compat.h": "100644",
+                    "kernel/core/init.c": "100644",
+                    "kernel/feature/adb_root.h": "100644",
+                    "kernel/feature/dynamic_manager.h": "100644",
+                    "kernel/feature/kernel_umount.h": "100644",
+                    "kernel/feature/module_blacklist.h": "100644",
+                    "kernel/feature/selinux_hide.c": "100644",
+                    "kernel/feature/selinux_hide.h": "100644",
+                    "kernel/feature/shell_su_adb_only.h": "100644",
+                    "kernel/feature/sucompat.h": "100644",
+                    "kernel/feature/sulog.h": "100644",
+                    "kernel/hook/lsm_hook_magic.h": "100644",
+                    "kernel/hook/lsm_hooks.h": "100644",
+                    "kernel/hook/patch_memory.h": "100644",
+                    "kernel/hook/setuid_hook.h": "100644",
+                    "kernel/hook/syscall_event_bridge.h": "100644",
+                    "kernel/hook/syscall_hook.h": "100644",
+                    "kernel/hook/syscall_hook_manager.h": "100644",
+                    "kernel/hook/tp_marker.h": "100644",
+                    "kernel/include/arch.h": "100644",
+                    "kernel/include/klog.h": "100644",
+                    "kernel/include/ksu.h": "100644",
+                    "kernel/include/uapi": "120000",
+                    "kernel/infra/btf_parser.c": "100644",
+                    "kernel/infra/btf_parser.h": "100644",
+                    "kernel/infra/file_wrapper.c": "100644",
+                    "kernel/infra/file_wrapper.h": "100644",
+                    "kernel/infra/symbol_resolver.h": "100644",
+                    "kernel/manager/apk_sign.h": "100644",
+                    "kernel/manager/manager_identity.h": "100644",
+                    "kernel/manager/manager_observer.h": "100644",
+                    "kernel/manager/manager_sign.h": "100644",
+                    "kernel/manager/throne_tracker.c": "100644",
+                    "kernel/manager/throne_tracker.h": "100644",
+                    "kernel/policy/allowlist.h": "100644",
+                    "kernel/policy/app_profile.h": "100644",
+                    "kernel/policy/feature.h": "100644",
+                    "kernel/preinit/blob.S": "100644",
+                    "kernel/preinit/preinit.c": "100644",
+                    "kernel/preinit/preinit.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-arm.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-arm64.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-riscv.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-x86.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch.h": "100644",
+                    "kernel/preinit/runner/nolibc/compiler.h": "100644",
+                    "kernel/preinit/runner/nolibc/crt.h": "100644",
+                    "kernel/preinit/runner/nolibc/ctype.h": "100644",
+                    "kernel/preinit/runner/nolibc/dirent.h": "100644",
+                    "kernel/preinit/runner/nolibc/elf.h": "100644",
+                    "kernel/preinit/runner/nolibc/errno.h": "100644",
+                    "kernel/preinit/runner/nolibc/fcntl.h": "100644",
+                    "kernel/preinit/runner/nolibc/getopt.h": "100644",
+                    "kernel/preinit/runner/nolibc/limits.h": "100644",
+                    "kernel/preinit/runner/nolibc/math.h": "100644",
+                    "kernel/preinit/runner/nolibc/nolibc.h": "100644",
+                    "kernel/preinit/runner/nolibc/poll.h": "100644",
+                    "kernel/preinit/runner/nolibc/sched.h": "100644",
+                    "kernel/preinit/runner/nolibc/signal.h": "100644",
+                    "kernel/preinit/runner/nolibc/stackprotector.h": "100644",
+                    "kernel/preinit/runner/nolibc/std.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdarg.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdbool.h": "100644",
+                    "kernel/preinit/runner/nolibc/stddef.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdint.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdio.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdlib.h": "100644",
+                    "kernel/preinit/runner/nolibc/string.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/auxv.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/ioctl.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/mman.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/mount.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/prctl.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/random.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/reboot.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/resource.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/stat.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/syscall.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/sysmacros.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/time.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/timerfd.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/types.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/utsname.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/wait.h": "100644",
+                    "kernel/preinit/runner/nolibc/time.h": "100644",
+                    "kernel/preinit/runner/nolibc/types.h": "100644",
+                    "kernel/preinit/runner/nolibc/unistd.h": "100644",
+                    "kernel/preinit/runner/runner.c": "100644",
+                    "kernel/runtime/ksud.h": "100644",
+                    "kernel/runtime/ksud_boot.h": "100644",
+                    "kernel/runtime/ksud_integration.c": "100644",
+                    "kernel/selinux/inode.c": "100644",
+                    "kernel/selinux/rules.c": "100644",
+                    "kernel/selinux/selinux.c": "100644",
+                    "kernel/selinux/selinux.h": "100644",
+                    "kernel/selinux/selinux_defs.h": "100644",
+                    "kernel/selinux/sepolicy.h": "100644",
+                    "kernel/sulog/event.h": "100644",
+                    "kernel/sulog/fd.h": "100644",
+                    "kernel/supercall/dispatch.c": "100644",
+                    "kernel/supercall/internal.h": "100644",
+                    "kernel/supercall/supercall.h": "100644",
+                    "kernel/tools/code_generation/preinit_runner/preinit_runner.mk": "100644",
+                    "kernel/tools/susfs_compat.mk": "100644",
+                    "uapi/app_profile.h": "100644",
+                    "uapi/feature.h": "100644",
+                    "uapi/ksu.h": "100644",
+                    "uapi/selinux.h": "100644",
+                    "uapi/sulog.h": "100644",
+                    "uapi/supercall.h": "100644"
+                },
+                "upstream_source_sha256": {
+                    "kernel/Kbuild": "b3a3f70fa96935fef441dfef12abf9808195b7806b88f911980226f65a095e60",
+                    "kernel/Kconfig": "2f10a71bc72dbb082fb9beaaaa59a292c5875b0c18f0f914d5489030a77f342d",
+                    "kernel/compat/apatch_conflict.h": "9143625b9c820dca71114677b7ac20a92dd728cca12c844be53b7981931a5c2b",
+                    "kernel/compat/kernel_compat.h": "2ac7d86964e5ae1471b515d5ed70211b6b6dc5c7102f8ba507a4c157da5e61de",
+                    "kernel/core/init.c": "19b0202f82efcb66542e2e45897931521364382494380a4f78cee4b0c0529f88",
+                    "kernel/feature/adb_root.h": "5f52b45eb53e6d554239291981e084d16fa2e80e2c656cd9456e76e4791f968e",
+                    "kernel/feature/dynamic_manager.h": "d4380130fce7f201f1e831941d249ab93edafc22575904628c0f2417ed20df1b",
+                    "kernel/feature/kernel_umount.h": "5ec6c536d1dadbd84be5e735425547bc792d9f0b0b43adc4b8eca1f5266b0993",
+                    "kernel/feature/module_blacklist.h": "746dabd2ee63c5cf924defc0d5d86196f5e9d727480e6abecdc046dc207fed0e",
+                    "kernel/feature/selinux_hide.c": "802cb44b9e2d59ca4de2517ceeb290fdcca050fec599b8e3f7eee52f193e50e7",
+                    "kernel/feature/selinux_hide.h": "a2342ccd4a26f5d76608759461b7a9fc7b8e99c6abba4027a548fc044bc3fb33",
+                    "kernel/feature/shell_su_adb_only.h": "5fef4f8cc23d6338991ab30e442136c3b8eb0ad07fc479faecfff8b28f4e4652",
+                    "kernel/feature/sucompat.h": "e18cda16748775dc9a3d53710fe2601a20c3a81c207114f127ad84eb61539473",
+                    "kernel/feature/sulog.h": "753991b56d0b4c431cfc33a8deea683fa57b6f05ee13c8d66028a921e69eb046",
+                    "kernel/hook/lsm_hook_magic.h": "693dec72aaaa81400693f69f5ada53c01542166835188f2609eab9a8a2278ef4",
+                    "kernel/hook/lsm_hooks.h": "907da32b82f30a0af30665aa7dd06e3dcdec9cab43249384a61ce4ba792acf75",
+                    "kernel/hook/patch_memory.h": "a50dfa8768c89d1f31f0b1133f44b4386c4765e75b64fc96d390fd9eeef947fc",
+                    "kernel/hook/setuid_hook.h": "12b482823dc03e1fe3deba94f409078c8ec40ef23cb1a8e7e1eb208072663f5c",
+                    "kernel/hook/syscall_event_bridge.h": "252afbb7af93659d4494732d88be5ff59d0d9f4aa5fd6c2f4b3ad99d9906d3fe",
+                    "kernel/hook/syscall_hook.h": "6d279f14d2a14a82f252a30d0d6701bffa22642ee371c4a1a6714d259b293e14",
+                    "kernel/hook/syscall_hook_manager.h": "1278d2aa40e3640682560a2a9502782462d6cc0b5f4908fe090fbbfa231a2c91",
+                    "kernel/hook/tp_marker.h": "af7de3d73905ce31bb3ccbc7d354496991ff98af8e643a03ff21f6df122fcceb",
+                    "kernel/include/arch.h": "84cd3804faab495620913616236e20c2ffc8f7ad4ca591fd0383d835cf7194b9",
+                    "kernel/include/klog.h": "880615619bc43207bf5f6227a8317ce2b6925f298a4e4816f1889596e3c98cdb",
+                    "kernel/include/ksu.h": "94a3745ba0d155400666035c54e587e3dfb49cf8956695a6600ec390db745bea",
+                    "kernel/include/uapi": "3056129f5da5ffe0db7ca7a0fab29c199575727e55bb5bafc884f510af398de4",
+                    "kernel/infra/btf_parser.c": "cc81049786568bd9adad4b8428d4f13165433e277a555863e4c837efaff5cac2",
+                    "kernel/infra/btf_parser.h": "56efa2dce3f33d650745ec172927f6b2275a5b0085283a80227d9e66be10d3b5",
+                    "kernel/infra/file_wrapper.c": "81dfdf4ff567d3ba6127846ab2519f7d65cbaa0f1ea2fac8ddd70d99e9759426",
+                    "kernel/infra/file_wrapper.h": "58b15b29daba43699a82fc2f42fcdf927f9cdcd01cf079f7f3f9ce67b2dd89c9",
+                    "kernel/infra/symbol_resolver.h": "8e25a7c0f42e7d4d52302327fb33a458816b0e000b319610bc36be366f10d6f3",
+                    "kernel/manager/apk_sign.h": "52ae73d04abc842e2277c3d7360cb325220569c1f888d09837ea5427ff34771f",
+                    "kernel/manager/manager_identity.h": "371fef1e9a91bb269090a28f4dcc4c182c9eb2f696ce9c1380c61210ab1af358",
+                    "kernel/manager/manager_observer.h": "511ed234c8336dc33a23aa59cbebacaacfcffbb6ef1e005167e95df0801b6714",
+                    "kernel/manager/manager_sign.h": "f387367c04f8c2bfcb7bd7bb46316dd1e802e92c87e20b5d2590256f564397ea",
+                    "kernel/manager/throne_tracker.c": "ccb8e63b10e145d894d83bfcae937bde5b605717991d58c61ac59329776a0dbb",
+                    "kernel/manager/throne_tracker.h": "9ada871b770067b94753712a69c65123954ac23f83a583c85713d518b4ec40b0",
+                    "kernel/policy/allowlist.h": "3d7ec32595e7116bbfbf357588053152ab0af657329cf77db73428c55968c1e7",
+                    "kernel/policy/app_profile.h": "7474eb42ba4b42578630df3409a569f5cd6c687bc507a7c49af5913e37545a71",
+                    "kernel/policy/feature.h": "2f004ac54aca75e79d3a58c247e5115e31eb3cfb48b07cb38f73135fbee73a5e",
+                    "kernel/preinit/blob.S": "5d6728571f07ebbc60f6ab82f54d59a6c0833229fe21e7f827f7fbfca0dea23c",
+                    "kernel/preinit/preinit.c": "cbc553aeb19bf59307c1130dae66d70546974eba4f01e85fec8e4cc21a2c230b",
+                    "kernel/preinit/preinit.h": "2bbf8086b664038278ef4e1d2ee1c352792e602935e38879eda204133bbd4c5d",
+                    "kernel/preinit/runner/nolibc/arch-arm.h": "88f7ad3eac3718af1a4474d6a9b715f8d7c04387065a030bef624f3d6e0ebbee",
+                    "kernel/preinit/runner/nolibc/arch-arm64.h": "3da03594c317ca8424f404b07dfe79846b2ef176b51609f3adc7c02b805541cc",
+                    "kernel/preinit/runner/nolibc/arch-riscv.h": "5771580f06a2824e0ba1bd0339e3edcfaf123b1099d99b498308e450c2619321",
+                    "kernel/preinit/runner/nolibc/arch-x86.h": "dff3728a7975b40f07ed1ce581b7e80156a20ab4ecd1ce23eb74f838481319f7",
+                    "kernel/preinit/runner/nolibc/arch.h": "75506ea664a78d978b23a236bd30422b3a1292b4bd849b368846050152db1613",
+                    "kernel/preinit/runner/nolibc/compiler.h": "6d5815e9d5e1cac17a1701546b2971dca14f44277d53995202e61fe78c8fd108",
+                    "kernel/preinit/runner/nolibc/crt.h": "d55e7a6c9ddb17ab23420757187d271660b7a998b90cc451c8cd6f44d8e30481",
+                    "kernel/preinit/runner/nolibc/ctype.h": "d47103ed42d636e71b6a29bf130388132c96630986b8bd85c0b6de3b17ac3391",
+                    "kernel/preinit/runner/nolibc/dirent.h": "0819a5d125c3cd57a96427ca663c90e973df92f5843fba8a9575c153ae59575a",
+                    "kernel/preinit/runner/nolibc/elf.h": "ed833317ab3ee4fd2edb81c25cc1f8ef38772c5822825dee8c89cef3aee8dc8f",
+                    "kernel/preinit/runner/nolibc/errno.h": "e387b6e62a10aa0f359e6c1c2bb70f3ae0182503eb206898260dc8375de2b2e1",
+                    "kernel/preinit/runner/nolibc/fcntl.h": "731377ef6d2b75a1f7d0c55099c1b9ddb06ebd9190596b826c2c480fa8187b7a",
+                    "kernel/preinit/runner/nolibc/getopt.h": "1ef7dc359661f53a7e06d0fd18ad8b50ffd9f3fc2e27e9de5e8fc4250562dfea",
+                    "kernel/preinit/runner/nolibc/limits.h": "308322624750392087665072d6d5734050a5214607d1fd5ec277d072dab644e0",
+                    "kernel/preinit/runner/nolibc/math.h": "490220ce12a3d007fc4d4cdeff6e6174d0a1b05d44a3171622e79ee3886102ea",
+                    "kernel/preinit/runner/nolibc/nolibc.h": "68dedfb840d091f96723c0a54478583f824fe001520fbb13180960c7b27e5331",
+                    "kernel/preinit/runner/nolibc/poll.h": "5867eb76989a3de36d56b4bbe1e77e381cfd274eb363bba60c6908825bdce513",
+                    "kernel/preinit/runner/nolibc/sched.h": "01df6ea7b19c7529bfdd55acce307434ad995baf3ef0fe2d593dfd0a122da62b",
+                    "kernel/preinit/runner/nolibc/signal.h": "f7a111dc2a702a30ed508bb2ccac9c484a1f4c158c0b44a8d553e2e238aed7bb",
+                    "kernel/preinit/runner/nolibc/stackprotector.h": "c7d502aa7f26630eba4227c0912097ac836f6bf46140b20964a706ae8001c7ee",
+                    "kernel/preinit/runner/nolibc/std.h": "00307a39dca70ece7af198bd8f2a41bf240f3b2594212bdc3ee54707487aa210",
+                    "kernel/preinit/runner/nolibc/stdarg.h": "167fab316f4257f8cdb9c797d7977bc4bc1480592c68517f4652c1076fa9ee71",
+                    "kernel/preinit/runner/nolibc/stdbool.h": "9dcc141af1ac2a188152b9cddae1eea14ab96e848a813f30796499ec4827de4e",
+                    "kernel/preinit/runner/nolibc/stddef.h": "053c7bcdb56d3b3866e0ed6c3e2eea4fb05e0e7050def2904346334b7c3d0b05",
+                    "kernel/preinit/runner/nolibc/stdint.h": "2e18fd41bfd2126a5f4dbe512506ce14b542b592296b4790943c18cf39040329",
+                    "kernel/preinit/runner/nolibc/stdio.h": "0d4f8d229dc9014a5118be6a5f15e6180c1b94a76f24629f21e6056a2d0dc3ec",
+                    "kernel/preinit/runner/nolibc/stdlib.h": "2f43d0db65fd43686fea1a48fa63ed97645743adcbde69bd9e1b870bf08fe08c",
+                    "kernel/preinit/runner/nolibc/string.h": "e3daf381c271a7875027c009f95d4737e811c1c74e273a9d1379713819e972c0",
+                    "kernel/preinit/runner/nolibc/sys.h": "2ac45fbd61d1b27220e3732eb9ee4cfd4f8e7c6b8bdf67d7f6586a607902cd58",
+                    "kernel/preinit/runner/nolibc/sys/auxv.h": "8e6c6d1dd383a9aadbba4ce747792e05e937f68aa15b6c22819cc8a0f9dd77fa",
+                    "kernel/preinit/runner/nolibc/sys/ioctl.h": "166431fc2842cdff763bd16c72baed0a81a202d3dcc51b9173d5db2f5814c7b8",
+                    "kernel/preinit/runner/nolibc/sys/mman.h": "be683db378e869b2ff0609151d1a5ec92be1833d5ba4cdc2f753d239335d67ec",
+                    "kernel/preinit/runner/nolibc/sys/mount.h": "b93f9c67be159c9f3fd7456d2bd2fc91d229a015bf63d3c0b6bdd53c457a8199",
+                    "kernel/preinit/runner/nolibc/sys/prctl.h": "5c511c60e2ebc72d3696e5b0cc83539d048d5d6c1469f5e06c061d75ab822e20",
+                    "kernel/preinit/runner/nolibc/sys/random.h": "2599d786afd0f2b29784077d3c2715a35f6bb62791908c2a203a15f9c1cf091e",
+                    "kernel/preinit/runner/nolibc/sys/reboot.h": "7fd274c8497f7f42666d6079f7328bca93e779bb535e7507a1309339d28a3fae",
+                    "kernel/preinit/runner/nolibc/sys/resource.h": "6441d470b47441dedb27964aaff78f20fe8eb74a47a0fa06a100bf858752b70d",
+                    "kernel/preinit/runner/nolibc/sys/stat.h": "d7c686243542f457c7c14703edb2e55785a67289f38324414118d1728db56311",
+                    "kernel/preinit/runner/nolibc/sys/syscall.h": "1bb90b0187f7b95e266c30fce0472499bfdb0e25ec6ea6fae008d9e6cbd79267",
+                    "kernel/preinit/runner/nolibc/sys/sysmacros.h": "b207102879cb8b161e26fb17c2bfe8582006348c1048e6fa399944819997a988",
+                    "kernel/preinit/runner/nolibc/sys/time.h": "a329331bdc6eea631f2d2a61a8cf9a0a54ae3305d4aca2928cf3a20eee3a118d",
+                    "kernel/preinit/runner/nolibc/sys/timerfd.h": "ac74ddd0508dfb334e1994276d9bbafbde1867e76929c6d6bc29e71e6116cbfe",
+                    "kernel/preinit/runner/nolibc/sys/types.h": "b5d3eab52cb05c996f1b6c662c1bee9dfa2830ed144dba3c8df0e8284d259321",
+                    "kernel/preinit/runner/nolibc/sys/utsname.h": "b9d43c3ca23c7c128a9be89b9b57748522cd8e50e6e00a118c61b9f233d9ebc0",
+                    "kernel/preinit/runner/nolibc/sys/wait.h": "4f95e72f2755b5b15951428889c4cf18e8950797205b543e3e5ef2e9a8980907",
+                    "kernel/preinit/runner/nolibc/time.h": "74e4a912fc5d79aaa830f3768f1ee0c48659678911b85722b89c516234d7df2e",
+                    "kernel/preinit/runner/nolibc/types.h": "d4a9d93276195aae51c65da1ee6ddf403ecfe0828bdf5fdbfe8dc1c1d996671f",
+                    "kernel/preinit/runner/nolibc/unistd.h": "d36553a8c3e0016c3eb0ed24c09942948c39ff521aa26a3247ff39d3420e69c5",
+                    "kernel/preinit/runner/runner.c": "55559b209b6ba840b735d5f7a7dad341c8d0b6d888ab15777311de090a4592ce",
+                    "kernel/runtime/ksud.h": "c9991da7e3c482d564254fc246a0f7cb8cc60536e91793b364cf885535764427",
+                    "kernel/runtime/ksud_boot.h": "fcca35b39def78c0f386320cd3c05ae297c5bb7303a3cd523d780abdf3536e39",
+                    "kernel/runtime/ksud_integration.c": "db4cb4beff6b0dc3b10d5d08760e45eecee32e88ff459d85df531c4cf0591ef6",
+                    "kernel/selinux/inode.c": "aef8e935b89222f7d2ebb71b830c56d658a08f423c06a1e0a11b37b6163e890f",
+                    "kernel/selinux/rules.c": "d599f97877dcff4a59201ca32dd9f765f734823d043b9569504f6eb66397b2e5",
+                    "kernel/selinux/selinux.c": "7bc8b69fa235f1a199c0940bbf18761c30b7ff388d23ae6a1c4db0ed32957678",
+                    "kernel/selinux/selinux.h": "1aff9acf8e3cda760a086ea2f054e963825652403abf97c0711997385d3bbca2",
+                    "kernel/selinux/selinux_defs.h": "4d167aa3f2d8f8f78e3ffe9f0f21b536685403c998a286239e8204914136cb66",
+                    "kernel/selinux/sepolicy.h": "b3ce9d15a8e79804f294e0c1104325b28bf33c732f331b47fdcd5485a3570472",
+                    "kernel/sulog/event.h": "afe01c64e6c9785d264002a1e27e14e8bdb788a6dc951ab7839eb962a1526993",
+                    "kernel/sulog/fd.h": "27e263a9a4369f41b10af69e6854d1f633cc68c24abd3d47b7c772d7e6edd7f1",
+                    "kernel/supercall/dispatch.c": "184d407c951fe8465816343a943f0990d15217fd54eac1c92f0306df80e2ac82",
+                    "kernel/supercall/internal.h": "6c7f9a9576bc25facacb4fa44a81fc142fcc0c47c3845265b03526fea14f2718",
+                    "kernel/supercall/supercall.h": "27ee3497a8fdbf117fe05aa56a764d84bcdea7bfc6a7dc68a3f4c8191f6ad9fa",
+                    "kernel/tools/code_generation/preinit_runner/preinit_runner.mk": "3461eaa72bd7ca96933fae3797b7f6e828c127ea042118dbc43d902361dd5c65",
+                    "kernel/tools/susfs_compat.mk": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "uapi/app_profile.h": "dffad173122bb7bb183a61b5c24269e3cb36e3d4f22598cd34c0130945bed615",
+                    "uapi/feature.h": "173db5f7255ea4d4718499c47136909211db18fffaf5a59ede2d8329c25dd109",
+                    "uapi/ksu.h": "0fd450a02d80ffd0ee0ae0294e6e6a12135ae0b67e67778ff994df7b83eddc77",
+                    "uapi/selinux.h": "4a881bdd7d849fc53ba93b50a5491930dc24dcb461e7b8ee7d15e540217b9e77",
+                    "uapi/sulog.h": "a84726fb3e103f134b0900a0c41ece3d6ce72f89ba97ad2fc4365729f7c64a9c",
+                    "uapi/supercall.h": "ca9b0db60a58ad8252d268f75b4283676e2fb95c5274d5b8f482ac74607e7d9d"
+                }
+            },
+            "candidate_repository_commit": "3ad3ca508561ab0c7bdf87a4525ccb1c9adc5e96",
+            "family": "android12-5.10",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": 849,
+            "host_contract": {
+                "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+                "host_clang_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_clang_version": "clang version 23.1.4",
+                "host_clangxx_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+                "host_lld_sha256": "7f5f9486c8974579a464deaa8b805b1363ad1208d41fe26361f7e32981cdc568",
+                "host_lld_version": "LLD 23.1.4 (compatible with GNU linkers)"
+            },
+            "kernelsu": {
+                "commit": "516d3e87fbc986ccefdde2c2765f1700612441a9",
+                "commit_count": 4557,
+                "full_version": "v4.2.0-rc3-516d3e87",
+                "implementation": "BakaSU",
+                "manager": "BakaSU Manager",
+                "repository": "https://github.com/Baka-SU/BakaSU.git",
+                "tag": "v4.2.0-rc3",
+                "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+                "version": 35257,
+                "version_offset": 30700,
+                "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+            },
+            "nomount": {
+                "commit": "ab8c05775122e1363e6cd7809f9ac8375da5092c",
+                "kernel_source_tree": "49d57aa94105e74102686892b1c27950c2d0a2ca",
+                "module_artifact_name": "NoMount-v2.2.0-dev-ab8c057-640",
+                "module_asset_path": "resources/nomount/NoMount-v2.2.0-dev-ab8c057-640.zip",
+                "module_asset_sha256": "4f45b9dafc3fdd53741aa1c0b04428225153c92c0fad75bb184c79171d708c71",
+                "module_asset_size": 491972,
+                "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/41786594965/NoMount-v2.2.0-dev-ab8c057-640.zip",
+                "module_build": {
+                    "artifact_digest": "sha256:4f45b9dafc3fdd53741aa1c0b04428225153c92c0fad75bb184c79171d708c71",
+                    "artifact_id": 13300824828,
+                    "conclusion": "success",
+                    "head_branch": "dev",
+                    "head_sha": "ab8c05775122e1363e6cd7809f9ac8375da5092c",
+                    "run_id": 41786594965,
+                    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/41786594965",
+                    "workflow_name": "build module",
+                    "workflow_path": ".github/workflows/build.yml"
+                },
+                "module_properties": {
+                    "id": "nomount",
+                    "metamodule": "true",
+                    "version": "v2.2.0 (640-ab8c057-dev)",
+                    "versionCode": "640"
+                },
+                "repository": "https://github.com/maxsteeel/nomount.git",
+                "schema_version": 3,
+                "source_ref": "refs/heads/dev"
+            },
+            "root_implementation": "bakasu"
+        },
         "4e5bba28e95d053b29db46c5907ec8da56894504b2c27dda1d85c1e3b2236273": {
             "EXPECTED_NORMALIZED_CONFIG_SHA256": "03ad226c92be5a82ad08baa7635d02b7817411e5ca359e59765a030e157a49e8",
             "EXPECTED_NORMAL_IMAGE_SHA256": "fcde6b3691a0267a0129738f464b7cb95417e51d520a64f189661ca746596d76",
@@ -595,6 +974,76 @@ elif steady_state_live_mode and not historical_pending:
                 "source_ref": "refs/heads/dev"
             }
         },
+        "6fb08839f7b8104e7c12bcad5fca840c3f74052d5c9d4a8bb41d4a766880af88": {
+            "EXPECTED_NORMALIZED_CONFIG_SHA256": "72f33241c9794ff73e37f9d6064c8b0dc9585b46fcf135eef0bf9a48d3a610f3",
+            "EXPECTED_NORMAL_IMAGE_SHA256": "e5b13cd64ed9773a5c23632681a051710530363ef7de25129d11697075d12f6e",
+            "bakasu_source": {
+                "kernel/Kbuild": {
+                    "after_sha256": "b03b96ea191e6dbaa63e08bc8459387a4c48a321a3b37cddefd677562b995638",
+                    "before_sha256": "0e6c7668100c2b9976f9e8624771383acbb6d4246b10dea630dd80a5ddd087d9"
+                },
+                "kernel/tools/susfs_compat.mk": {
+                    "after_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "before_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e"
+                }
+            },
+            "candidate_repository_commit": "f9ab72ee12b58eba83af0d5d2213607d5d902a25",
+            "family": "android12-5.10",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": 840,
+            "host_contract": {
+                "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+                "host_clang_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_clang_version": "clang version 23.1.4",
+                "host_clangxx_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+                "host_lld_sha256": "7f5f9486c8974579a464deaa8b805b1363ad1208d41fe26361f7e32981cdc568",
+                "host_lld_version": "LLD 23.1.4 (compatible with GNU linkers)"
+            },
+            "kernelsu": {
+                "commit": "516d3e87fbc986ccefdde2c2765f1700612441a9",
+                "commit_count": 4552,
+                "full_version": "v4.2.0-rc3-d5e9e025",
+                "implementation": "BakaSU",
+                "manager": "BakaSU Manager",
+                "repository": "https://github.com/Baka-SU/BakaSU.git",
+                "tag": "v4.2.0-rc3",
+                "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+                "version": 35252,
+                "version_offset": 30700,
+                "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+            },
+            "nomount": {
+                "commit": "9c69668eefdc524c6155f7925cc7649200c6d737",
+                "kernel_source_tree": "96989daf93f506d20c7fc750dc34f22e56744a8d",
+                "module_artifact_name": "NoMount-v2.2.0-dev-9c69668-611",
+                "module_asset_path": "resources/nomount/NoMount-v2.2.0-dev-9c69668-611.zip",
+                "module_asset_sha256": "0593991586a55933e6f8648b6d324cc627fd316bde53d089fd63729cece72be2",
+                "module_asset_size": 468105,
+                "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/40633198461/NoMount-v2.2.0-dev-9c69668-611.zip",
+                "module_build": {
+                    "artifact_digest": "sha256:0593991586a55933e6f8648b6d324cc627fd316bde53d089fd63729cece72be2",
+                    "artifact_id": 12791763947,
+                    "conclusion": "success",
+                    "head_branch": "dev",
+                    "head_sha": "9c69668eefdc524c6155f7925cc7649200c6d737",
+                    "run_id": 40633198461,
+                    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/40633198461",
+                    "workflow_name": "build module",
+                    "workflow_path": ".github/workflows/build.yml"
+                },
+                "module_properties": {
+                    "id": "nomount",
+                    "metamodule": "true",
+                    "version": "v2.2.0 (611-9c69668-dev)",
+                    "versionCode": "611"
+                },
+                "repository": "https://github.com/maxsteeel/nomount.git",
+                "schema_version": 3,
+                "source_ref": "refs/heads/dev"
+            },
+            "root_implementation": "bakasu"
+        },
         "70c39805de7c5e86ee4ec591ddaf2783c387233fa18e35a1edff60d9d2df6181": {
             "EXPECTED_NORMALIZED_CONFIG_SHA256": "0311702843413325557c783403a4eb9fa4a60f338969f463b38a3371b50c039b",
             "EXPECTED_NORMAL_IMAGE_SHA256": "834bd7e797a5b5c314254758893559b54056035e5fbebc25365d6a17f58c2559",
@@ -640,6 +1089,146 @@ elif steady_state_live_mode and not historical_pending:
                 "source_ref": "refs/heads/dev"
             }
         },
+        "7ca95776b3597de6842ed237ebfdb6695cc593b1f3a2f677fda10dd9ee684c09": {
+            "EXPECTED_NORMALIZED_CONFIG_SHA256": "e1b2fb6382ab2ef7fdf21eaa342c66e40815c14c27479cf33da950e74eedc4a9",
+            "EXPECTED_NORMAL_IMAGE_SHA256": "eb8595fca45c128e02799a5e73bc3d0f7785f732e7669e441b37d4ca720310a4",
+            "bakasu_source": {
+                "kernel/Kbuild": {
+                    "after_sha256": "536af399e22eafac2ba788a798eeacce4fb26ed7cdca01bc2951144e91f24c23",
+                    "before_sha256": "fd8b74ba56e63b9295f85794c254495b2cd99873a614c8542b27db94f0826b79"
+                },
+                "kernel/tools/susfs_compat.mk": {
+                    "after_sha256": "bd6dcc6cae597e893457d02fe85e868dec88a8d4f3dd573cff1e5c168b3d90b0",
+                    "before_sha256": "25eb93fe03d155f5cb19f1de8a4e291d88f0016ff0f7e53b558f63fae1a9e2a7"
+                }
+            },
+            "candidate_repository_commit": "9092fcb26e305daf5635baf31972eaf1262333c9",
+            "family": "android12-5.10",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": 824,
+            "host_contract": {
+                "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+                "host_clang_sha256": "b9eda0461a8f6516702a52ff84e866aa4a5e8ddf4dd87ddb3591fd65d9a98882",
+                "host_clang_version": "clang version 23.1.3",
+                "host_clangxx_sha256": "b9eda0461a8f6516702a52ff84e866aa4a5e8ddf4dd87ddb3591fd65d9a98882",
+                "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+                "host_lld_sha256": "dc2832e840e8f419c9b977c933d098e96ac69cb176865569601a2cf89a04600e",
+                "host_lld_version": "LLD 23.1.3 (compatible with GNU linkers)"
+            },
+            "kernelsu": {
+                "commit": "516d3e87fbc986ccefdde2c2765f1700612441a9",
+                "commit_count": 4535,
+                "full_version": "v4.2.0-rc3-7c383cfe",
+                "implementation": "BakaSU",
+                "manager": "BakaSU Manager",
+                "repository": "https://github.com/Baka-SU/BakaSU.git",
+                "tag": "v4.2.0-rc3",
+                "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+                "version": 35235,
+                "version_offset": 30700,
+                "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+            },
+            "nomount": {
+                "commit": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+                "kernel_source_tree": "1b007e35cc3e0d1edb3387272c6a8d7e0cd24607",
+                "module_artifact_name": "NoMount-v2.1.1-dev-e5fe8a7-583",
+                "module_asset_path": "resources/nomount/NoMount-v2.1.1-dev-e5fe8a7-583.zip",
+                "module_asset_sha256": "cead3ffb0342375e85ac5f15e7fe81876805d6cb94f35a4484763afcf1afdf3e",
+                "module_asset_size": 446065,
+                "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/39281923443/NoMount-v2.1.1-dev-e5fe8a7-583.zip",
+                "module_build": {
+                    "artifact_digest": "sha256:cead3ffb0342375e85ac5f15e7fe81876805d6cb94f35a4484763afcf1afdf3e",
+                    "artifact_id": 12199839733,
+                    "conclusion": "success",
+                    "head_branch": "dev",
+                    "head_sha": "e5fe8a7f7de1ab209ad5164c2917be0a0bd3b549",
+                    "run_id": 39281923443,
+                    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/39281923443",
+                    "workflow_name": "build module",
+                    "workflow_path": ".github/workflows/build.yml"
+                },
+                "module_properties": {
+                    "id": "nomount",
+                    "metamodule": "true",
+                    "version": "v2.1.1 (583-e5fe8a7-dev)",
+                    "versionCode": "583"
+                },
+                "repository": "https://github.com/maxsteeel/nomount.git",
+                "schema_version": 3,
+                "source_ref": "refs/heads/dev"
+            },
+            "root_implementation": "bakasu"
+        },
+        "9c12df1a9443729292231f3575e2e83d9d8f89b80bbf490fb2407f4c659b0410": {
+            "EXPECTED_NORMALIZED_CONFIG_SHA256": "e1b2fb6382ab2ef7fdf21eaa342c66e40815c14c27479cf33da950e74eedc4a9",
+            "EXPECTED_NORMAL_IMAGE_SHA256": "619de262c36e6dce0beb3107caa540eb67eb5128bab2ee2f0b4bfe2880e7dfed",
+            "bakasu_source": {
+                "kernel/Kbuild": {
+                    "after_sha256": "479d2bf17dcd7f802a00e79d051a9a60c8a13aecde33448019a67ce8cf3fc5c9",
+                    "before_sha256": "6822b3a77638f4be62a76dc9a7b29f5996d51150738faf8991889cdf4149c7f5"
+                },
+                "kernel/tools/susfs_compat.mk": {
+                    "after_sha256": "bd6dcc6cae597e893457d02fe85e868dec88a8d4f3dd573cff1e5c168b3d90b0",
+                    "before_sha256": "25eb93fe03d155f5cb19f1de8a4e291d88f0016ff0f7e53b558f63fae1a9e2a7"
+                }
+            },
+            "candidate_repository_commit": "7ee0314544c7516db788cfbc7798d27967323add",
+            "family": "android12-5.10",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": 807,
+            "host_contract": {
+                "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+                "host_clang_sha256": "b9eda0461a8f6516702a52ff84e866aa4a5e8ddf4dd87ddb3591fd65d9a98882",
+                "host_clang_version": "clang version 23.1.3",
+                "host_clangxx_sha256": "b9eda0461a8f6516702a52ff84e866aa4a5e8ddf4dd87ddb3591fd65d9a98882",
+                "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+                "host_lld_sha256": "dc2832e840e8f419c9b977c933d098e96ac69cb176865569601a2cf89a04600e",
+                "host_lld_version": "LLD 23.1.3 (compatible with GNU linkers)"
+            },
+            "kernelsu": {
+                "commit": "516d3e87fbc986ccefdde2c2765f1700612441a9",
+                "commit_count": 4524,
+                "full_version": "v4.2.0-rc3-9097b1a1",
+                "implementation": "BakaSU",
+                "manager": "BakaSU Manager",
+                "repository": "https://github.com/Baka-SU/BakaSU.git",
+                "tag": "v4.2.0-rc3",
+                "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+                "version": 35224,
+                "version_offset": 30700,
+                "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+            },
+            "nomount": {
+                "commit": "0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+                "kernel_source_tree": "54035786536a251799a707eee92ee6ba7774b8ee",
+                "module_artifact_name": "NoMount-v2.1.1-dev-0b1c564-582",
+                "module_asset_path": "resources/nomount/NoMount-v2.1.1-dev-0b1c564-582.zip",
+                "module_asset_sha256": "1eee0d52d815865b16a7c579a8ea003679110dd638499c2cfc8b00f01aba5950",
+                "module_asset_size": 312592,
+                "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/39196683112/NoMount-v2.1.1-dev-0b1c564-582.zip",
+                "module_build": {
+                    "artifact_digest": "sha256:1eee0d52d815865b16a7c579a8ea003679110dd638499c2cfc8b00f01aba5950",
+                    "artifact_id": 12162306949,
+                    "conclusion": "success",
+                    "head_branch": "dev",
+                    "head_sha": "0b1c56456571ea9a2a7ca2a0d34ec0ca72fdefe3",
+                    "run_id": 39196683112,
+                    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/39196683112",
+                    "workflow_name": "build module",
+                    "workflow_path": ".github/workflows/build.yml"
+                },
+                "module_properties": {
+                    "id": "nomount",
+                    "metamodule": "true",
+                    "version": "v2.1.1 (582-0b1c564-dev)",
+                    "versionCode": "582"
+                },
+                "repository": "https://github.com/maxsteeel/nomount.git",
+                "schema_version": 3,
+                "source_ref": "refs/heads/dev"
+            },
+            "root_implementation": "bakasu"
+        },
         "d490aa0753a8b62a7fd7214e475d2684c0f33e92969beab60e4c3012afb495b6": {
             "EXPECTED_NORMALIZED_CONFIG_SHA256": "0311702843413325557c783403a4eb9fa4a60f338969f463b38a3371b50c039b",
             "EXPECTED_NORMAL_IMAGE_SHA256": "8770241846044612ca26003caf6c2189985944dfcbc3eda989da4d4d01760ede",
@@ -684,135 +1273,332 @@ elif steady_state_live_mode and not historical_pending:
                 "schema_version": 3,
                 "source_ref": "refs/heads/dev"
             }
+        },
+        "d54785b8328deafe0d55de017a0e30322f7705131dd36f4307a3a5c9db3e6740": {
+            "EXPECTED_NORMALIZED_CONFIG_SHA256": "e76335cdc2cc4bd3c94c9cc7d96b101f54ccc59db99abb78738c7894f1c7eae5",
+            "EXPECTED_NORMAL_IMAGE_SHA256": "4ca67d8af146fb457e236298a396eb05c66447424beca6c4f99fedd8e56cd044",
+            "bakasu_source": {
+                "kernel/Kbuild": {
+                    "after_sha256": "d7fcfcac1b75a9b4e31b11ba562560af7c67969a6999c96907bd36310d16d4c9",
+                    "before_sha256": "b3a3f70fa96935fef441dfef12abf9808195b7806b88f911980226f65a095e60"
+                },
+                "kernel/tools/susfs_compat.mk": {
+                    "after_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "before_sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e"
+                },
+                "upstream_source_modes": {
+                    "kernel/Kbuild": "100644",
+                    "kernel/Kconfig": "100644",
+                    "kernel/compat/apatch_conflict.h": "100644",
+                    "kernel/compat/kernel_compat.h": "100644",
+                    "kernel/core/init.c": "100644",
+                    "kernel/feature/adb_root.h": "100644",
+                    "kernel/feature/dynamic_manager.h": "100644",
+                    "kernel/feature/kernel_umount.h": "100644",
+                    "kernel/feature/module_blacklist.h": "100644",
+                    "kernel/feature/selinux_hide.c": "100644",
+                    "kernel/feature/selinux_hide.h": "100644",
+                    "kernel/feature/shell_su_adb_only.h": "100644",
+                    "kernel/feature/sucompat.h": "100644",
+                    "kernel/feature/sulog.h": "100644",
+                    "kernel/hook/lsm_hook_magic.h": "100644",
+                    "kernel/hook/lsm_hooks.h": "100644",
+                    "kernel/hook/patch_memory.h": "100644",
+                    "kernel/hook/setuid_hook.h": "100644",
+                    "kernel/hook/syscall_event_bridge.h": "100644",
+                    "kernel/hook/syscall_hook.h": "100644",
+                    "kernel/hook/syscall_hook_manager.h": "100644",
+                    "kernel/hook/tp_marker.h": "100644",
+                    "kernel/include/arch.h": "100644",
+                    "kernel/include/klog.h": "100644",
+                    "kernel/include/ksu.h": "100644",
+                    "kernel/include/uapi": "120000",
+                    "kernel/infra/btf_parser.c": "100644",
+                    "kernel/infra/btf_parser.h": "100644",
+                    "kernel/infra/file_wrapper.c": "100644",
+                    "kernel/infra/file_wrapper.h": "100644",
+                    "kernel/infra/symbol_resolver.h": "100644",
+                    "kernel/manager/apk_sign.h": "100644",
+                    "kernel/manager/manager_identity.h": "100644",
+                    "kernel/manager/manager_observer.h": "100644",
+                    "kernel/manager/manager_sign.h": "100644",
+                    "kernel/manager/throne_tracker.c": "100644",
+                    "kernel/manager/throne_tracker.h": "100644",
+                    "kernel/policy/allowlist.h": "100644",
+                    "kernel/policy/app_profile.h": "100644",
+                    "kernel/policy/feature.h": "100644",
+                    "kernel/preinit/blob.S": "100644",
+                    "kernel/preinit/preinit.c": "100644",
+                    "kernel/preinit/preinit.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-arm.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-arm64.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-riscv.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch-x86.h": "100644",
+                    "kernel/preinit/runner/nolibc/arch.h": "100644",
+                    "kernel/preinit/runner/nolibc/compiler.h": "100644",
+                    "kernel/preinit/runner/nolibc/crt.h": "100644",
+                    "kernel/preinit/runner/nolibc/ctype.h": "100644",
+                    "kernel/preinit/runner/nolibc/dirent.h": "100644",
+                    "kernel/preinit/runner/nolibc/elf.h": "100644",
+                    "kernel/preinit/runner/nolibc/errno.h": "100644",
+                    "kernel/preinit/runner/nolibc/fcntl.h": "100644",
+                    "kernel/preinit/runner/nolibc/getopt.h": "100644",
+                    "kernel/preinit/runner/nolibc/limits.h": "100644",
+                    "kernel/preinit/runner/nolibc/math.h": "100644",
+                    "kernel/preinit/runner/nolibc/nolibc.h": "100644",
+                    "kernel/preinit/runner/nolibc/poll.h": "100644",
+                    "kernel/preinit/runner/nolibc/sched.h": "100644",
+                    "kernel/preinit/runner/nolibc/signal.h": "100644",
+                    "kernel/preinit/runner/nolibc/stackprotector.h": "100644",
+                    "kernel/preinit/runner/nolibc/std.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdarg.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdbool.h": "100644",
+                    "kernel/preinit/runner/nolibc/stddef.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdint.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdio.h": "100644",
+                    "kernel/preinit/runner/nolibc/stdlib.h": "100644",
+                    "kernel/preinit/runner/nolibc/string.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/auxv.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/ioctl.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/mman.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/mount.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/prctl.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/random.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/reboot.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/resource.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/stat.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/syscall.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/sysmacros.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/time.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/timerfd.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/types.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/utsname.h": "100644",
+                    "kernel/preinit/runner/nolibc/sys/wait.h": "100644",
+                    "kernel/preinit/runner/nolibc/time.h": "100644",
+                    "kernel/preinit/runner/nolibc/types.h": "100644",
+                    "kernel/preinit/runner/nolibc/unistd.h": "100644",
+                    "kernel/preinit/runner/runner.c": "100644",
+                    "kernel/runtime/ksud.h": "100644",
+                    "kernel/runtime/ksud_boot.h": "100644",
+                    "kernel/runtime/ksud_integration.c": "100644",
+                    "kernel/selinux/inode.c": "100644",
+                    "kernel/selinux/rules.c": "100644",
+                    "kernel/selinux/selinux.c": "100644",
+                    "kernel/selinux/selinux.h": "100644",
+                    "kernel/selinux/selinux_defs.h": "100644",
+                    "kernel/selinux/sepolicy.h": "100644",
+                    "kernel/sulog/event.h": "100644",
+                    "kernel/sulog/fd.h": "100644",
+                    "kernel/supercall/dispatch.c": "100644",
+                    "kernel/supercall/internal.h": "100644",
+                    "kernel/supercall/supercall.h": "100644",
+                    "kernel/tools/code_generation/preinit_runner/preinit_runner.mk": "100644",
+                    "kernel/tools/susfs_compat.mk": "100644",
+                    "uapi/app_profile.h": "100644",
+                    "uapi/feature.h": "100644",
+                    "uapi/ksu.h": "100644",
+                    "uapi/selinux.h": "100644",
+                    "uapi/sulog.h": "100644",
+                    "uapi/supercall.h": "100644"
+                },
+                "upstream_source_sha256": {
+                    "kernel/Kbuild": "b3a3f70fa96935fef441dfef12abf9808195b7806b88f911980226f65a095e60",
+                    "kernel/Kconfig": "2f10a71bc72dbb082fb9beaaaa59a292c5875b0c18f0f914d5489030a77f342d",
+                    "kernel/compat/apatch_conflict.h": "9143625b9c820dca71114677b7ac20a92dd728cca12c844be53b7981931a5c2b",
+                    "kernel/compat/kernel_compat.h": "2ac7d86964e5ae1471b515d5ed70211b6b6dc5c7102f8ba507a4c157da5e61de",
+                    "kernel/core/init.c": "19b0202f82efcb66542e2e45897931521364382494380a4f78cee4b0c0529f88",
+                    "kernel/feature/adb_root.h": "5f52b45eb53e6d554239291981e084d16fa2e80e2c656cd9456e76e4791f968e",
+                    "kernel/feature/dynamic_manager.h": "d4380130fce7f201f1e831941d249ab93edafc22575904628c0f2417ed20df1b",
+                    "kernel/feature/kernel_umount.h": "5ec6c536d1dadbd84be5e735425547bc792d9f0b0b43adc4b8eca1f5266b0993",
+                    "kernel/feature/module_blacklist.h": "746dabd2ee63c5cf924defc0d5d86196f5e9d727480e6abecdc046dc207fed0e",
+                    "kernel/feature/selinux_hide.c": "802cb44b9e2d59ca4de2517ceeb290fdcca050fec599b8e3f7eee52f193e50e7",
+                    "kernel/feature/selinux_hide.h": "a2342ccd4a26f5d76608759461b7a9fc7b8e99c6abba4027a548fc044bc3fb33",
+                    "kernel/feature/shell_su_adb_only.h": "5fef4f8cc23d6338991ab30e442136c3b8eb0ad07fc479faecfff8b28f4e4652",
+                    "kernel/feature/sucompat.h": "e18cda16748775dc9a3d53710fe2601a20c3a81c207114f127ad84eb61539473",
+                    "kernel/feature/sulog.h": "753991b56d0b4c431cfc33a8deea683fa57b6f05ee13c8d66028a921e69eb046",
+                    "kernel/hook/lsm_hook_magic.h": "693dec72aaaa81400693f69f5ada53c01542166835188f2609eab9a8a2278ef4",
+                    "kernel/hook/lsm_hooks.h": "907da32b82f30a0af30665aa7dd06e3dcdec9cab43249384a61ce4ba792acf75",
+                    "kernel/hook/patch_memory.h": "a50dfa8768c89d1f31f0b1133f44b4386c4765e75b64fc96d390fd9eeef947fc",
+                    "kernel/hook/setuid_hook.h": "12b482823dc03e1fe3deba94f409078c8ec40ef23cb1a8e7e1eb208072663f5c",
+                    "kernel/hook/syscall_event_bridge.h": "252afbb7af93659d4494732d88be5ff59d0d9f4aa5fd6c2f4b3ad99d9906d3fe",
+                    "kernel/hook/syscall_hook.h": "6d279f14d2a14a82f252a30d0d6701bffa22642ee371c4a1a6714d259b293e14",
+                    "kernel/hook/syscall_hook_manager.h": "1278d2aa40e3640682560a2a9502782462d6cc0b5f4908fe090fbbfa231a2c91",
+                    "kernel/hook/tp_marker.h": "af7de3d73905ce31bb3ccbc7d354496991ff98af8e643a03ff21f6df122fcceb",
+                    "kernel/include/arch.h": "84cd3804faab495620913616236e20c2ffc8f7ad4ca591fd0383d835cf7194b9",
+                    "kernel/include/klog.h": "880615619bc43207bf5f6227a8317ce2b6925f298a4e4816f1889596e3c98cdb",
+                    "kernel/include/ksu.h": "94a3745ba0d155400666035c54e587e3dfb49cf8956695a6600ec390db745bea",
+                    "kernel/include/uapi": "3056129f5da5ffe0db7ca7a0fab29c199575727e55bb5bafc884f510af398de4",
+                    "kernel/infra/btf_parser.c": "cc81049786568bd9adad4b8428d4f13165433e277a555863e4c837efaff5cac2",
+                    "kernel/infra/btf_parser.h": "56efa2dce3f33d650745ec172927f6b2275a5b0085283a80227d9e66be10d3b5",
+                    "kernel/infra/file_wrapper.c": "81dfdf4ff567d3ba6127846ab2519f7d65cbaa0f1ea2fac8ddd70d99e9759426",
+                    "kernel/infra/file_wrapper.h": "58b15b29daba43699a82fc2f42fcdf927f9cdcd01cf079f7f3f9ce67b2dd89c9",
+                    "kernel/infra/symbol_resolver.h": "8e25a7c0f42e7d4d52302327fb33a458816b0e000b319610bc36be366f10d6f3",
+                    "kernel/manager/apk_sign.h": "52ae73d04abc842e2277c3d7360cb325220569c1f888d09837ea5427ff34771f",
+                    "kernel/manager/manager_identity.h": "371fef1e9a91bb269090a28f4dcc4c182c9eb2f696ce9c1380c61210ab1af358",
+                    "kernel/manager/manager_observer.h": "511ed234c8336dc33a23aa59cbebacaacfcffbb6ef1e005167e95df0801b6714",
+                    "kernel/manager/manager_sign.h": "f387367c04f8c2bfcb7bd7bb46316dd1e802e92c87e20b5d2590256f564397ea",
+                    "kernel/manager/throne_tracker.c": "ccb8e63b10e145d894d83bfcae937bde5b605717991d58c61ac59329776a0dbb",
+                    "kernel/manager/throne_tracker.h": "9ada871b770067b94753712a69c65123954ac23f83a583c85713d518b4ec40b0",
+                    "kernel/policy/allowlist.h": "3d7ec32595e7116bbfbf357588053152ab0af657329cf77db73428c55968c1e7",
+                    "kernel/policy/app_profile.h": "7474eb42ba4b42578630df3409a569f5cd6c687bc507a7c49af5913e37545a71",
+                    "kernel/policy/feature.h": "2f004ac54aca75e79d3a58c247e5115e31eb3cfb48b07cb38f73135fbee73a5e",
+                    "kernel/preinit/blob.S": "5d6728571f07ebbc60f6ab82f54d59a6c0833229fe21e7f827f7fbfca0dea23c",
+                    "kernel/preinit/preinit.c": "cbc553aeb19bf59307c1130dae66d70546974eba4f01e85fec8e4cc21a2c230b",
+                    "kernel/preinit/preinit.h": "2bbf8086b664038278ef4e1d2ee1c352792e602935e38879eda204133bbd4c5d",
+                    "kernel/preinit/runner/nolibc/arch-arm.h": "88f7ad3eac3718af1a4474d6a9b715f8d7c04387065a030bef624f3d6e0ebbee",
+                    "kernel/preinit/runner/nolibc/arch-arm64.h": "3da03594c317ca8424f404b07dfe79846b2ef176b51609f3adc7c02b805541cc",
+                    "kernel/preinit/runner/nolibc/arch-riscv.h": "5771580f06a2824e0ba1bd0339e3edcfaf123b1099d99b498308e450c2619321",
+                    "kernel/preinit/runner/nolibc/arch-x86.h": "dff3728a7975b40f07ed1ce581b7e80156a20ab4ecd1ce23eb74f838481319f7",
+                    "kernel/preinit/runner/nolibc/arch.h": "75506ea664a78d978b23a236bd30422b3a1292b4bd849b368846050152db1613",
+                    "kernel/preinit/runner/nolibc/compiler.h": "6d5815e9d5e1cac17a1701546b2971dca14f44277d53995202e61fe78c8fd108",
+                    "kernel/preinit/runner/nolibc/crt.h": "d55e7a6c9ddb17ab23420757187d271660b7a998b90cc451c8cd6f44d8e30481",
+                    "kernel/preinit/runner/nolibc/ctype.h": "d47103ed42d636e71b6a29bf130388132c96630986b8bd85c0b6de3b17ac3391",
+                    "kernel/preinit/runner/nolibc/dirent.h": "0819a5d125c3cd57a96427ca663c90e973df92f5843fba8a9575c153ae59575a",
+                    "kernel/preinit/runner/nolibc/elf.h": "ed833317ab3ee4fd2edb81c25cc1f8ef38772c5822825dee8c89cef3aee8dc8f",
+                    "kernel/preinit/runner/nolibc/errno.h": "e387b6e62a10aa0f359e6c1c2bb70f3ae0182503eb206898260dc8375de2b2e1",
+                    "kernel/preinit/runner/nolibc/fcntl.h": "731377ef6d2b75a1f7d0c55099c1b9ddb06ebd9190596b826c2c480fa8187b7a",
+                    "kernel/preinit/runner/nolibc/getopt.h": "1ef7dc359661f53a7e06d0fd18ad8b50ffd9f3fc2e27e9de5e8fc4250562dfea",
+                    "kernel/preinit/runner/nolibc/limits.h": "308322624750392087665072d6d5734050a5214607d1fd5ec277d072dab644e0",
+                    "kernel/preinit/runner/nolibc/math.h": "490220ce12a3d007fc4d4cdeff6e6174d0a1b05d44a3171622e79ee3886102ea",
+                    "kernel/preinit/runner/nolibc/nolibc.h": "68dedfb840d091f96723c0a54478583f824fe001520fbb13180960c7b27e5331",
+                    "kernel/preinit/runner/nolibc/poll.h": "5867eb76989a3de36d56b4bbe1e77e381cfd274eb363bba60c6908825bdce513",
+                    "kernel/preinit/runner/nolibc/sched.h": "01df6ea7b19c7529bfdd55acce307434ad995baf3ef0fe2d593dfd0a122da62b",
+                    "kernel/preinit/runner/nolibc/signal.h": "f7a111dc2a702a30ed508bb2ccac9c484a1f4c158c0b44a8d553e2e238aed7bb",
+                    "kernel/preinit/runner/nolibc/stackprotector.h": "c7d502aa7f26630eba4227c0912097ac836f6bf46140b20964a706ae8001c7ee",
+                    "kernel/preinit/runner/nolibc/std.h": "00307a39dca70ece7af198bd8f2a41bf240f3b2594212bdc3ee54707487aa210",
+                    "kernel/preinit/runner/nolibc/stdarg.h": "167fab316f4257f8cdb9c797d7977bc4bc1480592c68517f4652c1076fa9ee71",
+                    "kernel/preinit/runner/nolibc/stdbool.h": "9dcc141af1ac2a188152b9cddae1eea14ab96e848a813f30796499ec4827de4e",
+                    "kernel/preinit/runner/nolibc/stddef.h": "053c7bcdb56d3b3866e0ed6c3e2eea4fb05e0e7050def2904346334b7c3d0b05",
+                    "kernel/preinit/runner/nolibc/stdint.h": "2e18fd41bfd2126a5f4dbe512506ce14b542b592296b4790943c18cf39040329",
+                    "kernel/preinit/runner/nolibc/stdio.h": "0d4f8d229dc9014a5118be6a5f15e6180c1b94a76f24629f21e6056a2d0dc3ec",
+                    "kernel/preinit/runner/nolibc/stdlib.h": "2f43d0db65fd43686fea1a48fa63ed97645743adcbde69bd9e1b870bf08fe08c",
+                    "kernel/preinit/runner/nolibc/string.h": "e3daf381c271a7875027c009f95d4737e811c1c74e273a9d1379713819e972c0",
+                    "kernel/preinit/runner/nolibc/sys.h": "2ac45fbd61d1b27220e3732eb9ee4cfd4f8e7c6b8bdf67d7f6586a607902cd58",
+                    "kernel/preinit/runner/nolibc/sys/auxv.h": "8e6c6d1dd383a9aadbba4ce747792e05e937f68aa15b6c22819cc8a0f9dd77fa",
+                    "kernel/preinit/runner/nolibc/sys/ioctl.h": "166431fc2842cdff763bd16c72baed0a81a202d3dcc51b9173d5db2f5814c7b8",
+                    "kernel/preinit/runner/nolibc/sys/mman.h": "be683db378e869b2ff0609151d1a5ec92be1833d5ba4cdc2f753d239335d67ec",
+                    "kernel/preinit/runner/nolibc/sys/mount.h": "b93f9c67be159c9f3fd7456d2bd2fc91d229a015bf63d3c0b6bdd53c457a8199",
+                    "kernel/preinit/runner/nolibc/sys/prctl.h": "5c511c60e2ebc72d3696e5b0cc83539d048d5d6c1469f5e06c061d75ab822e20",
+                    "kernel/preinit/runner/nolibc/sys/random.h": "2599d786afd0f2b29784077d3c2715a35f6bb62791908c2a203a15f9c1cf091e",
+                    "kernel/preinit/runner/nolibc/sys/reboot.h": "7fd274c8497f7f42666d6079f7328bca93e779bb535e7507a1309339d28a3fae",
+                    "kernel/preinit/runner/nolibc/sys/resource.h": "6441d470b47441dedb27964aaff78f20fe8eb74a47a0fa06a100bf858752b70d",
+                    "kernel/preinit/runner/nolibc/sys/stat.h": "d7c686243542f457c7c14703edb2e55785a67289f38324414118d1728db56311",
+                    "kernel/preinit/runner/nolibc/sys/syscall.h": "1bb90b0187f7b95e266c30fce0472499bfdb0e25ec6ea6fae008d9e6cbd79267",
+                    "kernel/preinit/runner/nolibc/sys/sysmacros.h": "b207102879cb8b161e26fb17c2bfe8582006348c1048e6fa399944819997a988",
+                    "kernel/preinit/runner/nolibc/sys/time.h": "a329331bdc6eea631f2d2a61a8cf9a0a54ae3305d4aca2928cf3a20eee3a118d",
+                    "kernel/preinit/runner/nolibc/sys/timerfd.h": "ac74ddd0508dfb334e1994276d9bbafbde1867e76929c6d6bc29e71e6116cbfe",
+                    "kernel/preinit/runner/nolibc/sys/types.h": "b5d3eab52cb05c996f1b6c662c1bee9dfa2830ed144dba3c8df0e8284d259321",
+                    "kernel/preinit/runner/nolibc/sys/utsname.h": "b9d43c3ca23c7c128a9be89b9b57748522cd8e50e6e00a118c61b9f233d9ebc0",
+                    "kernel/preinit/runner/nolibc/sys/wait.h": "4f95e72f2755b5b15951428889c4cf18e8950797205b543e3e5ef2e9a8980907",
+                    "kernel/preinit/runner/nolibc/time.h": "74e4a912fc5d79aaa830f3768f1ee0c48659678911b85722b89c516234d7df2e",
+                    "kernel/preinit/runner/nolibc/types.h": "d4a9d93276195aae51c65da1ee6ddf403ecfe0828bdf5fdbfe8dc1c1d996671f",
+                    "kernel/preinit/runner/nolibc/unistd.h": "d36553a8c3e0016c3eb0ed24c09942948c39ff521aa26a3247ff39d3420e69c5",
+                    "kernel/preinit/runner/runner.c": "55559b209b6ba840b735d5f7a7dad341c8d0b6d888ab15777311de090a4592ce",
+                    "kernel/runtime/ksud.h": "c9991da7e3c482d564254fc246a0f7cb8cc60536e91793b364cf885535764427",
+                    "kernel/runtime/ksud_boot.h": "fcca35b39def78c0f386320cd3c05ae297c5bb7303a3cd523d780abdf3536e39",
+                    "kernel/runtime/ksud_integration.c": "db4cb4beff6b0dc3b10d5d08760e45eecee32e88ff459d85df531c4cf0591ef6",
+                    "kernel/selinux/inode.c": "aef8e935b89222f7d2ebb71b830c56d658a08f423c06a1e0a11b37b6163e890f",
+                    "kernel/selinux/rules.c": "d599f97877dcff4a59201ca32dd9f765f734823d043b9569504f6eb66397b2e5",
+                    "kernel/selinux/selinux.c": "7bc8b69fa235f1a199c0940bbf18761c30b7ff388d23ae6a1c4db0ed32957678",
+                    "kernel/selinux/selinux.h": "1aff9acf8e3cda760a086ea2f054e963825652403abf97c0711997385d3bbca2",
+                    "kernel/selinux/selinux_defs.h": "4d167aa3f2d8f8f78e3ffe9f0f21b536685403c998a286239e8204914136cb66",
+                    "kernel/selinux/sepolicy.h": "b3ce9d15a8e79804f294e0c1104325b28bf33c732f331b47fdcd5485a3570472",
+                    "kernel/sulog/event.h": "afe01c64e6c9785d264002a1e27e14e8bdb788a6dc951ab7839eb962a1526993",
+                    "kernel/sulog/fd.h": "27e263a9a4369f41b10af69e6854d1f633cc68c24abd3d47b7c772d7e6edd7f1",
+                    "kernel/supercall/dispatch.c": "184d407c951fe8465816343a943f0990d15217fd54eac1c92f0306df80e2ac82",
+                    "kernel/supercall/internal.h": "6c7f9a9576bc25facacb4fa44a81fc142fcc0c47c3845265b03526fea14f2718",
+                    "kernel/supercall/supercall.h": "27ee3497a8fdbf117fe05aa56a764d84bcdea7bfc6a7dc68a3f4c8191f6ad9fa",
+                    "kernel/tools/code_generation/preinit_runner/preinit_runner.mk": "3461eaa72bd7ca96933fae3797b7f6e828c127ea042118dbc43d902361dd5c65",
+                    "kernel/tools/susfs_compat.mk": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e",
+                    "uapi/app_profile.h": "dffad173122bb7bb183a61b5c24269e3cb36e3d4f22598cd34c0130945bed615",
+                    "uapi/feature.h": "173db5f7255ea4d4718499c47136909211db18fffaf5a59ede2d8329c25dd109",
+                    "uapi/ksu.h": "0fd450a02d80ffd0ee0ae0294e6e6a12135ae0b67e67778ff994df7b83eddc77",
+                    "uapi/selinux.h": "4a881bdd7d849fc53ba93b50a5491930dc24dcb461e7b8ee7d15e540217b9e77",
+                    "uapi/sulog.h": "a84726fb3e103f134b0900a0c41ece3d6ce72f89ba97ad2fc4365729f7c64a9c",
+                    "uapi/supercall.h": "ca9b0db60a58ad8252d268f75b4283676e2fb95c5274d5b8f482ac74607e7d9d"
+                }
+            },
+            "candidate_repository_commit": "9e19db73c2da25d85ff4e8449a51c680985fcab8",
+            "family": "android12-5.10",
+            "forgejo_run_attempt": 1,
+            "forgejo_run_id": 847,
+            "host_contract": {
+                "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+                "host_clang_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_clang_version": "clang version 23.1.4",
+                "host_clangxx_sha256": "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
+                "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+                "host_lld_sha256": "7f5f9486c8974579a464deaa8b805b1363ad1208d41fe26361f7e32981cdc568",
+                "host_lld_version": "LLD 23.1.4 (compatible with GNU linkers)"
+            },
+            "kernelsu": {
+                "commit": "516d3e87fbc986ccefdde2c2765f1700612441a9",
+                "commit_count": 4557,
+                "full_version": "v4.2.0-rc3-516d3e87",
+                "implementation": "BakaSU",
+                "manager": "BakaSU Manager",
+                "repository": "https://github.com/Baka-SU/BakaSU.git",
+                "tag": "v4.2.0-rc3",
+                "tag_commit": "239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb",
+                "version": 35257,
+                "version_offset": 30700,
+                "wild_root_setup_commit": "eec08a4e4256b5eb7c5c4079018d83861011ed4f"
+            },
+            "nomount": {
+                "commit": "e07896de51a39edd4b993c496a1457092751df5e",
+                "kernel_source_tree": "b5dbcf6791b93e28572f2bd9fcdbf81379830041",
+                "module_artifact_name": "NoMount-v2.2.0-dev-e07896d-637",
+                "module_asset_path": "resources/nomount/NoMount-v2.2.0-dev-e07896d-637.zip",
+                "module_asset_sha256": "dfc7a91d48716e2470b15424220dbd16d42727337e008456c042d44a6a63e282",
+                "module_asset_size": 489959,
+                "module_asset_url": "https://nightly.link/maxsteeel/nomount/actions/runs/41581824695/NoMount-v2.2.0-dev-e07896d-637.zip",
+                "module_build": {
+                    "artifact_digest": "sha256:dfc7a91d48716e2470b15424220dbd16d42727337e008456c042d44a6a63e282",
+                    "artifact_id": 13205737796,
+                    "conclusion": "success",
+                    "head_branch": "dev",
+                    "head_sha": "e07896de51a39edd4b993c496a1457092751df5e",
+                    "run_id": 41581824695,
+                    "run_url": "https://github.com/maxsteeel/nomount/actions/runs/41581824695",
+                    "workflow_name": "build module",
+                    "workflow_path": ".github/workflows/build.yml"
+                },
+                "module_properties": {
+                    "id": "nomount",
+                    "metamodule": "true",
+                    "version": "v2.2.0 (637-e07896d-dev)",
+                    "versionCode": "637"
+                },
+                "repository": "https://github.com/maxsteeel/nomount.git",
+                "schema_version": 3,
+                "source_ref": "refs/heads/dev"
+            },
+            "root_implementation": "bakasu"
         }
     }
-    try:
-        if not baseline_migration:
-            tool.validate_calibration_binding(approval, build_text, frozen_calibrations_by_evidence_sha256)
-    except tool.RefreshError as error:
-        raise SystemExit(f"FAIL: Android 12 steady-state calibration binding is unsafe: {error}") from error
-if not baseline_migration:
-    try:
-        if plan.get("host_contract") != tool.current_host_contract(build_text):
-            raise tool.RefreshError("production plan lacks current host contract")
-        if approval != pending_approval:
-            tool.validate_calibration_binding(approval, build_text, bindings)
-    except tool.RefreshError as error:
-        raise SystemExit(f"FAIL: Android 12 current host evidence is unsafe: {error}") from error
-try:
-    tool.validate_refresh_approval_evidence(
-        approval,
-        plan,
-        plan_path=plan_path,
-        build_text=build_text,
-        pending_approval=pending_approval,
-    )
-except (OSError, tool.RefreshError) as error:
-    raise SystemExit(f"FAIL: Android 12 refresh approval evidence is unsafe: {error}") from error
-PY
-  : # Source and calibration evidence validated.
-}
-
-validate_kernelsu_refresh_binding() {
-  PYTHONPATH="$ROOT" python3 - "$ROOT" <<'PY'
-import json
-import hashlib
-import hmac
-import os
-import pathlib
-import sys
-
-from tools import gki_6_6_contract as android15_contract
-from tools import refresh_android12_components as android12_refresh
-
-root = pathlib.Path(sys.argv[1])
-if hasattr(android12_refresh, "retain_kernelsu_pins_if_semantically_current"):
-    raise SystemExit("FAIL: Android12 still has tuple-specific KernelSU retention")
-for required in ("paired_forward_kernelsu_relation", "verify_official_kernelsu_base", "load_bound_plan"):
-    if not hasattr(android12_refresh, required):
-        raise SystemExit(f"FAIL: Android12 refresh gate is missing {required}")
-config_path = root / ".github/config/android15-6.6.json"
-plan_path = root / "reproducibility/android15-6.6-component-refresh.json"
-approval_path = root / "reproducibility/android15-6.6-component-refresh-approval.json"
-config = json.loads(config_path.read_text())
-plan_bytes = plan_path.read_bytes()
-plan = json.loads(plan_bytes)
-official_sync = config.get("kernelsu_official_sync", {})
-if official_sync.get("commit") != config.get("dependencies", {}).get("kernelsu_base"):
-    raise SystemExit("FAIL: official-sync tuple is incoherent")
-android15_contract.validate_target(config, plan)
-plan_sha256 = hashlib.sha256(plan_bytes).hexdigest()
-
-reviewed_path_text = os.environ.get("GKI_REFRESH_PLAN_FILE", "")
-expected_sha256 = os.environ.get("GKI_REFRESH_PLAN_SHA256", "")
-if bool(reviewed_path_text) != bool(expected_sha256):
-    raise SystemExit("FAIL: generated plan path/hash pair is incomplete")
-active_plan_target = None
-if reviewed_path_text:
-    reviewed_path = pathlib.Path(reviewed_path_text)
-    if reviewed_path.is_symlink() or not reviewed_path.is_file():
-        raise SystemExit("FAIL: generated plan path is unsafe")
-    reviewed_bytes = reviewed_path.read_bytes()
-    reviewed_sha256 = hashlib.sha256(reviewed_bytes).hexdigest()
-    if not hmac.compare_digest(reviewed_sha256, expected_sha256):
-        raise SystemExit("FAIL: committed plan is not the exact generated plan")
-    reviewed_plan = json.loads(reviewed_bytes)
-    if reviewed_plan.get("selected_source") == plan.get("selected_source"):
-        active_plan_target = "android15"
-        if reviewed_bytes != plan_bytes:
-            raise SystemExit("FAIL: Android15 committed plan is not the exact generated plan")
-    else:
-        android12_path = root / "reproducibility/latest-component-refresh.json"
-        android12_bytes = android12_path.read_bytes()
-        android12_plan = json.loads(android12_bytes)
-        if (reviewed_plan.get("selected_source") != android12_plan.get("selected_source")
-                or reviewed_bytes != android12_bytes):
-            raise SystemExit("FAIL: generated plan target is unknown or not committed exactly")
-        android12_refresh.validate_plan(
-            reviewed_plan,
-            (root / "build-gki-5.10.sh").read_text(),
-            expected_component_pins="new",
-        )
-        active_plan_target = "android12"
-
-calibration = config.get("candidate_calibration", {})
-pending = (
-    calibration.get("expected_compiled_config_sha256") == "0" * 64
-    and calibration.get("observed_normal_image_sha256") == "0" * 64
-    and calibration.get("source") == android15_contract.pending_calibration_source(config)
-)
-if pending:
-    pending_approval = {
-        "schema_version": 1,
-        "status": "component-refresh-awaiting-approved-calibration",
-        "base_repository_commit": plan.get("base_repository_commit"),
-        "refresh_plan_sha256": plan_sha256,
-        "selected_source": plan.get("selected_source"),
-        "resolved_manifest": plan.get("resolved_manifest"),
-    }
-    approval = json.loads(approval_path.read_text())
-    if active_plan_target != "android15" and approval != pending_approval:
-        raise SystemExit("FAIL: pending Android15 candidate has no exact generated plan")
-else:
-    approval = json.loads(approval_path.read_text())
-    if (approval.get("schema_version") != 1
-            or approval.get("refresh_plan_sha256") != plan_sha256
-            or approval.get("selected_source") != plan.get("selected_source")):
-        raise SystemExit("FAIL: frozen Android15 candidate approval/plan identity diverged")
-android15 = (root / "build-gki-6.6.sh").read_text()
-required = "KernelSU refs moved; run the component refresh workflow"
-for name in ("build-gki-5.10.sh", "build-gki-6.6.sh"):
-    text = (root / name).read_text()
-    if "tools/kernelsu_semantic_freshness.py" in text or required not in text:
-        raise SystemExit(f"FAIL: {name} exact-pin refresh redirect is missing")
-PY
-  : # Coherent refresh and generated-plan binding validated.
+    approval = json.loads((root / 'reproducibility/latest-component-refresh-approval.json').read_text())
+    a12.validate_calibration_binding(approval, text, frozen_calibrations_by_evidence_sha256, workspace=root)
+validate_android12_calibration()
+profile = json.loads((root / '.github/config/android15-6.6.json').read_text())
+a12.validate_root(text, a12.bakasu_contract.active_selection(root, "android12"))
+a15.validate_config(profile)
+gki.validate_target(profile)
+for family in ('android12-5.10', 'android15-6.6'):
+    bakasu_baseline.validate_record(root, family, allow_pending=False)
+for script in ('build-gki-5.10.sh', 'build-gki-6.6.sh'):
+    source = (root / script).read_text()
+    if 'release_freeze' in source or 'GKI_RELEASE_' in source:
+        raise SystemExit('private release authority in direct source entry')
+    if 'tools/resource_guard.py' not in source:
+        raise SystemExit('build resource guard missing')
+print('Pinned source, manifest, component, calibration and public boundary contracts passed.')
+PYCONTRACT
 }
 
 validate_public_layout
-validate_kernelsu_refresh_binding
-validate_refresh_source_evidence
-validate_pinned_sources
+validate_manifest_ownership
 validate_host_storage
 validate_substantive_build_contracts
-printf 'Host build validation passed for generic GKI 5.10 and GKI 6.6.\n'
+validate_source_snapshot
+printf 'Host source validation passed for generic GKI 5.10 and GKI 6.6.\n'

@@ -2,6 +2,8 @@
 import contextlib
 import copy
 import pathlib
+import json
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -34,6 +36,7 @@ class SnapshotFixture:
     def setUp(self):
         super().setUp()
         self.pair = approved_snapshot_pair()
+        self.observed_head = refresh.CROWDIN_HEAD
         # Actual root mode/object inventory observed for the approved snapshot.
         rows = """100644 dfe0770424b2a19faf507a501ebfc23be8f54e7b .gitattributes
 040000 b95cc80feb77a3efffb2e3244dfc114fde9e4773 .github
@@ -65,6 +68,7 @@ class SnapshotFixture:
                          "workflow_run": {"id": refresh.APPROVED_RUN, "head_sha": refresh.APPROVED_COMMIT, "head_branch": "dev"}}
         patch = mock.patch.object(refresh, "api", side_effect=self.api)
         self.api_mock = patch.start()
+        self.api_mock._nomount_observation = self
         self.addCleanup(patch.stop)
 
     def api(self, path):
@@ -78,17 +82,133 @@ class SnapshotFixture:
 class SnapshotObservation(SnapshotFixture, unittest.TestCase):
     """Recorded observation owner with cleanup, without regression test methods."""
 
+    def setUp(self, pair=None):
+        pair = refresh.contract.load_contract(refresh.contract.CONTRACT_PATH) if pair is None else pair
+        head = pair.get('commit')
+        reviewed = (refresh.contract.reviewed_source_rewrite(head)['new']
+                    if head in refresh.contract.REVIEWED_REWRITES else None)
+        if pair not in (approved_snapshot_pair(), reviewed):
+            raise ValueError('unknown or malformed recorded NoMount pair')
+        super().setUp()
+        if pair == reviewed:
+            self.pair = copy.deepcopy(reviewed)
+            self.observed_head = reviewed['commit']
+            record = refresh.contract.REVIEWED_REWRITES[head][0]
+            self.responses = json.loads((pathlib.Path(__file__).resolve().parent /
+                'fixtures' / (record.stem + '-api.json')).read_text())
+
+    def api(self, path):
+        if self.pair['commit'] in refresh.contract.REVIEWED_REWRITES:
+            return self.responses[path]
+        return super().api(path)
+
+
+def producer_modules(module):
+    names = {'refresh_android12_components.py', 'refresh_android15_6_6_components.py'}
+    return {module, *(item for item in tuple(sys.modules.values())
+                     if item is not None and pathlib.Path(getattr(item, '__file__', '') or '').name in names)}
+
+
+def own_nomount_pair(test, module, workspace):
+    """Borrow an enclosing pair, then own its bytes across all producer imports."""
+    modules = producer_modules(module)
+    canonical = pathlib.Path(__file__).resolve().parents[1]
+    active = [item.NOMOUNT_CONTRACT for item in modules
+              if item.NOMOUNT_CONTRACT != canonical / '.github/config/nomount.json' and item.NOMOUNT_CONTRACT.is_file()]
+    source = active[0] if active else (module.NOMOUNT_CONTRACT if module.NOMOUNT_CONTRACT.is_file() else canonical / '.github/config/nomount.json')
+    pair = json.loads(source.read_bytes())
+    observation = module.nomount_refresh.api.__dict__.get('_nomount_observation') or getattr(getattr(module.nomount_refresh.api, 'side_effect', None), '__self__', None)
+    if isinstance(observation, SnapshotFixture):
+        pair = observation.pair
+    destination = workspace / '.github/config/nomount.json'
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(pair))
+    asset = workspace / pair['module_asset_path']
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(observation, SnapshotFixture) and hasattr(observation, 'payload'):
+        asset.write_bytes(observation.payload)
+    else:
+        candidate = source.resolve().parents[2] / pair['module_asset_path']
+        download = source.resolve().parents[2] / pathlib.PurePosixPath(pair['module_asset_path']).name
+        selected = candidate if candidate.is_file() else download if download.is_file() else module_asset(pair)
+        refresh.contract.verify_module_asset(pair, selected)
+        shutil.copyfile(selected, asset)
+    for patch in (mock.patch.object(refresh.contract, 'CONTRACT_PATH', destination),
+                  mock.patch.dict(__import__('os').environ, GKI_NOMOUNT_CACHE_DIR=str(asset.parent))):
+        patch.start()
+        test.addCleanup(patch.stop)
+    for item in modules:
+        patch = mock.patch.object(item, 'NOMOUNT_CONTRACT', destination)
+        patch.start()
+        test.addCleanup(patch.stop)
+    return pair
+
+
+@contextlib.contextmanager
+def recorded_nomount_owner(module, workspace, pair):
+    """Explicit synthetic owner of a known recording and its exact vendored bytes."""
+    observation = SnapshotObservation()
+    owner = unittest.TestCase()
+    try:
+        observation.setUp(pair)
+        canonical = pathlib.Path(__file__).resolve().parents[1]
+        observation.payload = module_asset(pair).read_bytes()
+        own_nomount_pair(owner, module, workspace)
+        refresh.contract.verify_module_asset(pair, workspace / pair["module_asset_path"])
+        with nomount_observation(module):
+            yield observation
+    finally:
+        owner.doCleanups()
+        observation.doCleanups()
+
 
 @contextlib.contextmanager
 def nomount_observation(module, head=None):
-    """Local recorded API/ref observations; all production proof checks still run."""
-    observation = SnapshotObservation()
-    observation.setUp()
+    """Reuse the enclosing observation and keep its pair/artifact ownership."""
+    observation = module.nomount_refresh.api.__dict__.get('_nomount_observation') or getattr(getattr(module.nomount_refresh.api, 'side_effect', None), '__self__', None)
+    owned = not isinstance(observation, SnapshotFixture)
+    if owned:
+        observation = SnapshotObservation()
+        observation.setUp(module.nomount_identity())
+    original_remote = module.ls_remote
     def remote(url, ref):
-        assert (url, ref) == (observation.pair['repository'], observation.pair['source_ref'])
-        return head if head is not None else module.nomount_refresh.CROWDIN_HEAD
+        if (url, ref) == (observation.pair['repository'], observation.pair['source_ref']):
+            return head if head is not None else observation.observed_head
+        return original_remote(url, ref)
     try:
-        with mock.patch.object(module, 'ls_remote', side_effect=remote):
+        with mock.patch.object(module.nomount_refresh, 'api', side_effect=observation.api) as api_mock, \
+                mock.patch.object(module, 'ls_remote', side_effect=remote):
+            api_mock._nomount_observation = observation
             yield observation
     finally:
-        observation.doCleanups()
+        if owned:
+            observation.doCleanups()
+
+
+def module_asset(pair):
+    """Verify an explicitly supplied upstream test artifact, including historical pairs."""
+    import os
+    directory = pathlib.Path(os.environ['GKI_TEST_NOMOUNT_ASSET_DIR'])
+    path = directory / pathlib.PurePosixPath(pair['module_asset_path']).name
+    refresh.contract.validate_contract(pair)
+    refresh.contract.verify_module_asset(pair, path)
+    return path
+
+
+def bind_module_cache(test, workspace):
+    """Bind production cache checks to this fixture's exact contract and verified bytes."""
+    import os
+    path = workspace / '.github/config/nomount.json'
+    pair = json.loads(path.read_text())
+    asset = workspace / pair['module_asset_path']
+    if not asset.is_file():
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        download = workspace / pathlib.PurePosixPath(pair['module_asset_path']).name
+        source = download if download.is_file() else module_asset(pair)
+        refresh.contract.verify_module_asset(pair, source)
+        shutil.copyfile(source, asset)
+    for patch in (mock.patch.object(refresh.contract, 'CONTRACT_PATH', path),
+                  mock.patch.dict(os.environ, GKI_NOMOUNT_CACHE_DIR=str(asset.parent))):
+        patch.start()
+        test.addCleanup(patch.stop)
+    return asset

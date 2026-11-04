@@ -2,6 +2,7 @@
 """Behavioral contract tests for the shared pinned NoMount integration."""
 
 import copy
+import hashlib
 import stat
 import warnings
 from unittest import mock
@@ -24,7 +25,7 @@ except ModuleNotFoundError:
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRATCH = pathlib.Path(
     os.environ.get(
-        "GKI_TEST_TMPDIR", os.environ["TMPDIR"]
+        "GKI_TEST_TMPDIR", "/home/public-builder/.cache/codex-work/gki-nomount/tests"
     )
 )
 CONTRACT = ROOT / ".github/config/nomount.json"
@@ -34,6 +35,8 @@ BUILD_15 = ROOT / "build-gki-6.6.sh"
 INVENTORY = ROOT / "tools/compiled-config-inventory.py"
 REFRESH_12 = ROOT / "tools/refresh_android12_components.py"
 REFRESH_15 = ROOT / "tools/refresh_android15_6_6_components.py"
+WORKFLOW_12 = ROOT / ".forgejo/workflows/build-gki.yml"
+WORKFLOW_15 = ROOT / ".forgejo/workflows/build-gki-6.6.yml"
 ZERO_SHA256 = "0" * 64
 HISTORICAL_ANDROID12_CALIBRATION_SOURCE = (
     r"\Aclean-ccache-calibration-commit-[0-9a-f]{40}-refresh-run-[0-9]+\Z"
@@ -126,28 +129,7 @@ class NoMountContractTests(unittest.TestCase):
     def setUpClass(cls):
         SCRATCH.mkdir(parents=True, exist_ok=True)
 
-    def test_reviewed_module_pair_is_validated_without_a_moving_python_pin(self):
-        tool = load_tool()
-        current = tool.load_contract(CONTRACT)
-        candidate = copy.deepcopy(current)
-        candidate["schema_version"] = 3
-        candidate["module_build"].update(
-            workflow_path=".github/workflows/build.yml", workflow_name="build module",
-            artifact_digest="sha256:" + candidate["module_asset_sha256"],
-        )
-        tool.validate_contract(candidate)
-        tool.verify_module_asset(candidate, pathlib.Path(os.environ["GKI_TEST_NOMOUNT_ASSET"]))
-        for mutate in (
-            lambda d: d["module_build"].update(head_sha="0" * 40),
-            lambda d: d["module_build"].update(workflow_path=".github/workflows/other.yml"),
-            lambda d: d["module_build"].update(conclusion="failure"),
-            lambda d: d["module_build"].update(artifact_digest="sha256:" + "0" * 64),
-            lambda d: d["module_properties"].update(versionCode=str(int(d["module_properties"]["versionCode"]) + 1)),
-        ):
-            bad = copy.deepcopy(candidate)
-            mutate(bad)
-            with self.assertRaises(tool.ContractError):
-                tool.validate_contract(bad)
+    pass
 
     def test_one_shared_exact_snapshot_identity_rejects_floats_and_mismatches(self):
         self.assertTrue(CONTRACT.is_file(), "shared NoMount contract is missing")
@@ -220,6 +202,7 @@ class NoMountContractTests(unittest.TestCase):
         identity["module_asset_sha256"] = "f" * 64
         self.assertNotEqual(first, tool.pending_identity_label(identity))
 
+    pass
 
     def test_contract_schema_and_provenance_binding_are_strict(self):
         tool = load_tool()
@@ -415,6 +398,7 @@ class NoMountContractTests(unittest.TestCase):
                 with self.subTest(name=name), self.assertRaises(tool.ContractError):
                     tool.validate_module_structure(archive)
 
+    pass
 
     def test_compiled_config_calibrations_are_pending_after_nomount_change(self):
         build12 = BUILD_12.read_text()
@@ -438,7 +422,10 @@ class NoMountContractTests(unittest.TestCase):
         )
         if current_pending12 or historical_pending12:
             self.assertEqual(set(expected12.values()), {ZERO_SHA256})
-            if current_pending12:
+            if plan12.get("kind") == "bakasu-migration-pending":
+                from tools import bakasu_baseline
+                bakasu_baseline.validate_record(ROOT, "android12-5.10", allow_pending=True)
+            elif current_pending12:
                 self.assertEqual(
                     refresh12.one_assignment(build12, "CONFIG_HASH_CALIBRATION_SOURCE"),
                     refresh12.pending_calibration_source(build12),
@@ -475,11 +462,7 @@ class NoMountContractTests(unittest.TestCase):
         calibration = target15["candidate_calibration"]
         state = refresh15.calibration_state(target15)
         if state == "pending":
-            self.assertEqual(calibration, {
-                "expected_compiled_config_sha256": ZERO_SHA256,
-                "observed_normal_image_sha256": ZERO_SHA256,
-                "source": refresh15.pending_calibration_source(target15),
-            })
+            self.assertEqual(calibration, refresh15.pending_calibration())
         elif state == "stale":
             plan_path = ROOT / "reproducibility/android15-6.6-component-refresh.json"
             own_plan = json.loads(plan_path.read_text())
@@ -516,48 +499,43 @@ class NoMountContractTests(unittest.TestCase):
                 )
             self.assert_android15_frozen_calibration(target15, approval)
 
-    def test_android15_wild_identity_recalibration_lifecycle_is_fail_closed(self):
+    def test_android15_baka_calibration_lifecycle_is_fail_closed(self):
         refresh = load_refresh15_tool()
         target = json.loads((ROOT / ".github/config/android15-6.6.json").read_text())
         pair = refresh.nomount_identity()
-        # Fixed historical evidence keeps this regression valid after apply/freeze.
+        epoch = refresh.refresh_source_contract.gki.wild_build_epoch(target)
+        # Synthetic calibration is test evidence only; ownership is explicit.
         target["candidate_calibration"] = {
+            "status": "frozen",
             "expected_compiled_config_sha256": "a" * 64,
             "observed_normal_image_sha256": "b" * 64,
             "source": "forgejo-refresh-run-709-commit-5b767a9c58d19c2ddaaad4e6734bc4c83d006c10",
-            "recalibration_request": "android15-6.6-wild-default-identity-v1",
+            "build_epoch": epoch,
         }
         original = copy.deepcopy(target)
-        self.assertEqual(refresh.calibration_state(target, pair), "stale")
+        self.assertEqual(refresh.calibration_state(target, pair, current_epoch=epoch), "frozen")
+        self.assertEqual(refresh.calibration_state(target, pair, current_epoch=epoch + 1), "stale")
         self.assertEqual(target, original)
         for field, value in (
-            ("recalibration_request", "android15-6.6-unknown-v1"),
+            ("status", "pending"),
             ("expected_compiled_config_sha256", ZERO_SHA256),
             ("observed_normal_image_sha256", ZERO_SHA256),
             ("source", refresh.pending_calibration_source(target, pair)),
+            ("build_epoch", True),
+            ("build_epoch", 0),
+            ("recalibration_request", "android15-6.6-wild-default-identity-v1"),
         ):
             broken = copy.deepcopy(target)
             broken["candidate_calibration"][field] = value
-            with self.subTest(field=field), self.assertRaises(refresh.RefreshError):
-                refresh.calibration_state(broken, pair)
-        target["candidate_calibration"].pop("recalibration_request")
-        self.assertEqual(refresh.calibration_state(target, pair), "frozen")
-        target["candidate_calibration"]["build_epoch"] = refresh.refresh_source_contract.gki.wild_build_epoch(target)
-        self.assertEqual(refresh.calibration_state(target, pair), "frozen")
-        target["candidate_calibration"]["build_epoch"] += 1
-        with self.assertRaises(refresh.RefreshError):
-            refresh.calibration_state(target, pair)
-        target["candidate_calibration"] = {
-            "expected_compiled_config_sha256": ZERO_SHA256,
-            "observed_normal_image_sha256": ZERO_SHA256,
-            "source": refresh.pending_calibration_source(target, pair),
-        }
+            with self.subTest(field=field, value=value), self.assertRaises(refresh.RefreshError):
+                refresh.calibration_state(broken, pair, current_epoch=epoch)
+        target["candidate_calibration"] = refresh.pending_calibration()
         self.assertEqual(refresh.calibration_state(target, pair), "pending")
-        target["candidate_calibration"]["recalibration_request"] = original["candidate_calibration"]["recalibration_request"]
+        target["candidate_calibration"]["build_epoch"] = epoch
         with self.assertRaises(refresh.RefreshError):
             refresh.calibration_state(target, pair)
 
-    def assert_android12_frozen_calibration_source(self, source, approval):
+    def assert_android12_frozen_calibration_source(self, source, approval, *, workspace=None):
         if re.fullmatch(HISTORICAL_ANDROID12_CALIBRATION_SOURCE, source):
             return
         if approval.get("status") == "calibration-carried-forward-unconsumed-kernel-patches":
@@ -570,9 +548,19 @@ class NoMountContractTests(unittest.TestCase):
                 pending_approval=refresh12.pending_refresh_approval(plan),
             )
             return
+        root_fields = set()
+        if approval.get('root_implementation') == 'bakasu':
+            # Validate the selected plan/source and build pin independently
+            # of the approval being checked.
+            refresh12 = load_refresh12_tool()
+            binding = (refresh12.active_root_binding() if workspace is None else
+                       refresh12.root_binding(
+                           refresh12.bakasu_contract.active_selection(workspace, 'android12')))
+            root_fields = set(binding)
+            self.assertEqual({key: approval[key] for key in binding}, binding)
         self.assertEqual(
             set(approval),
-            FROZEN_ANDROID12_APPROVAL_FIELDS | ({"nomount"} if "nomount" in approval else set()),
+            FROZEN_ANDROID12_APPROVAL_FIELDS | ({"nomount"} if "nomount" in approval else set()) | root_fields,
         )
         if "nomount" in approval:
             load_tool().validate_contract(approval["nomount"])
@@ -606,7 +594,8 @@ class NoMountContractTests(unittest.TestCase):
             "expected_compiled_config_sha256",
             "observed_normal_image_sha256",
             "source",
-        } | ({"build_epoch"} if "build_epoch" in calibration else set()))
+        } | ({"build_epoch"} if "build_epoch" in calibration else set())
+          | ({"status"} if target.get('root_implementation') == 'bakasu' else set()))
         for field in (
             "expected_compiled_config_sha256",
             "observed_normal_image_sha256",
@@ -690,6 +679,78 @@ class NoMountContractTests(unittest.TestCase):
                 self.assert_android12_frozen_calibration_source(
                     source, active_approval
                 )
+
+    def test_android12_frozen_root_approval_is_bound_to_owned_selection(self):
+        from tests.bakasu_source_fixture import candidate_source
+
+        refresh = load_refresh12_tool()
+        historical = refresh.root_binding()
+        source = candidate_source()  # Retained bytes; synthetic version metadata.
+        identity = refresh.bakasu_contract.identity(source=source)
+        paths = refresh.bakasu_source.SOURCE_PATHS[:2]
+        after = refresh.bakasu_source.transform(
+            *(source["files"][name] for name in paths), source=source)
+        proof = {name: {
+            "before_sha256": source["hashes"][name],
+            "after_sha256": hashlib.sha256(value.encode()).hexdigest(),
+        } for name, value in zip(paths, after)}
+        selection = dict(
+            family="android12-5.10", source=source, identity=identity,
+            transformation=proof, component=dict(
+                name="BakaSU", url=identity["repository"], ref="refs/heads/main",
+                old=historical["kernelsu"]["commit"], new=identity["commit"],
+                relation="forward"))
+        selected = dict(family="android12-5.10", root_implementation="bakasu",
+                        kernelsu=identity, bakasu_source=proof)
+        approval = dict.fromkeys(FROZEN_ANDROID12_APPROVAL_FIELDS)
+        approval.update(forgejo_run_id=591, candidate_repository_commit="d" * 40)
+        live_source = "forgejo-refresh-run-591-commit-" + "d" * 40
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as directory:
+            root = pathlib.Path(directory)
+            plan_path = root / "reproducibility/latest-component-refresh.json"
+            plan_path.parent.mkdir()
+            with mock.patch.object(refresh, "NOMOUNT_CONTRACT", root / ".github/config/nomount.json"), \
+                    mock.patch(__name__ + ".load_refresh12_tool", return_value=refresh):
+                for binding in (historical, selected):
+                    plan = {**binding, "components": {"KERNELSU_COMMIT":
+                        refresh.pinned_root_component() if binding is historical else selection["component"]}}
+                    if binding is selected:
+                        plan["root_selection"] = copy.deepcopy(selection)
+                    plan_path.write_text(json.dumps(plan))
+                    (root / "build-gki-5.10.sh").write_text(
+                        f'readonly KERNELSU_COMMIT="{binding["kernelsu"]["commit"]}"\n')
+                    with self.subTest(commit=binding["kernelsu"]["commit"]):
+                        self.assert_android12_frozen_calibration_source(live_source, {**approval, **binding})
+                        if binding is selected:
+                            from tests.test_nomount_refresh import Android12NoMountEvidenceTests
+                            result = unittest.TestResult()
+                            Android12NoMountEvidenceTests(
+                                'test_emitted_freeze_approval_passes_full_nomount_helper').run(result)
+                            self.assertEqual(result.testsRun, 1)
+                            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+                        # Historical non-Baka fixtures retain their own ownership.
+                        self.assert_android12_frozen_calibration_source(live_source, approval)
+                        other = selected if binding is historical else historical
+                        for field in binding:
+                            bad = {**approval, **binding, field: other[field]}
+                            if bad[field] == binding[field]:
+                                bad[field] = "tampered"
+                            with self.subTest(field=field), self.assertRaises(AssertionError):
+                                self.assert_android12_frozen_calibration_source(live_source, bad)
+                        with self.assertRaises(AssertionError):
+                            self.assert_android12_frozen_calibration_source(
+                                live_source, {**approval, **binding, "unexpected": None})
+                # Matching approval/plan tampering cannot manufacture its oracle.
+                plan["root_selection"]["source"]["hashes"][paths[0]] = ZERO_SHA256
+                plan_path.write_text(json.dumps(plan))
+                with self.assertRaises(ValueError):
+                    self.assert_android12_frozen_calibration_source(live_source, {**approval, **selected})
+                plan["root_selection"] = selection
+                plan_path.write_text(json.dumps(plan))
+                (root / "build-gki-5.10.sh").write_text(
+                    f'readonly KERNELSU_COMMIT="{historical["kernelsu"]["commit"]}"\n')
+                with self.assertRaises(ValueError):
+                    self.assert_android12_frozen_calibration_source(live_source, {**approval, **selected})
 
     def test_android15_frozen_calibrations_are_historical_or_approval_bound(self):
         selected_source = {

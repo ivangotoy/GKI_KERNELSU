@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate an identity-bound, but unauthenticated, KernelSU/SUSFS capture."""
+"""Validate an identity-bound, but unauthenticated, BakaSU/SUSFS capture."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ import pathlib
 import re
 import sys
 from typing import Any
+
+try:
+    from . import bakasu_contract
+except ImportError:
+    import bakasu_contract
 
 
 class ValidationError(RuntimeError):
@@ -65,9 +70,18 @@ def _expected(compiled: dict[str, Any], provenance: dict[str, Any]) -> dict[str,
             raise ValidationError(f"compiled root contract is not built-in: {symbol}")
     image_sha256 = _dig(provenance, ("normal_image_sha256",), ("payloads", "Image", "sha256"))
     kernel_release = _dig(provenance, ("build_identity", "kernel_release"), ("embedded_versions", "Image")) or compiled.get("kernel_release")
-    ksu_version = _dig(provenance, ("dependencies", "kernelsu_version"), ("component_identities", "KernelSU-Next", "version_code"))
-    ksu_tag = _dig(provenance, ("dependencies", "kernelsu_tag"), ("component_identities", "KernelSU-Next", "version_tag"))
+    ksu_version = _dig(provenance, ("dependencies", "kernelsu_version"), ("component_identities", "BakaSU", "identity", "version"))
+    ksu_tag = _dig(provenance, ("dependencies", "kernelsu_tag"), ("component_identities", "BakaSU", "identity", "tag"))
     susfs_version = _dig(provenance, ("dependencies", "susfs_version"), ("component_identities", "SUSFS", "version"))
+    family = "android15" if "normal_image_sha256" in provenance else "android12"
+    try:
+        identity = bakasu_contract.workspace_profile(
+            pathlib.Path(__file__).resolve().parents[1], family)["kernelsu_identity"]
+    except ValueError as error:
+        raise ValidationError(f"provenance BakaSU identity mismatch: {error}") from error
+    if (_dig(provenance, ("root_pin_integrity", "identity")) != identity
+            or ksu_version != identity["version"] or ksu_tag != identity["tag"]):
+        raise ValidationError("provenance BakaSU identity mismatch")
     if not isinstance(image_sha256, str) or SHA256_RE.fullmatch(image_sha256) is None:
         raise ValidationError("provenance Image SHA-256 is absent or malformed")
     if not isinstance(kernel_release, str) or not kernel_release or "\n" in kernel_release:

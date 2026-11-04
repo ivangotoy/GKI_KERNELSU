@@ -13,8 +13,8 @@ import subprocess
 from datetime import datetime, timezone
 
 WILD_FEATURE_REFERENCE_COMMIT = "785114abfa66dd8a86aa01a3f61a5942f238f3d7"
-WILD_UPDATES_THROUGH_COMMIT = "e0ecd61219baaa0c3eae821246e31136302fd0dc"
-WILD_UPDATES_THROUGH_DATE = "2026-10-01"
+WILD_UPDATES_THROUGH_COMMIT = "222173a6397e27bcc6461d4600c3ecb5d8ac61da"
+WILD_UPDATES_THROUGH_DATE = "2026-10-24"
 BUILD_CONTRACT_RECALIBRATION_REQUEST = "android15-6.6-nomount-restored-v1"
 ZERO_SHA256 = "0" * 64
 REFRESH_PLAN = pathlib.Path(__file__).resolve().parents[1] / "reproducibility/android15-6.6-component-refresh.json"
@@ -79,18 +79,13 @@ EXPECTED_POLICY = {
     "promotion_requires": "device boot/vendor-module and droidspaces-check validation",
     "build_evidence_claims_device_runtime_validation": False,
 }
-EXPECTED_TOOLCHAIN = {
-    "name": "clang-r510928",
-    "selection": "manifest-prebuilt",
-    "source_repository_commit": "62dc563017359bca29c4a08f5f27d8ecae763462",
-    "toolchain_tree": "59e32846f81c481717f686f631936c12b3ce3445",
-    "llvm_commit": "477610d4d0d988e69dbc3fae4fe86bff3f07f2b5",
-    "clang_sha256": "dc739fc44bb889146bd47732912cad457200af7de7c2fb5a7509b7a9974d6d67",
-    "clang_binary_sha256": "76a620d8177fb973af7470a54d3b57f328e8dc1693d6017dab0d1496435fe271",
-    "lld_sha256": "27fdf99341929eab1f615a3172169b8dadd117b76a05b0abfa0a21873d1626a0",
-    "clang_version": "Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 18.0.0 (https://android.googlesource.com/toolchain/llvm-project 477610d4d0d988e69dbc3fae4fe86bff3f07f2b5)",
-    "lld_version": "LLD 18.0.0 (compatible with GNU linkers)"
-}
+try:
+    from .zyc18_toolchain import EXPECTED as EXPECTED_TOOLCHAIN
+except ImportError:
+    if __package__:
+        from .zyc18_toolchain import EXPECTED as EXPECTED_TOOLCHAIN
+    else:
+        from zyc18_toolchain import EXPECTED as EXPECTED_TOOLCHAIN
 EXPECTED_PRODUCTION_CALIBRATION = {
     "expected_compiled_config_sha256": "836005683a91a76334d35cc15de6052efa15f7f661a7f07b431633be7b3b6dd1",
     "observed_normal_image_sha256": "be81f1c65e84deb47005e2ddb8e79bbabbeac108c82c0b06832ae4fde6305283",
@@ -101,14 +96,6 @@ EXPECTED_WILD_RELEASE_REFERENCE = {
     "name": "6.6.102-android15-2025-10-AnyKernel3.zip",
     "sha256": "b1e1022f5ededf9ebb30cd8c8f2abb92c8ce264838908aad636ee5c6d1e7ad7c",
     "compiled_config_sha256": "c66e539ca877fcbcacb5023fde636f2b09b9284b82d5cf7d6a0db522f02a4024",
-}
-EXPECTED_KERNELSU_OFFICIAL_SYNC_FIXED = {
-    "repository": "https://github.com/KernelSU-Next/KernelSU-Next.git",
-    "branch": "dev",
-    "version_offset": 30000,
-    "manager_workflow": "build-manager-ci.yml",
-    "manager_run_id": 31454435629,
-    "manager_url": "https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/31454435629",
 }
 class ContractError(RuntimeError):
     pass
@@ -124,6 +111,13 @@ REVIEWED_CURRENT_DOCUMENT_PROJECTION_SHA256 = "fcae34bf12e0cda82dd74e9484e1bd1bb
 # Probe-table entries are not additional GKI requests; POSIX_MQUEUE's extra
 # patch still applies only through 5.10. Preserve the MACVLAN projection ID.
 REVIEWED_746A9E1E_DOCUMENT_PROJECTION_SHA256 = "9dd5839a3498839e622367a49ed722f55a61a2f641023179b5f96c025a60cd74"
+# 8b625e11: optional swap-cap prose/probe; unchanged GKI requests and patches.
+# MEMCG_SWAP guidance is legacy-only. Preserve the MACVLAN projection identity.
+REVIEWED_8B625E11_DOCUMENT_PROJECTION_SHA256 = "bb19e71b5ec970bb00c08901e686e9caedd78254ec27a9e4040422086bd9dec1"
+# 6659b5b5: new mount API probe row documents systemd 259+ userspace
+# fallbacks, credential/ProtectProc limitations and environment propagation.
+# No new GKI requests, syscall policy or patch applicability; retain MACVLAN ID.
+REVIEWED_6659B5B5_DOCUMENT_PROJECTION_SHA256 = "db4b155f66b8a0075795e76543c6f8ec8417c260cdee3264979bf7f6ff0947a0"
 DOCUMENT_HEADING_ALIASES = {
     'Configuring non-GKI kernels (legacy kernels)': 'Configuring Non-GKI Kernels (Legacy Kernels)',
     'Configuring GKI kernels': 'Configuring GKI Kernels',
@@ -219,7 +213,9 @@ def document_projection(raw: bytes) -> dict:
         raise ContractError('DroidSpaces required/optional config groups changed')
     digest = hashlib.sha256('\n'.join(line for line in relevant if line).encode()).hexdigest()
     accepted = ({REVIEWED_MACVLAN_DOCUMENT_PROJECTION_SHA256,
-                 REVIEWED_746A9E1E_DOCUMENT_PROJECTION_SHA256} if groups == MACVLAN_GROUPS else
+                 REVIEWED_746A9E1E_DOCUMENT_PROJECTION_SHA256,
+                 REVIEWED_8B625E11_DOCUMENT_PROJECTION_SHA256,
+                 REVIEWED_6659B5B5_DOCUMENT_PROJECTION_SHA256} if groups == MACVLAN_GROUPS else
                 {REVIEWED_NAT6_DOCUMENT_PROJECTION_SHA256} if groups == NAT6_GROUPS else
                 {REVIEWED_DOCUMENT_PROJECTION_SHA256, REVIEWED_CURRENT_DOCUMENT_PROJECTION_SHA256})
     if digest not in accepted:
@@ -289,6 +285,21 @@ def wild_build_epoch(data: dict, now: datetime | None = None) -> int:
         raise ContractError("Wild patch-level month is malformed") from error
 
 
+def verify_compiled_calibration(data: dict, raw_config: bytes) -> None:
+    """Freeze binds the exact embedded config; pending runs only emit calibration."""
+    try:
+        from . import bakasu_contract
+    except ImportError:
+        import bakasu_contract
+    try:
+        state = bakasu_contract.calibration_state(data)
+    except ValueError as error:
+        raise ContractError(str(error)) from error
+    if (state == 'frozen' and hashlib.sha256(raw_config).hexdigest() !=
+            data['candidate_calibration']['expected_compiled_config_sha256']):
+        raise ContractError('compiled config differs from frozen Baka calibration')
+
+
 def verify_release_config(data: dict, symbols: dict) -> None:
     if (symbols.get("CONFIG_LOCALVERSION") != '"-4k"'
             or data["page_size_kib"] != 4
@@ -356,143 +367,27 @@ def pending_calibration_source(data: dict) -> str:
     return _load_refresh_tool().pending_calibration_source(data)
 
 
-def validate_target(data: dict, refresh_plan: dict | None = None) -> None:
+def validate_target(data: dict, refresh_plan: dict | None = None, *, workspace=None) -> None:
     if not isinstance(data, dict):
         raise ContractError("target schema is malformed")
-    if data.get("build_profile", {}).get("nomount_requested_value") != "y":
-        raise ContractError("Android15 NoMount policy must request y")
-    if "android_userspace" in data:
-        raise ContractError("generic GKI must not declare android_userspace")
-    boundary = {
-        "target": "generic-android-gki-6.6",
-        "version": "android15-6.6",
-        "kmi_generation": 8,
-        "page_size_kib": 4,
-    }
-    if any(data.get(key) != value for key, value in boundary.items()):
-        raise ContractError("Android15/6.6 target boundary identity changed")
-    sublevel = data.get("sublevel")
-    if (not isinstance(sublevel, int) or isinstance(sublevel, bool) or sublevel < 142
-            or data.get("kernel_version") != f"6.6.{sublevel}"):
-        raise ContractError("Android15/6.6 dynamic sublevel identity changed")
-    if (re.fullmatch(r"[0-9a-f]{40}", str(data.get("selected_head_commit", ""))) is None
-            or not isinstance(data.get("source_date_epoch"), int)
-            or data["source_date_epoch"] <= 0
-            or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
-                            str(data.get("source_date_iso8601", ""))) is None):
-        raise ContractError("Android15/6.6 selected source identity is malformed")
-    if data.get("official_toolchain") != EXPECTED_TOOLCHAIN:
-        raise ContractError("official toolchain boundary identity changed")
-    if data.get("build_profile", {}).get("lto_mode") != "full":
-        raise ContractError("Full LTO boundary identity changed")
-    if data.get("build_profile", {}).get("image_payloads") != ["Image"]:
-        raise ContractError("single-Image payload boundary changed")
-    wild_review = {
-        "wild_feature_reference_commit": WILD_FEATURE_REFERENCE_COMMIT,
-        "wild_updates_through_commit": WILD_UPDATES_THROUGH_COMMIT,
-        "wild_updates_through_date": WILD_UPDATES_THROUGH_DATE,
-    }
-    if any(data.get(key) != value for key, value in wild_review.items()):
-        raise ContractError("WildKernels reviewed-through boundary identity changed")
-    if data.get("wild_release_reference") != EXPECTED_WILD_RELEASE_REFERENCE:
-        raise ContractError("WildKernels release reference identity changed")
-    official_sync = data.get("kernelsu_official_sync")
-    if (not isinstance(official_sync, dict)
-            or set(official_sync) != set(EXPECTED_KERNELSU_OFFICIAL_SYNC_FIXED) | {"commit"}
-            or any(official_sync.get(key) != value
-                   for key, value in EXPECTED_KERNELSU_OFFICIAL_SYNC_FIXED.items())
-            or re.fullmatch(r"[0-9a-f]{40}", str(official_sync.get("commit", ""))) is None):
-        raise ContractError("KernelSU official-sync/manager identity changed")
-    if official_sync["commit"] != data.get("dependencies", {}).get("kernelsu_base"):
-        raise ContractError("KernelSU official-sync/base identity diverged")
-    contract = data.get("droidspaces_contract")
-    if not isinstance(contract, dict) or set(contract) != {
-            "source_commit", "document", "kmi_patch", "policy", "config_groups",
-            "source_capabilities", "symbol_mappings"}:
-        raise ContractError("DroidSpaces contract schema identity changed")
-    if contract.get("source_commit") != data.get("dependencies", {}).get("droidspaces"):
-        raise ContractError("DroidSpaces source identity changed")
-    validate_document_identity(contract.get("document"))
-    if contract.get("kmi_patch") != EXPECTED_PATCH:
-        raise ContractError("DroidSpaces KMI patch identity changed")
-    if contract.get("source_capabilities") != EXPECTED_SOURCE_CAPABILITIES:
-        raise ContractError("DroidSpaces source capability identity changed")
-    if contract.get("symbol_mappings") != EXPECTED_SYMBOL_MAPPINGS:
-        raise ContractError("DroidSpaces symbol mapping identity changed")
-
-    policy = contract.get("policy")
-    if not isinstance(policy, dict) or policy.get("requested_value") != "y":
-        raise ContractError("DroidSpaces requests must be built-in y")
-    if policy != EXPECTED_POLICY:
-        raise ContractError("DroidSpaces policy identity changed")
-    groups = contract.get("config_groups")
-    if not isinstance(groups, dict) or set(groups) != set(GROUP_ORDER):
-        raise ContractError("DroidSpaces config group schema changed")
-    seen: set[str] = set()
-    for group in GROUP_ORDER:
-        symbols = groups.get(group)
-        if not isinstance(symbols, list) or not symbols:
-            raise ContractError(f"DroidSpaces {group} group schema is malformed")
-        if any(not isinstance(symbol, str) or re.fullmatch(r"CONFIG_[A-Z0-9_]+", symbol) is None
-               for symbol in symbols):
-            raise ContractError(f"DroidSpaces {group} contains a non-CONFIG_ request")
-        if len(symbols) != len(set(symbols)) or seen.intersection(symbols):
-            raise ContractError("DroidSpaces duplicate config request")
-        if symbols != sorted(symbols):
-            raise ContractError(f"DroidSpaces {group} list is not deterministic")
-        if symbols not in (EXPECTED_GROUPS[group], NAT6_GROUPS[group], MACVLAN_GROUPS[group]):
-            raise ContractError(f"DroidSpaces {group} membership changed")
-        seen.update(symbols)
-    if groups not in (EXPECTED_GROUPS, NAT6_GROUPS, MACVLAN_GROUPS):
-        raise ContractError("DroidSpaces contract membership count changed")
-    mappings = contract["symbol_mappings"]
-    if set(mappings).intersection(seen) or not set(mappings.values()).issubset(seen):
-        raise ContractError("DroidSpaces symbol mapping request boundary changed")
-
-    if data.get("build_identity") != expected_build_identity(data):
-        raise ContractError("canonical build identity diverges from the target boundary")
-    calibration = data.get("candidate_calibration", {})
-    base_calibration_keys = {
-        "expected_compiled_config_sha256", "observed_normal_image_sha256", "source"
-    }
-    if set(calibration) not in {
-        frozenset(base_calibration_keys),
-        frozenset(base_calibration_keys | {"recalibration_request"}),
-        frozenset(base_calibration_keys | {"build_epoch"}),
-    }:
-        raise ContractError("compiled-config calibration schema changed")
-    config_hash = str(calibration.get("expected_compiled_config_sha256", ""))
-    image_hash = str(calibration.get("observed_normal_image_sha256", ""))
-    source = calibration.get("source")
-    if (re.fullmatch(r"[0-9a-f]{64}", config_hash) is None
-            or re.fullmatch(r"[0-9a-f]{64}", image_hash) is None):
-        raise ContractError("compiled-config calibration identity is malformed")
-    recalibration_request = calibration.get("recalibration_request")
-    if recalibration_request is not None:
-        if recalibration_request not in {BUILD_CONTRACT_RECALIBRATION_REQUEST, "android15-6.6-wild-default-identity-v1"}:
-            raise ContractError("build-contract recalibration request is malformed")
-        if (config_hash == ZERO_SHA256 or image_hash == ZERO_SHA256
-                or re.fullmatch(
-                    r"forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}",
-                    str(source),
-                ) is None):
-            raise ContractError("build-contract recalibration request is inconsistent")
-    elif config_hash == ZERO_SHA256:
-        refresh = _load_refresh_tool()
-        pair = refresh.reviewed_nomount(_load_committed_refresh_plan() if refresh_plan is None else refresh_plan)
-        if source != refresh.pending_calibration_source(data, pair) or image_hash != ZERO_SHA256:
-            raise ContractError("pending calibration source identity changed")
-    elif (image_hash == ZERO_SHA256
-          or re.fullmatch(r"forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}", str(source)) is None):
-        raise ContractError("frozen calibration evidence identity is malformed")
-
-    # The moving component tuple is authoritative only when it matches the
-    # immutable, structurally validated reviewed refresh report committed with it.
-    plan = _load_committed_refresh_plan() if refresh_plan is None else refresh_plan
+    if data.get("root_implementation") != "bakasu":
+        raise ContractError("only pinned BakaSU profiles authorize current builds")
     try:
-        _load_refresh_tool().committed_component_contract(plan, data)
-    except (KeyError, TypeError, ValueError, RuntimeError) as error:
-        raise ContractError(f"committed component identity/evidence mismatch: {error}") from error
+        from .bakasu_contract import validate_profile
+    except ImportError:
+        from bakasu_contract import validate_profile
+    try:
+        # Validate native Baka identity and every retained non-root field.
+        validate_profile(data)
+        _load_refresh_tool().validate_config(data)
+        if refresh_plan is not None:
+            refresh = _load_refresh_tool()
+            pair = (refresh.nomount_contract.load_contract(workspace / '.github/config/nomount.json')
+                    if workspace is not None else None)
+            refresh.validate_plan(refresh_plan, data, applied=True, nomount=pair, workspace=workspace)
+        return
+    except (ValueError, KeyError, RuntimeError) as error:
+        raise ContractError(str(error)) from error
 
 
 def contract_requests(data: dict, refresh_plan: dict | None = None) -> list[tuple[str, str, str]]:
@@ -580,7 +475,14 @@ def load_target(path: pathlib.Path, refresh_plan: dict | None = None) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise ContractError(f"unable to read target JSON: {error}") from error
-    validate_target(data, refresh_plan)
+    workspace = path.resolve().parents[2]
+    validate_target(data, refresh_plan, workspace=workspace)
+    try:
+        from .bakasu_contract import workspace_profile
+    except ImportError:
+        from bakasu_contract import workspace_profile
+    if data['kernelsu_identity'] != workspace_profile(workspace, 'android15')['kernelsu_identity']:
+        raise ContractError('target differs from selected BakaSU source')
     return data
 
 

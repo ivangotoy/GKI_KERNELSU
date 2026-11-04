@@ -7,10 +7,11 @@ import pathlib
 import shutil
 import subprocess
 import unittest
+import uuid
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "baseband-guard-contract.py"
-WORK = pathlib.Path(os.environ.get("TMPDIR", REPO / "tests")) / f"bbg-contract-test-{os.getpid()}"
+WORK = pathlib.Path(os.environ.get("TMPDIR", REPO / "tests")) / f"bbg-contract-test-{uuid.uuid4().hex}"
 BOOT_ID = "22222222-2222-2222-2222-222222222222"
 
 SPEC = importlib.util.spec_from_file_location("baseband_guard_contract", TOOL)

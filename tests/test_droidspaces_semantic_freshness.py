@@ -138,6 +138,107 @@ class DroidspacesFreshnessTests(unittest.TestCase):
         with self.assertRaisesRegex(tool.source.ContractError, 'not a forward advance'):
             self.remote(old)
 
+    def test_8b625e11_transition_exact_source_reproof_and_freshness(self):
+        self.document_transition('current_document_0aa20da5', 'current_document_8b625e11')
+
+    def test_6659b5b5_transition_exact_source_reproof_and_freshness(self):
+        self.document_transition('current_document_4344dc5f', 'current_document_6659b5b5')
+
+    def document_transition(self, old_key, new_key):
+        # Exact upstream bytes in an explicitly synthetic Git transport fixture.
+        old_raw = FIXTURE[old_key]['text'].encode()
+        old = self.commit(old_raw, self.pin)
+        self.bind(old, old_raw)
+        raw = FIXTURE[new_key]['text'].encode()
+        live = self.commit(raw, old)
+        self.assertEqual(self.remote(live)['source_commit'], old)
+        component = dict(old=old, new=live, old_tree=self.git('rev-parse', f'{old}^{{tree}}'),
+                         new_tree=self.git('rev-parse', f'{live}^{{tree}}'), url=tool.URL, ref=tool.REF)
+        evidence = tool.source.droidspaces_evidence(self.repository, component)
+        plan = dict(schema_version=2, components={'droidspaces': component}, droidspaces_source_contract=evidence)
+        tool.source.validate_droidspaces_evidence(plan, self.contract, require=True)
+        run = tool.git._run
+        def local(command, **kwargs):
+            return run([self.repository.as_uri() if arg == tool.URL else arg for arg in command], **kwargs)
+        with mock.patch.object(tool.git, '_run', side_effect=local):
+            tool.source.reprove_droidspaces(plan)
+            for key, value in (('blob', 'f'*40), ('sha256', 'f'*64), ('mode', '100755')):
+                bad = copy.deepcopy(plan)
+                bad['droidspaces_source_contract']['new']['document'][key] = value
+                with self.subTest(key=key), self.assertRaisesRegex(tool.source.ContractError, 'exact source proof'):
+                    tool.source.reprove_droidspaces(bad)
+            self.git('update-ref', tool.REF, old)
+            with self.assertRaisesRegex(tool.source.ContractError, 'live ref moved'):
+                tool.source.reprove_droidspaces(plan)
+        self.bind(live, raw)
+        tool.source.validate_droidspaces_evidence(plan, self.contract, require=True, applied=True)
+        for changes in ({'patch': b'changed patch'}, {'patch_mode': '100755'}, {'mode': '100755'},
+                        {'mode': '120000'}, {'missing': True}):
+            with self.subTest(changes=changes), self.assertRaises(tool.source.ContractError):
+                self.remote(self.commit(raw, live, **changes))
+        following = self.commit(raw + b'\n', live)
+        self.assertEqual(self.remote(following)['source_commit'], live)
+        with self.assertRaisesRegex(tool.source.ContractError, 'live ref changed'):
+            self.remote(following, race=True)
+        with self.assertRaisesRegex(tool.source.ContractError, 'not a forward advance'):
+            self.remote(old)
+
+    def test_6659b5b5_apply_postapply_freeze_and_handoff(self):
+        from tests.bakasu_producer_fixture import Android15Fixture
+        from tools import refresh_android15_6_6_components as refresh
+        from tools import bakasu_workflow, bakasu_baseline
+        # Exact document bytes; other producer inputs and compiled evidence are fixtures.
+        old_raw = FIXTURE['current_document_4344dc5f']['text'].encode()
+        old = self.commit(old_raw, self.pin)
+        self.bind(old, old_raw)
+        raw = FIXTURE['current_document_6659b5b5']['text'].encode()
+        live = self.commit(raw, old)
+        component = dict(old=old, new=live, old_tree=self.git('rev-parse', f'{old}^{{tree}}'),
+                         new_tree=self.git('rev-parse', f'{live}^{{tree}}'), url=tool.URL, ref=tool.REF)
+        evidence = tool.source.droidspaces_evidence(self.repository, component)
+        original_blob, reprove, run = tool.source.blob, tool.source.reprove_droidspaces, tool.git._run
+        self.git('update-ref', tool.REF, live)
+        class Harness(Android15Fixture, unittest.TestCase):
+            pass
+        harness = Harness()
+        harness.setUp()
+        self.addCleanup(harness.doCleanups)
+        harness.data['dependencies']['droidspaces'] = old
+        harness.data['droidspaces_contract'].update(copy.deepcopy(self.contract))
+        harness.cfg.write_text(json.dumps(harness.data))
+        plan = harness.discover()
+        plan['components']['droidspaces'].update(component, relation='forward',
+            changed_paths=['M\t' + tool.gki.EXPECTED_DOCUMENT['path']],
+            forward_commit_count=1, reverse_commit_count=0)
+        plan['droidspaces_source_contract'] = evidence
+        def local(command, **kwargs):
+            return run([self.repository.as_uri() if arg == tool.URL else arg for arg in command], **kwargs)
+        fixture_blob = tool.source.blob
+        def scoped_blob(repository, commit, path):
+            return original_blob(self.repository, commit, path) if path.startswith('Documentation/') else fixture_blob(repository, commit, path)
+        with mock.patch.object(tool.source, 'blob', scoped_blob), \
+                mock.patch.object(tool.source, 'reprove_droidspaces', reprove), \
+                mock.patch.object(tool.git, '_run', side_effect=local):
+            refresh.validate_plan(plan, harness.data)
+            self.assertTrue(refresh.apply_plan(harness.cfg, harness.plan_path, plan))
+            pending = json.loads(harness.cfg.read_text())
+            self.assertEqual(pending['droidspaces_contract']['document']['sha256'],
+                             FIXTURE['current_document_6659b5b5']['sha256'])
+            self.assertEqual(pending['droidspaces_contract']['config_groups'],
+                             harness.data['droidspaces_contract']['config_groups'])
+            self.assertEqual(pending['official_toolchain'], harness.data['official_toolchain'])
+            refresh.validate_plan(plan, pending, applied=True)
+            bakasu_baseline.validate_record(harness.root, 'android15-6.6', allow_pending=True)
+            result = harness.calibration(pending)
+            digest = refresh.sha256_bytes(harness.plan_path.read_bytes())
+            approval = harness.plan_path.with_name('android15-6.6-component-refresh-approval.json')
+            refresh.freeze_calibration(harness.cfg, result, harness.plan_path, approval,
+                                       'a'*40, '123', '1', 'fixture', digest)
+            frozen = json.loads(harness.cfg.read_text())
+            refresh.validate_plan(plan, frozen, applied=True)
+            bakasu_workflow.bound_plan(harness.root, frozen, plan['base_repository_commit'], digest, True)
+            bakasu_baseline.validate_record(harness.root, 'android15-6.6', allow_pending=False)
+
     def test_mutations_modes_missing_and_malformed_guide_reject_consumed_path(self):
         for changes, path in [({'patch': b'mutated'}, tool.gki.EXPECTED_PATCH['path']),
                               ({'patch_mode': '100755'}, tool.gki.EXPECTED_PATCH['path']),
@@ -198,7 +299,7 @@ printf 'phase passed: %s\n' "$PHASE"
         env = dict(os.environ, RELEASE_MODE='rolling', PYTHONPATH=str(ROOT), REPO_ROOT=str(self.root), BUILD_ROOT=str(self.root),
                    LOCAL_URL=self.repository.as_uri(), PIN=self.pin,
                    NOMOUNT_CONTRACT=str(self.root / '.github/config/nomount.json'))
-        for key in ('KSUN_COMMIT', 'KSUN_BASE_COMMIT', 'KSUN_TAG_OBJECT', 'SUSFS_COMMIT',
+        for key in ('BAKASU_COMMIT', 'KSUN_COMMIT', 'KSUN_BASE_COMMIT', 'KSUN_TAG_OBJECT', 'SUSFS_COMMIT',
                     'KERNEL_PATCHES_COMMIT', 'ANYKERNEL_COMMIT', 'BBG_COMMIT', 'DROIDSPACES_COMMIT', 'NOMOUNT_COMMIT'):
             env[key] = self.pin
         env.update(KSUN_OFFICIAL_REPOSITORY='official', KSUN_TAG='v1', NOMOUNT_REPOSITORY='nomount', NOMOUNT_SOURCE_REF='refs/heads/main')

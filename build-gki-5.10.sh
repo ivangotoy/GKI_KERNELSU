@@ -12,7 +12,7 @@ readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
 readonly TARGET_VERSION="android12-5.10"
 readonly ANDROID_VERSION="android12"
 readonly KERNEL_VERSION="5.10"
-readonly SUBLEVEL="269"
+readonly SUBLEVEL="272"
 readonly OS_PATCH_LEVEL="lts-head"
 readonly FEATURE_SET="FULL"
 readonly WILDKERNELS_FEATURE_REVIEW_COMMIT="785114abfa66dd8a86aa01a3f61a5942f238f3d7"
@@ -21,36 +21,27 @@ readonly LTO_MODE="full"
 readonly KMI_GENERATION="9"
 readonly SOURCE_MODE="pinned-live-lts-head"
 readonly SOURCE_BRANCH_REF="refs/heads/android12-5.10-lts"
-readonly SELECTED_HEAD_COMMIT="d72835a035c6abebc8128a3850df7bac67eee580"
-readonly SELECTED_KERNEL_VERSION="5.10.269"
+readonly SELECTED_HEAD_COMMIT="8059ae219630120955ce6281668ffa709fd87521"
+readonly SELECTED_KERNEL_VERSION="5.10.272"
 readonly PATCHLEVEL_BASELINE_TAG="android12-5.10-2026-07_r1"
 readonly PATCHLEVEL_BASELINE_TAG_REF="refs/tags/android12-5.10-2026-07_r1"
 readonly PATCHLEVEL_BASELINE_TAG_OBJECT="4a15a046faa686fdb28a2f85de422e670f8f85ff"
 readonly PATCHLEVEL_BASELINE_PEELED_COMMIT="b14525331e0d5d335b037d6ed17d40424ed47b0a"
 readonly MANIFEST_BRANCH="common-android12-5.10-lts"
 readonly MANIFEST_HEAD="f35a23f32bd0f831b07036b5d5e9ac11e715868e"
-readonly RESOLVED_MANIFEST_RELATIVE_PATH=".github/config/manifests/android12-5.10.269-lts-head.xml"
-readonly RESOLVED_MANIFEST_SHA256="d2aecef180f37c88f7313ce1e2c4a8298bb6c00d577f3855dc1da6bf06f1d865"
+readonly RESOLVED_MANIFEST_RELATIVE_PATH=".github/config/manifests/android12-5.10.272-lts-head.xml"
+readonly RESOLVED_MANIFEST_SHA256="4b8dc75f491e8c4d8bfee9fb9a2320e260a6142f1fb3c1843e80992bd5373b27"
 readonly RESOLVED_MANIFEST_PROJECT_COUNT="11"
-readonly KERNELSU_COMMIT="6929c16375c0bf71974bef3d79e48485a8d0d54a"
-readonly KERNELSU_BASE_COMMIT="0a77550cce8118d64528a2e7313e4b855914a452"
-readonly EXPECTED_KERNELSU_VERSION="33342"
-readonly KERNELSU_TAG="v3.4.1"
-readonly KERNELSU_TAG_OBJECT="8f902aeb16033024143ae36cf711df902cf02fae"
-readonly KERNELSU_TAG_COMMIT="8f902aeb16033024143ae36cf711df902cf02fae"
-readonly KERNELSU_OFFICIAL_REPOSITORY="https://github.com/KernelSU-Next/KernelSU-Next.git"
-readonly KERNELSU_OFFICIAL_BRANCH="dev"
-readonly KERNELSU_MANAGER_SOURCE_COMMIT="234f6e040fcbca18b16d2398e1aa225712ec99ad"
-readonly KERNELSU_MANAGER_WORKFLOW="build-manager-ci.yml"
-readonly KERNELSU_MANAGER_RUN_ID="31454435629"
-readonly KERNELSU_MANAGER_URL="https://github.com/KernelSU-Next/KernelSU-Next/actions/runs/31454435629"
-readonly KERNELSU_SETUP_SHA256="bc4f9618deedded6b663d79b5eb72b85fd1e0a125b101201353d7bdbf581aae7"
-readonly SUSFS_COMMIT="82f08351fadb8b19dd6591bd14634d02ad832145"
+readonly KERNELSU_COMMIT="516d3e87fbc986ccefdde2c2765f1700612441a9"
+readonly EXPECTED_KERNELSU_VERSION="35257"
+readonly KERNELSU_TAG="v4.2.0-rc3"
+readonly BAKASU_REPOSITORY="https://github.com/Baka-SU/BakaSU.git"
+readonly SUSFS_COMMIT="b0e474642cf77ee797004a454fa441362723d0ba"
 readonly KERNEL_PATCHES_COMMIT="e837952feeff6a9241211d6363ef0ceee4c51b93"
 readonly ANYKERNEL_COMMIT="e1e9dce98430c5c6f231f7094a8c7f4ecaf50948"
-readonly BASEBAND_GUARD_COMMIT="a54e0dc6cf0aff4dd87fec49644a02d2eb612905"
+readonly BASEBAND_GUARD_COMMIT="028ff7fd509e2104596da7cc1ef8e6ce2a0c9082"
 readonly BASEBAND_GUARD_SETUP_SHA256="73d0474bb46b7e413da8f247af09b139e0d49dd8006d2b64fa9ef04676d630b7"
-readonly DROIDSPACES_COMMIT="b48a01de6b7d5f346f7c5028ac7959ddb3561237"
+readonly DROIDSPACES_COMMIT="6659b5b5f96d7d8dcd86033b5a42a3fcc364bbf9"
 readonly FUSE_BPF_BACKPORT_SOURCE_COMMIT="f5f4199c102aa676998b42abff60d071385c1c0c"
 readonly FUSE_BPF_BACKPORT_5_10_BASE_COMMIT="88b7179fcdb59ade839972bb6042e2b986e7cd57"
 readonly FUSE_BPF_BACKPORT_5_10_TIP_COMMIT="0e2836ce690b97127589efde0178ebc0d6a918e4"
@@ -67,8 +58,8 @@ readonly PAHOLE_TAG="v1.31"
 readonly PAHOLE_TAG_REF="refs/tags/v1.31"
 readonly PAHOLE_TAG_OBJECT="4d202bc8faa53ada367b7ac5f10db9efc62ec898"
 readonly PAHOLE_COMMIT="1f2805b6eef104df3125143c949b391f6122e5b9"
-readonly FIXED_BUILD_DATE="2026-10-06 20:12:34 UTC"
-readonly FIXED_SOURCE_DATE_EPOCH="1791317554"
+readonly FIXED_BUILD_DATE="2026-10-24 11:19:08 UTC"
+readonly FIXED_SOURCE_DATE_EPOCH="1792840748"
 readonly CACHE_DIR="${GKI_KERNEL_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/kernel-5.10}"
 readonly TOOLCHAIN_NAME="zyc-clang-17.0.0-20230725"
 readonly TOOLCHAIN_REPOSITORY_COMMIT="5015c4dc17e5c46277781a21807c0c1a28f7d363"
@@ -81,13 +72,13 @@ readonly TOOLCHAIN_LLD_VERSION="LLD 17.0.0 (compatible with GNU linkers)"
 readonly TOOLCHAIN_CACHE_DIR="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain/zyc17}"
 readonly TOOLCHAIN_ARCHIVE_NAME="Clang-17.0.0-20230725.tar.gz"
 readonly TOOLCHAIN_ARCHIVE_URL="https://github.com/ZyCromerZ/Clang/releases/download/17.0.0-20230725-release/Clang-17.0.0-20230725.tar.gz"
-readonly OUTPUT_NAME="gki-a12-5.10.269.zip"
+readonly OUTPUT_NAME="gki-a12-5.10.272.zip"
 readonly PROVENANCE_NAME="${OUTPUT_NAME%.zip}.provenance.json"
-readonly EXPECTED_KERNEL_RELEASE="5.10.269-android12-Wild"
-readonly CONFIG_HASH_CALIBRATION_SOURCE="forgejo-refresh-run-777-commit-bd810fb914f7bb7beb6210f66414d049df80b000"
+readonly EXPECTED_KERNEL_RELEASE="5.10.272-android12-Wild"
+readonly CONFIG_HASH_CALIBRATION_SOURCE="forgejo-refresh-run-849-commit-3ad3ca508561ab0c7bdf87a4525ccb1c9adc5e96"
 readonly CALIBRATION_SHA256="0000000000000000000000000000000000000000000000000000000000000000"
-readonly EXPECTED_NORMAL_IMAGE_SHA256="834bd7e797a5b5c314254758893559b54056035e5fbebc25365d6a17f58c2559"
-readonly EXPECTED_NORMALIZED_CONFIG_SHA256="0311702843413325557c783403a4eb9fa4a60f338969f463b38a3371b50c039b"
+readonly EXPECTED_NORMAL_IMAGE_SHA256="0f3949eedbaf516d44010644c2486f1cdc4410f1f798bdd75d64f485e245fa81"
+readonly EXPECTED_NORMALIZED_CONFIG_SHA256="e76335cdc2cc4bd3c94c9cc7d96b101f54ccc59db99abb78738c7894f1c7eae5"
 readonly CLEAN_FLAGS_COMMIT_SUBJECT="Wild: Clean Dirty Flag"
 readonly MAX_NETWORK_ATTEMPTS="5"
 readonly NETWORK_RETRY_DELAY="5"
@@ -95,11 +86,11 @@ readonly MAX_SYNC_ATTEMPTS="5"
 readonly INIT_TIMEOUT="5m"
 readonly SYNC_TIMEOUT="15m"
 readonly SYNC_RETRY_DELAY="5"
-readonly HOST_CLANG_SHA256="ea47045f5972b743ec57a6757e80cf3ddc652ee38929947051d9598bb489ff24"
-readonly HOST_CLANGXX_SHA256="fdc52142be6e833aceebde32e8bb40217ae1b499db695dc5571117ad589167f8"
-readonly HOST_LLD_SHA256="c6f5310961879d0fca51441ea0ea9aab3c1bbf59110bbe260d857ca732863f3a"
-readonly HOST_CLANG_VERSION="clang version 23.1.1"
-readonly HOST_LLD_VERSION="LLD 23.1.1 (compatible with GNU linkers)"
+readonly HOST_CLANG_SHA256="b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44"
+readonly HOST_CLANGXX_SHA256="b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44"
+readonly HOST_LLD_SHA256="7f5f9486c8974579a464deaa8b805b1363ad1208d41fe26361f7e32981cdc568"
+readonly HOST_CLANG_VERSION="clang version 23.1.4"
+readonly HOST_LLD_VERSION="LLD 23.1.4 (compatible with GNU linkers)"
 readonly HOST_CC_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang"
 readonly HOST_CXX_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang++"
 
@@ -115,7 +106,7 @@ readonly BBG_CONTRACT_TOOL="${WORKSPACE}/tools/baseband-guard-contract.py"
 readonly NOMOUNT_CONTRACT="${WORKSPACE}/.github/config/nomount.json"
 readonly NOMOUNT_CONTRACT_TOOL="${WORKSPACE}/tools/nomount_contract.py"
 readonly KERNEL_PATCHES_FRESHNESS_TOOL="${WORKSPACE}/tools/kernel_patches_semantic_freshness.py"
-BUILD_DIR="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-5.10.269-lts-head-d72835a-zyc-clang17-fulllto}"
+BUILD_DIR="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-5.10.272-lts-head-8059ae2-zyc-clang17-fulllto}"
 if [[ "${1:-}" == --source-only ]]; then
   [[ "$#" == 2 ]] || { echo 'ERROR: --source-only requires a new disk directory' >&2; exit 1; }
   BUILD_DIR="$2"
@@ -125,7 +116,7 @@ readonly BUILD_DIR
 readonly CLEANUP_BUILD_DIR_ALLOWLIST="$BUILD_DIR"
 if [[ "$SOURCE_ONLY" == 0 ]]; then
 case "$BUILD_DIR" in
-  /*/gki-build-5.10.269-lts-head-d72835a-zyc-clang17-fulllto) ;;
+  /*/gki-build-5.10.272-lts-head-8059ae2-zyc-clang17-fulllto) ;;
   *)
     printf 'ERROR: GKI_BUILD_ROOT must be absolute and retain the canonical build basename\n' >&2
     exit 1
@@ -194,7 +185,6 @@ readonly BUILD_OUT_DIR="${BUILD_DIR}/out"
 readonly DIST_DIR="${BUILD_OUT_DIR}/dist"
 readonly FINAL_CONFIG="${BUILD_OUT_DIR}/common/.config"
 readonly HERMETIC_PAHOLE="${KERNEL_DIR}/build/build-tools/path/linux-x86/pahole"
-readonly KERNELSU_SETUP_SCRIPT="${BUILD_DIR}/kernelsu-setup.sh"
 readonly BASEBAND_GUARD_SETUP_SCRIPT="${BUILD_DIR}/baseband-guard-setup.sh"
 readonly NORMAL_IMAGE="${BUILD_DIR}/Image"
 readonly NORMAL_CONFIG="${BUILD_DIR}/normal.config"
@@ -616,38 +606,6 @@ assert_kernel_patches_freshness() {
   fi
 }
 
-assert_kernelsu_freshness() {
-  local repository="https://github.com/pershoot/KernelSU-Next.git"
-  local integration_ref="refs/heads/dev-susfs"
-  local base_ref="refs/heads/dev"
-  local integration_response base_response live_integration live_base resolved_ref extra
-
-  integration_response="$(retry_network_capture "KernelSU-Next live ref lookup" \
-    timeout "$INIT_TIMEOUT" git ls-remote --refs "$repository" "$integration_ref" < /dev/null)" ||
-    die "KernelSU-Next live ref lookup failed: $integration_ref"
-  [[ -n "$integration_response" && "$integration_response" != *$'\n'* ]] ||
-    die "KernelSU-Next live ref lookup was absent or ambiguous: $integration_ref"
-  read -r live_integration resolved_ref extra <<<"$integration_response"
-  [[ -z "${extra:-}" && "$resolved_ref" == "$integration_ref" &&
-      "$live_integration" =~ ^[0-9a-f]{40}$ ]] ||
-    die "KernelSU-Next live ref response was malformed: $integration_ref"
-
-  base_response="$(retry_network_capture "KernelSU-Next-base live ref lookup" \
-    timeout "$INIT_TIMEOUT" git ls-remote --refs "$repository" "$base_ref" < /dev/null)" ||
-    die "KernelSU-Next-base live ref lookup failed: $base_ref"
-  [[ -n "$base_response" && "$base_response" != *$'\n'* ]] ||
-    die "KernelSU-Next-base live ref lookup was absent or ambiguous: $base_ref"
-  read -r live_base resolved_ref extra <<<"$base_response"
-  [[ -z "${extra:-}" && "$resolved_ref" == "$base_ref" &&
-      "$live_base" =~ ^[0-9a-f]{40}$ ]] ||
-    die "KernelSU-Next-base live ref response was malformed: $base_ref"
-
-  if [[ "$live_integration" != "$KERNELSU_COMMIT" ||
-        "$live_base" != "$KERNELSU_BASE_COMMIT" ]]; then
-    die "KernelSU refs moved; run the component refresh workflow"
-  fi
-}
-
 assert_remote_tag_identity() {
   local label="$1"
   local repository="$2"
@@ -698,13 +656,13 @@ assert_selected_lts_head() {
 assert_source_contract() {
   [[ "$SOURCE_MODE" == "pinned-live-lts-head" &&
       "$SOURCE_BRANCH_REF" == "refs/heads/android12-5.10-lts" &&
-      "$SELECTED_HEAD_COMMIT" == "d72835a035c6abebc8128a3850df7bac67eee580" &&
-      "$SELECTED_KERNEL_VERSION" == "5.10.269" &&
+      "$SELECTED_HEAD_COMMIT" == "8059ae219630120955ce6281668ffa709fd87521" &&
+      "$SELECTED_KERNEL_VERSION" == "5.10.272" &&
       "$KMI_GENERATION" == "9" ]] ||
     die "selected Android 12/5.10 live LTS source identity changed"
   [[ "$MANIFEST_BRANCH" == "common-android12-5.10-lts" &&
       "$MANIFEST_HEAD" == "f35a23f32bd0f831b07036b5d5e9ac11e715868e" &&
-      "$RESOLVED_MANIFEST_SHA256" == "d2aecef180f37c88f7313ce1e2c4a8298bb6c00d577f3855dc1da6bf06f1d865" &&
+      "$RESOLVED_MANIFEST_SHA256" == "4b8dc75f491e8c4d8bfee9fb9a2320e260a6142f1fb3c1843e80992bd5373b27" &&
       "$RESOLVED_MANIFEST_PROJECT_COUNT" == "11" ]] ||
     die "selected Android 12/5.10 resolved manifest identity changed"
   [[ "$PATCHLEVEL_BASELINE_TAG" == "android12-5.10-2026-07_r1" &&
@@ -733,16 +691,10 @@ assert_latest_component_refs() {
   fi
   python3 "$WORKSPACE/tools/nomount_refresh.py" --contract "$NOMOUNT_CONTRACT" ||
     die "NoMount consumed-pair freshness failed at $phase"
-  assert_kernelsu_freshness
-  assert_remote_tag_identity KernelSU-Next-tag https://github.com/pershoot/KernelSU-Next.git \
-    "refs/tags/${KERNELSU_TAG}" "$KERNELSU_TAG_OBJECT" "$KERNELSU_TAG_COMMIT"
-  python3 "$WORKSPACE/tools/kernelsu_official_freshness.py" \
+  python3 "$WORKSPACE/tools/bakasu_contract.py" \
     --workspace "$WORKSPACE" --family android12 --phase "$phase" \
-    --output "$BUILD_DIR/kernelsu-official-freshness.json" ||
-    die "KernelSU official consumed-input freshness failed at $phase"
-  assert_remote_tag_identity KernelSU-Next-official-tag "$KERNELSU_OFFICIAL_REPOSITORY" \
-    "refs/tags/${KERNELSU_TAG}" "$KERNELSU_TAG_OBJECT" "$KERNELSU_TAG_COMMIT"
-  python3 "$WORKSPACE/tools/susfs_patch_contract.py" freshness "$WORKSPACE" >/dev/null
+    --output "$BUILD_DIR/bakasu-pin-integrity.json"
+  assert_remote_ref_head BakaSU "$BAKASU_REPOSITORY" refs/heads/main "$KERNELSU_COMMIT"
   assert_remote_ref_head SUSFS https://gitlab.com/simonpunk/susfs4ksu.git refs/heads/gki-android12-5.10 "$SUSFS_COMMIT"
   assert_kernel_patches_freshness
   assert_remote_ref_head AnyKernel3 https://github.com/WildKernels/AnyKernel3.git refs/heads/gki-2.0 "$ANYKERNEL_COMMIT"
@@ -896,6 +848,9 @@ assert_config_oracle() {
   assert_config_enabled "$config_file" CONFIG_KSU
   assert_config_enabled "$config_file" CONFIG_KSU_SUSFS
   assert_config_enabled "$config_file" CONFIG_KSU_SUSFS_OPEN_REDIRECT
+  if grep -Fqx 'config KSU_SUSFS_PRIORITY_UID_FILTER' "$KERNEL_DIR/BakaSU/kernel/Kconfig"; then
+    assert_config_enabled "$config_file" CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+  fi
   assert_config_enabled "$config_file" CONFIG_BBG
   assert_config_enabled "$config_file" CONFIG_DEBUG_INFO_BTF
   assert_config_enabled "$config_file" CONFIG_CIFS_XATTR
@@ -938,7 +893,7 @@ seed_kernel_source() {
 
   safe_remove_tree "$KERNEL_DIR/out"
   safe_remove_tree "$KERNEL_DIR/common/out"
-  safe_remove_tree "$KERNEL_DIR/KernelSU-Next"
+  safe_remove_tree "$KERNEL_DIR/BakaSU"
   safe_remove_tree "$KERNEL_DIR/Baseband-guard"
   safe_remove_tree "$KERNEL_DIR/Droidspaces-OSS"
   safe_remove_tree "$KERNEL_DIR/susfs4ksu"
@@ -1167,85 +1122,22 @@ apply_kernel_fixes() {
   fi
 }
 
-kernel_su_official_sync_commit() {
-  local repository="$1"
-  local official_url base_commit
-
-  official_url="$(git -C "$repository" remote get-url official)"
-  [[ "$official_url" == "$KERNELSU_OFFICIAL_REPOSITORY" ]] ||
-    die "KernelSU official remote URL changed: $official_url"
-  base_commit="$(git -C "$repository" merge-base HEAD \
-    "refs/remotes/official/${KERNELSU_OFFICIAL_BRANCH}")"
-  git -C "$repository" rev-parse "${base_commit}^{commit}"
-}
-
-kernelsu_setup_once() {
-  (
-    cd "$KERNEL_DIR"
-    bash "$KERNELSU_SETUP_SCRIPT" --cleanup || true
-    bash "$KERNELSU_SETUP_SCRIPT" dev-susfs
-  )
-}
-
 setup_kernelsu() {
-  stage "r7 kernelsu"
-  retry_network "KernelSU setup script download" \
-    curl --fail --location --silent --show-error \
-      "https://raw.githubusercontent.com/pershoot/KernelSU-Next/${KERNELSU_COMMIT}/kernel/setup.sh" \
-      --output "$KERNELSU_SETUP_SCRIPT"
-  verify_file_sha256 "$KERNELSU_SETUP_SCRIPT" "$KERNELSU_SETUP_SHA256"
-  retry_network "KernelSU setup" kernelsu_setup_once
-
-  require_dir "$KERNEL_DIR/KernelSU-Next/.git"
-  fetch_checkout_assert "$KERNEL_DIR/KernelSU-Next" origin \
-    "$KERNELSU_COMMIT" KernelSU-Next
-  assert_symlink_target "$COMMON_DIR/drivers/kernelsu" \
-    "$KERNEL_DIR/KernelSU-Next/kernel" KernelSU-Next
-
-  local repository base_commit commits_count ksu_version ksu_tag tag_ref
-  repository="$KERNEL_DIR/KernelSU-Next"
-  while IFS= read -r tag_ref; do
-    git -C "$repository" update-ref -d "$tag_ref"
-  done < <(git -C "$repository" for-each-ref --format="%(refname)" refs/tags)
-  git -C "$repository" remote remove official 2>/dev/null || true
-  git -C "$repository" remote add official "$KERNELSU_OFFICIAL_REPOSITORY"
-  retry_network "KernelSU official tag commit fetch" git -C "$repository" fetch \
-    --force --no-tags official "$KERNELSU_TAG_COMMIT"
-  git -C "$repository" update-ref "refs/tags/${KERNELSU_TAG}" "$KERNELSU_TAG_COMMIT"
-  retry_network "KernelSU official sync commit fetch" git -C "$repository" fetch \
-    --force --no-tags official "$KERNELSU_BASE_COMMIT"
-  git -C "$repository" update-ref \
-    "refs/remotes/official/${KERNELSU_OFFICIAL_BRANCH}" "$KERNELSU_BASE_COMMIT"
-  base_commit="$(kernel_su_official_sync_commit "$repository")"
-  [[ "$base_commit" == "$KERNELSU_BASE_COMMIT" ]] ||
-    die "KernelSU version base is $base_commit, expected $KERNELSU_BASE_COMMIT"
-  ksu_tag="$(git -C "$repository" describe --tags --abbrev=0 "$base_commit")"
-  [[ "$ksu_tag" == "$KERNELSU_TAG" ]] ||
-    die "KernelSU version tag is $ksu_tag, expected $KERNELSU_TAG"
-  commits_count="$(git -C "$repository" rev-list --count "$base_commit")"
-  ksu_version="$((30000 + commits_count))"
-  [[ "$ksu_version" == "$EXPECTED_KERNELSU_VERSION" ]] ||
-    die "KernelSU version is $ksu_version, expected $EXPECTED_KERNELSU_VERSION"
-
-  local kbuild="${KERNEL_DIR}/KernelSU-Next/kernel/Kbuild"
-  require_file "$kbuild"
-  grep -qxF 'KSU_VERSION_FALLBACK := 1' "$kbuild" ||
-    die "KernelSU version fallback pattern is absent"
-  sed -i \
-    "s/^KSU_VERSION_FALLBACK := 1$/KSU_VERSION_FALLBACK := ${ksu_version}/" \
-    "$kbuild"
-  grep -qxF 'KSU_VERSION_TAG_FALLBACK := v0.0.1' "$kbuild" ||
-    die "KernelSU tag fallback pattern is absent"
-  sed -i \
-    "s/^KSU_VERSION_TAG_FALLBACK := v0.0.1$/KSU_VERSION_TAG_FALLBACK := ${KERNELSU_TAG}/" \
-    "$kbuild"
-  KERNELSU_VERSION="$ksu_version"
-  python3 "$WORKSPACE/tools/kernelsu_kbuild_context.py" adapt \
-    "$BUILD_DIR" "$KERNELSU_COMMIT" "$KERNELSU_VERSION" "$KERNELSU_TAG"
-
-  python3 "$WORKSPACE/tools/selinux_hide_compat.py" --linkage \
-    "$KERNEL_DIR/KernelSU-Next/kernel/feature/selinux_hide.c"
+  stage "BakaSU pinned root integration"
+  [[ ! -e "$COMMON_DIR/drivers/kernelsu" && ! -L "$COMMON_DIR/drivers/kernelsu" ]] ||
+    die "refusing an existing kernelsu integration"
+  clone_exact_repository BakaSU "$KERNEL_DIR/BakaSU" "$BAKASU_REPOSITORY" "$KERNELSU_COMMIT"
+  python3 "$WORKSPACE/tools/bakasu_source.py" --workspace "$WORKSPACE" --family android12 "$KERNEL_DIR/BakaSU" > "$BUILD_DIR/bakasu-source.json"
+  ln -s "$(realpath --relative-to="$COMMON_DIR/drivers" "$KERNEL_DIR/BakaSU/kernel")" "$COMMON_DIR/drivers/kernelsu"
+  local make_entry='obj-$(CONFIG_KSU) += kernelsu/'
+  grep -Fqx "$make_entry" "$COMMON_DIR/drivers/Makefile" ||
+    printf '\n%s\n' "$make_entry" >> "$COMMON_DIR/drivers/Makefile"
+  grep -q 'source "drivers/kernelsu/Kconfig"' "$COMMON_DIR/drivers/Kconfig" ||
+    sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' "$COMMON_DIR/drivers/Kconfig"
+  KERNELSU_VERSION="$EXPECTED_KERNELSU_VERSION"
   set_config CONFIG_KSU y
+  set_config CONFIG_KSU_MULTI_MANAGER_SUPPORT n
+  set_config CONFIG_KSU_TOOLKIT_SUPPORT y
 }
 
 setup_susfs() {
@@ -1254,10 +1146,6 @@ setup_susfs() {
     --branch "gki-${TARGET_VERSION}" --single-branch \
     https://gitlab.com/simonpunk/susfs4ksu.git
   fetch_checkout_assert "$SUSFS_DIR" origin "$SUSFS_COMMIT" SUSFS
-  (
-    cd "$SUSFS_DIR"
-    python3 "$WORKSPACE/tools/susfs_patch_contract.py" apply "$WORKSPACE" "$SUSFS_DIR"
-  )
 
   apply_config_list <<'CONFIGS'
 CONFIG_KSU_SUSFS=y
@@ -1270,6 +1158,7 @@ CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y
 CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
 CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
 CONFIG_KSU_SUSFS_SUS_MAP=y
+CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
 CONFIGS
 
   cp "$SUSFS_DIR"/kernel_patches/fs/* "$COMMON_DIR/fs/"
@@ -1290,7 +1179,7 @@ CONFIGS
   )
   python3 "$WORKSPACE/tools/susfs_statfs_context.py" adapt \
     "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT"
-  python3 "$WORKSPACE/tools/susfs_read_context.py" adapt \
+  python3 "$WORKSPACE/tools/susfs_read_context.py" --workspace "$WORKSPACE" adapt \
     "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT" "$KERNELSU_COMMIT"
   require_file "$COMMON_DIR/fs/susfs.c"
   grep -Fq 'SUSFS_BUILD_IDENTITY=' "$COMMON_DIR/fs/susfs.c" &&
@@ -1431,9 +1320,10 @@ CONFIGS
 
   (
     cd "$COMMON_DIR"
-    apply_patch_required \
+    python3 "$WORKSPACE/tools/android12_bbr_context.py" \
       "$KERNEL_PATCHES_DIR/common/bbrv3/0001-net-tcp-backport-BBRv3-to-android12-5.10.patch" \
-      -p1
+      "$COMMON_DIR/net/ipv4/sysctl_net_ipv4.c" "$BUILD_DIR/android12-bbr-context.patch"
+    apply_patch_required "$BUILD_DIR/android12-bbr-context.patch" -p1
     if ! grep -qF 'int proc_dou8vec_minmax(' include/linux/sysctl.h; then
       apply_patch_required \
         "$KERNEL_PATCHES_DIR/common/bbrv3/sysctl_add_proc_dou8vec_minmax.patch" \
@@ -1486,6 +1376,15 @@ CONFIG_DEVTMPFS=y
 CONFIG_BINFMT_MISC=y
 CONFIG_BINFMT_SCRIPT=y
 CONFIG_BINFMT_ELF=y
+CONFIGS
+
+  # User-requested DroidSpaces optional CPU/process limits (not upstream requirements).
+  apply_config_list <<'CONFIGS'
+CONFIG_CGROUPS=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_FAIR_GROUP_SCHED=y
+CONFIG_CFS_BANDWIDTH=n
+CONFIG_CGROUP_PIDS=n
 CONFIGS
 }
 
@@ -2067,7 +1966,9 @@ run_legacy_build() {
     OUT_DIR="$BUILD_OUT_DIR" \
     LTO="$LTO_MODE" \
     BUILD_CONFIG=common/build.config.gki.aarch64 \
-      bash build/build.sh -j"$(nproc)" \
+      python3 "$WORKSPACE/tools/resource_guard.py" \
+        --report "$BUILD_DIR/resource-guard.json" -- \
+        bash build/build.sh -j"$(nproc)" \
         CC="$BUILD_CC" \
         CXX="$BUILD_CXX" \
         HOSTCC="$HOST_CC_COMMAND" \
@@ -2078,9 +1979,9 @@ run_legacy_build() {
 assert_kernelsu_build_identity() {
   local build_log="$1"
   require_file "$build_log"
-  grep -Fq -- "-- KernelSU-Next version: ${EXPECTED_KERNELSU_VERSION}" "$build_log" ||
+  grep -Fq -- "-- BakaSU version code: ${EXPECTED_KERNELSU_VERSION}" "$build_log" ||
     die "compiler did not emit expected KernelSU version in $build_log"
-  grep -Fq -- "-- KernelSU-Next tag: ${KERNELSU_TAG}" "$build_log" ||
+  grep -Fq -- "-- BakaSU version name: ${KERNELSU_TAG}-${KERNELSU_COMMIT:0:8}" "$build_log" ||
     die "compiler did not emit expected KernelSU tag in $build_log"
 }
 
@@ -2161,7 +2062,7 @@ extract_embedded_kernel_release() {
 assert_dependency_pins() {
   assert_git_head "$KERNEL_PATCHES_DIR" "$KERNEL_PATCHES_COMMIT" kernel_patches
   assert_git_head "$ANYKERNEL_DIR" "$ANYKERNEL_COMMIT" AnyKernel3
-  assert_git_head "$KERNEL_DIR/KernelSU-Next" "$KERNELSU_COMMIT" KernelSU-Next
+  assert_git_head "$KERNEL_DIR/BakaSU" "$KERNELSU_COMMIT" BakaSU
   assert_git_head "$SUSFS_DIR" "$SUSFS_COMMIT" SUSFS
   assert_git_head "$NOMOUNT_DIR" "$NOMOUNT_COMMIT" NoMount
   assert_git_head "$KERNEL_DIR/Baseband-guard" \
@@ -2169,7 +2070,7 @@ assert_dependency_pins() {
   assert_git_head "$DROIDSPACES_DIR" "$DROIDSPACES_COMMIT" Droidspaces-OSS
   assert_git_head "$PAHOLE_SRC_DIR" "$PAHOLE_COMMIT" pahole
   assert_symlink_target "$COMMON_DIR/drivers/kernelsu" \
-    "$KERNEL_DIR/KernelSU-Next/kernel" KernelSU-Next
+    "$KERNEL_DIR/BakaSU/kernel" BakaSU
   assert_symlink_target "$COMMON_DIR/security/baseband-guard" \
     "$KERNEL_DIR/Baseband-guard" Baseband-guard
   python3 "$NOMOUNT_CONTRACT_TOOL" verify-source \
@@ -2181,30 +2082,14 @@ assert_component_identities() {
   local repository base_commit commits_count expected_ksu_version actual_susfs_version
   local actual_bbg_version kbuild
 
-  repository="$KERNEL_DIR/KernelSU-Next"
-  kbuild="${repository}/kernel/Kbuild"
-  base_commit="$(kernel_su_official_sync_commit "$repository")"
-  [[ "$base_commit" == "$KERNELSU_BASE_COMMIT" ]] ||
-    die "KernelSU version base changed after setup"
-  commits_count="$(git -C "$repository" rev-list --count "$base_commit")"
-  expected_ksu_version="$((30000 + commits_count))"
-  [[ "$expected_ksu_version" == "$EXPECTED_KERNELSU_VERSION" ]] ||
-    die "KernelSU derived version changed after setup"
-  [[ "$KERNELSU_VERSION" == "$expected_ksu_version" ]] ||
-    die "KernelSU integrated version code changed after setup"
-  grep -qxF "KSU_VERSION_FALLBACK := ${KERNELSU_VERSION}" "$kbuild" ||
-    die "KernelSU integrated version code is absent from Kbuild"
-  grep -qxF "KSU_VERSION_TAG_FALLBACK := ${KERNELSU_TAG}" "$kbuild" ||
-    die "KernelSU integrated version tag is absent from Kbuild"
-  python3 "$WORKSPACE/tools/kernelsu_kbuild_context.py" verify \
-    "$BUILD_DIR" "$KERNELSU_COMMIT" "$KERNELSU_VERSION" "$KERNELSU_TAG"
+  python3 "$WORKSPACE/tools/bakasu_source.py" --workspace "$WORKSPACE" --family android12 --verify "$KERNEL_DIR/BakaSU"
 
   cmp -s "$SUSFS_DIR/kernel_patches/include/linux/susfs.h" \
     "$COMMON_DIR/include/linux/susfs.h" ||
     die "integrated SUSFS version header differs from pinned source"
   python3 "$WORKSPACE/tools/susfs_statfs_context.py" verify \
     "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT"
-  python3 "$WORKSPACE/tools/susfs_read_context.py" verify \
+  python3 "$WORKSPACE/tools/susfs_read_context.py" --workspace "$WORKSPACE" verify \
     "$BUILD_DIR" "$SUSFS_COMMIT" "$SELECTED_HEAD_COMMIT" "$KERNELSU_COMMIT"
   actual_susfs_version="$(extract_quoted_define \
     "$COMMON_DIR/include/linux/susfs.h" SUSFS_VERSION)"
@@ -2259,7 +2144,9 @@ write_calibration_result() {
   [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] || die "calibration run id is malformed"
   [[ "${GITHUB_RUN_ATTEMPT:-1}" =~ ^[0-9]+$ ]] || die "calibration run attempt is malformed"
 
-  CAL_KERNELSU_FRESHNESS="$BUILD_DIR/kernelsu-official-freshness.json" \
+  BAKASU_WORKSPACE="$WORKSPACE" \
+  CAL_KERNELSU_FRESHNESS="$BUILD_DIR/bakasu-pin-integrity.json" \
+  CAL_BAKASU_SOURCE="$BUILD_DIR/bakasu-source.json" \
   CAL_OUTPUT="$candidate" \
   CAL_PLAN="$plan_file" \
   CAL_EXPECTED_PLAN_SHA256="${GKI_REFRESH_PLAN_SHA256:?}" \
@@ -2283,9 +2170,6 @@ write_calibration_result() {
   CAL_RESOLVED_MANIFEST_PROJECT_COUNT="$RESOLVED_MANIFEST_PROJECT_COUNT" \
   CAL_KERNELSU_VERSION="$KERNELSU_VERSION" \
   CAL_KERNELSU_TAG="$KERNELSU_TAG" \
-  CAL_KERNELSU_TAG_OBJECT="$KERNELSU_TAG_OBJECT" \
-  CAL_KERNELSU_TAG_COMMIT="$KERNELSU_TAG_COMMIT" \
-  CAL_SUSFS_PATCH_CONTRACT="$WORKSPACE/.github/config/susfs-patches.json" \
   CAL_NOMOUNT_CONTRACT="$NOMOUNT_CONTRACT" \
   CAL_HOST_CLANG_SHA256="$HOST_CLANG_SHA256" \
   CAL_HOST_CLANGXX_SHA256="$HOST_CLANGXX_SHA256" \
@@ -2306,6 +2190,12 @@ import os
 import pathlib
 
 output = pathlib.Path(os.environ["CAL_OUTPUT"])
+import sys
+sys.path.insert(0, str(pathlib.Path(os.environ["BAKASU_WORKSPACE"]) / "tools"))
+from bakasu_contract import workspace_profile, patches
+bakasu_identity = workspace_profile(pathlib.Path(os.environ["BAKASU_WORKSPACE"]), "android12")["kernelsu_identity"]
+bakasu_patches = patches(bakasu_identity)
+
 plan_path = pathlib.Path(os.environ["CAL_PLAN"])
 plan_bytes = plan_path.read_bytes()
 plan = json.loads(plan_bytes)
@@ -2322,7 +2212,10 @@ result = {
     "host_contract": host_contract,
     "schema_version": 1,
     "kind": "android12-gki-calibration",
-    "official_kernel_freshness": json.loads(pathlib.Path(os.environ["CAL_KERNELSU_FRESHNESS"]).read_text()),
+    "family": "android12-5.10",
+    "root_implementation": "bakasu",
+    "bakasu_source": json.loads(pathlib.Path(os.environ["CAL_BAKASU_SOURCE"]).read_text()),
+    "root_pin_integrity": json.loads(pathlib.Path(os.environ["CAL_KERNELSU_FRESHNESS"]).read_text()),
     "candidate_repository_commit": os.environ["CAL_REPOSITORY_COMMIT"],
     "base_repository_commit": plan["base_repository_commit"],
     "refresh_plan_sha256": actual_plan_sha256,
@@ -2354,14 +2247,9 @@ result = {
         "sha256": os.environ["CAL_RESOLVED_MANIFEST_SHA256"],
         "project_count": int(os.environ["CAL_RESOLVED_MANIFEST_PROJECT_COUNT"]),
     },
-    "kernelsu": {
-        "version": int(os.environ["CAL_KERNELSU_VERSION"]),
-        "tag": os.environ["CAL_KERNELSU_TAG"],
-        "tag_object": os.environ["CAL_KERNELSU_TAG_OBJECT"],
-        "tag_commit": os.environ["CAL_KERNELSU_TAG_COMMIT"],
-    },
+    "kernelsu": bakasu_identity,
     "nomount": json.load(open(os.environ["CAL_NOMOUNT_CONTRACT"], encoding="utf-8")),
-    "susfs_patches": json.load(open(os.environ["CAL_SUSFS_PATCH_CONTRACT"], encoding="utf-8")),
+    "susfs_patches": bakasu_patches,
     "toolchain": {
         "name": os.environ["CAL_TOOLCHAIN_NAME"],
         "version": os.environ["CAL_TOOLCHAIN_VERSION"],
@@ -2395,7 +2283,7 @@ verify_compiled_outputs() {
   [[ "$normal_release" == "$EXPECTED_KERNEL_RELEASE" ]] ||
     die "normal Image release is $normal_release, expected $EXPECTED_KERNEL_RELEASE"
   assert_component_identities
-  assert_embedded_identity "$NORMAL_IMAGE" KernelSU "$KERNELSU_TAG"
+  assert_embedded_identity "$NORMAL_IMAGE" BakaSU "${KERNELSU_TAG}-${KERNELSU_COMMIT:0:8}"
   assert_embedded_identity "$NORMAL_IMAGE" SUSFS "$SUSFS_VERSION"
   assert_embedded_identity "$NORMAL_IMAGE" Baseband-guard "$BBG_VERSION"
 
@@ -2429,7 +2317,8 @@ package_anykernel() {
   cp "$NORMAL_IMAGE" "$ANYKERNEL_DIR/Image"
   python3 "$WORKSPACE/tools/gki_archive_provenance.py" \
     --family android12 --workspace "$WORKSPACE" --image "$NORMAL_IMAGE" \
-    --kernelsu-freshness "$BUILD_DIR/kernelsu-official-freshness.json" \
+    --source-root "$BUILD_DIR" \
+    --kernelsu-freshness "$BUILD_DIR/bakasu-pin-integrity.json" \
     --output "$ANYKERNEL_DIR/gki-provenance.json"
 
   safe_remove_tree "$ANYKERNEL_DIR/.git"
@@ -2582,9 +2471,7 @@ PY
   PROV_NORMAL_RELEASE="$normal_release" \
   PROV_KERNELSU_VERSION="$KERNELSU_VERSION" \
   PROV_KERNELSU_TAG="$KERNELSU_TAG" \
-  PROV_SELINUX_HIDE_HELPER="$WORKSPACE/tools/selinux_hide_compat.py" \
-  PROV_KERNELSU_SOURCE="$KERNEL_DIR/KernelSU-Next" \
-  PROV_KERNELSU_SETUP_SCRIPT="$KERNELSU_SETUP_SCRIPT" \
+  PROV_KERNELSU_SOURCE="$KERNEL_DIR/BakaSU" \
   PROV_SUSFS_VERSION="$SUSFS_VERSION" \
   PROV_SUSFS_HEADER="$COMMON_DIR/include/linux/susfs.h" \
   PROV_BBG_VERSION="$BBG_VERSION" \
@@ -2630,16 +2517,6 @@ PY
   PROV_WILDKERNELS_FEATURE_REVIEW_COMMIT="$WILDKERNELS_FEATURE_REVIEW_COMMIT" \
   PROV_WILDKERNELS_UPDATES_THROUGH_COMMIT="$WILDKERNELS_UPDATES_THROUGH_COMMIT" \
   PROV_KERNELSU_COMMIT="$KERNELSU_COMMIT" \
-  PROV_KERNELSU_BASE_COMMIT="$KERNELSU_BASE_COMMIT" \
-  PROV_KERNELSU_TAG_OBJECT="$KERNELSU_TAG_OBJECT" \
-  PROV_KERNELSU_TAG_COMMIT="$KERNELSU_TAG_COMMIT" \
-  PROV_KERNELSU_OFFICIAL_REPOSITORY="$KERNELSU_OFFICIAL_REPOSITORY" \
-  PROV_KERNELSU_OFFICIAL_BRANCH="$KERNELSU_OFFICIAL_BRANCH" \
-  PROV_KERNELSU_MANAGER_SOURCE_COMMIT="$KERNELSU_MANAGER_SOURCE_COMMIT" \
-  PROV_KERNELSU_MANAGER_WORKFLOW="$KERNELSU_MANAGER_WORKFLOW" \
-  PROV_KERNELSU_MANAGER_RUN_ID="$KERNELSU_MANAGER_RUN_ID" \
-  PROV_KERNELSU_MANAGER_URL="$KERNELSU_MANAGER_URL" \
-  PROV_SUSFS_PATCH_CONTRACT="$WORKSPACE/.github/config/susfs-patches.json" \
   PROV_SUSFS_COMMIT="$SUSFS_COMMIT" \
   PROV_KERNEL_PATCHES_COMMIT="$KERNEL_PATCHES_COMMIT" \
   PROV_NTSYNC_COMPAT_PATCH="$KERNEL_PATCHES_DIR/common/ntsync/ntsync_compat_android12-5.10.patch" \
@@ -2661,10 +2538,11 @@ PY
   PROV_ANYKERNEL_COMMIT="$ANYKERNEL_COMMIT" \
   PROV_BASEBAND_GUARD_COMMIT="$BASEBAND_GUARD_COMMIT" \
   PROV_DROIDSPACES_COMMIT="$DROIDSPACES_COMMIT" \
-  PROV_KERNELSU_FRESHNESS="$BUILD_DIR/kernelsu-official-freshness.json" \
+  BAKASU_WORKSPACE="$WORKSPACE" \
+  PROV_KERNELSU_FRESHNESS="$BUILD_DIR/bakasu-pin-integrity.json" \
   PROV_SUSFS_READ_CONTEXT="$BUILD_DIR/susfs-read-context.json" \
   PROV_SUSFS_STATFS_CONTEXT="$BUILD_DIR/susfs-statfs-context.json" \
-  PROV_KERNELSU_KBUILD_CONTEXT="$BUILD_DIR/kernelsu-kbuild-context.json" \
+  PROV_BAKASU_SOURCE="$BUILD_DIR/bakasu-source.json" \
   PROV_NOMOUNT_REPOSITORY="$NOMOUNT_REPOSITORY" \
   PROV_NOMOUNT_COMMIT="$NOMOUNT_COMMIT" \
   PROV_NOMOUNT_KERNEL_SOURCE_TREE="$NOMOUNT_KERNEL_SOURCE_TREE" \
@@ -2693,6 +2571,12 @@ compiled_config_inventory = json.loads(
     pathlib.Path(os.environ["PROV_COMPILED_CONFIG_INVENTORY"]).read_text()
 )
 
+import sys
+sys.path.insert(0, str(pathlib.Path(os.environ["BAKASU_WORKSPACE"]) / "tools"))
+from bakasu_contract import workspace_profile, patches
+bakasu_identity = workspace_profile(pathlib.Path(os.environ["BAKASU_WORKSPACE"]), "android12")["kernelsu_identity"]
+bakasu_patches = patches(bakasu_identity)
+
 def file_record(path):
     path = pathlib.Path(path)
     digest = hashlib.sha256()
@@ -2703,33 +2587,6 @@ def file_record(path):
             size += len(block)
     return {"sha256": digest.hexdigest(), "size": size}
 
-def selinux_hide_linkage_identity():
-    import runpy
-    import subprocess
-
-    helper_path = os.environ["PROV_SELINUX_HIDE_HELPER"]
-    helper = runpy.run_path(helper_path)
-    source_root = pathlib.Path(os.environ["PROV_KERNELSU_SOURCE"])
-    relative = "kernel/feature/selinux_hide.c"
-    original = subprocess.check_output([
-        "git", "-C", str(source_root), "show",
-        os.environ["PROV_KERNELSU_COMMIT"] + ":" + relative,
-    ])
-    form, expected = helper["_linkage_text"](original.decode("utf-8"))
-    integrated = (source_root / relative).read_bytes()
-    if integrated != expected.encode("utf-8"):
-        raise SystemExit("selinux_hide linkage integrated source identity mismatch")
-    return {
-        "helper": {"path": "tools/selinux_hide_compat.py", **file_record(helper_path)},
-        "arguments": ["--linkage"],
-        "source_path": relative,
-        "source_form": form,
-        "behavior": {"legacy": "legacy-adapted", "conditional": "conditional-no-op",
-                     "upstream-fixed": "upstream-fixed-no-op",
-                     "legacy-patched": "legacy-already-adapted-no-op"}[form],
-        "original_sha256": hashlib.sha256(original).hexdigest(),
-        "integrated_sha256": hashlib.sha256(integrated).hexdigest(),
-    }
 
 archive_path = pathlib.Path(os.environ["PROV_ARCHIVE"])
 with zipfile.ZipFile(archive_path) as archive:
@@ -2783,11 +2640,12 @@ if refresh_approval_path.exists():
     ):
         raise SystemExit("invalid tracked refresh approval evidence")
 manifest = {
-    "official_kernel_freshness": json.loads(pathlib.Path(os.environ["PROV_KERNELSU_FRESHNESS"]).read_text()),
+    "root_pin_integrity": json.loads(pathlib.Path(os.environ["PROV_KERNELSU_FRESHNESS"]).read_text()),
     "schema_version": 3,
     "repository": {"commit": os.environ["PROV_REPOSITORY_COMMIT"]},
     "compiler_identity": compiled_config_inventory["compiler_identity"],
     "feature_audit": compiled_config_inventory["feature_audit"],
+    "kernelsu_compiled_identity": compiled_config_inventory["kernelsu_identity"],
     "compiler_cache": json.load(open(os.environ["PROV_CCACHE_EVIDENCE"], encoding="utf-8")),
     "selected_linker": {
         "evidence": "pinned build-tool provenance",
@@ -2834,35 +2692,15 @@ manifest = {
             "reviewed_through_commit": os.environ["PROV_WILDKERNELS_UPDATES_THROUGH_COMMIT"],
             "scope": "Android 12/5.10 current WildKernels changes reviewed through e0ecd61219baaa0c3eae821246e31136302fd0dc (2026-10-01); preserved compiler/Full-LTO, device, cache and single-Image exceptions; refreshed artifact/source postconditions and build/runtime evidence remain pending",
         },
-        "KernelSU-Next": {
-            "commit": os.environ["PROV_KERNELSU_COMMIT"],
-            "official_sync": {
-                "repository": os.environ["PROV_KERNELSU_OFFICIAL_REPOSITORY"],
-                "branch": os.environ["PROV_KERNELSU_OFFICIAL_BRANCH"],
-                "commit": os.environ["PROV_KERNELSU_BASE_COMMIT"],
-                "version_code": int(os.environ["PROV_KERNELSU_VERSION"]),
-                "version_tag": os.environ["PROV_KERNELSU_TAG"],
-            },
-            "manager": {
-                "repository": "https://github.com/KernelSU-Next/KernelSU-Next",
-                "workflow": os.environ["PROV_KERNELSU_MANAGER_WORKFLOW"],
-                "run_id": int(os.environ["PROV_KERNELSU_MANAGER_RUN_ID"]),
-                "run_url": os.environ["PROV_KERNELSU_MANAGER_URL"],
-                "source_commit": os.environ["PROV_KERNELSU_MANAGER_SOURCE_COMMIT"],
-            },
-            "version_tag_object": os.environ["PROV_KERNELSU_TAG_OBJECT"],
-            "version_tag_commit": os.environ["PROV_KERNELSU_TAG_COMMIT"],
-            "setup_branch": "dev-susfs",
-            "setup_script": file_record(os.environ["PROV_KERNELSU_SETUP_SCRIPT"]),
-        },
+        "bakasu": {"commit": os.environ["PROV_KERNELSU_COMMIT"], "identity": bakasu_identity},
         "SUSFS": {
             "commit": os.environ["PROV_SUSFS_COMMIT"],
             "setup_branch": "gki-android12-5.10",
         },
-        "susfs_patches": json.load(open(os.environ["PROV_SUSFS_PATCH_CONTRACT"], encoding="utf-8")),
+        "susfs_patches": bakasu_patches,
         "susfs_statfs_context": json.load(open(os.environ["PROV_SUSFS_STATFS_CONTEXT"], encoding="utf-8")),
         "susfs_read_context": json.load(open(os.environ["PROV_SUSFS_READ_CONTEXT"], encoding="utf-8")),
-        "kernelsu_kbuild_context": json.load(open(os.environ["PROV_KERNELSU_KBUILD_CONTEXT"], encoding="utf-8")),
+        "bakasu_source": json.load(open(os.environ["PROV_BAKASU_SOURCE"], encoding="utf-8")),
         "kernel_patches": {"commit": os.environ["PROV_KERNEL_PATCHES_COMMIT"]},
         "AnyKernel3": {
             "commit": os.environ["PROV_ANYKERNEL_COMMIT"],
@@ -2964,14 +2802,10 @@ manifest = {
         },
     ],
     "component_identities": {
-        "KernelSU-Next": {
+        "BakaSU": {
             "integration": "common/drivers/kernelsu symlink to pinned repository",
-            "source_commit": os.environ["PROV_KERNELSU_COMMIT"],
-            "official_sync_commit": os.environ["PROV_KERNELSU_BASE_COMMIT"],
-            "version_code": int(os.environ["PROV_KERNELSU_VERSION"]),
-            "version_tag": os.environ["PROV_KERNELSU_TAG"],
-            "manager_url": os.environ["PROV_KERNELSU_MANAGER_URL"],
-            "selinux_hide_linkage": selinux_hide_linkage_identity(),
+            "identity": bakasu_identity,
+            "source_transformation": json.load(open(os.environ["PROV_BAKASU_SOURCE"])),
         },
         "SUSFS": {
             "integration": "version header copied from pinned repository",
@@ -3080,9 +2914,9 @@ main() {
     verify_file_sha256 "$PINNED_MANIFEST" "$RESOLVED_MANIFEST_SHA256"
     python3 "$WORKSPACE/tools/refresh_source_contract.py" prepare "$PINNED_MANIFEST" "$BUILD_DIR"
     export TMPDIR="$BUILD_DIR/tmp" PYTHONPYCACHEPREFIX="$BUILD_DIR/pycache"
-    python3 "$WORKSPACE/tools/kernelsu_official_freshness.py" \
+    python3 "$WORKSPACE/tools/bakasu_contract.py" \
       --workspace "$WORKSPACE" --family android12 --phase pre_build \
-      --output "$BUILD_DIR/kernelsu-official-freshness.json"
+      --output "$BUILD_DIR/bakasu-pin-integrity.json"
     load_nomount_contract
     clone_exact_repository kernel_patches "$KERNEL_PATCHES_DIR" \
       https://github.com/WildKernels/kernel_patches.git "$KERNEL_PATCHES_COMMIT"
@@ -3177,9 +3011,8 @@ main() {
   if [[ "$SOURCE_ONLY" == 1 ]]; then
     prepare_experimental_source_config
     prepare_legacy_source_config
-    python3 "$WORKSPACE/tools/kernelsu_kbuild_context.py" preflight \
-      "$BUILD_DIR" "$KERNELSU_COMMIT" "$KERNELSU_VERSION" "$KERNELSU_TAG"
-    python3 "$WORKSPACE/tools/refresh_source_contract.py" finish "$PINNED_MANIFEST" "$BUILD_DIR"
+    python3 "$WORKSPACE/tools/bakasu_source.py" --workspace "$WORKSPACE" --family android12 --verify "$KERNEL_DIR/BakaSU"
+    python3 "$WORKSPACE/tools/refresh_source_contract.py" --workspace "$WORKSPACE" --family android12 finish "$PINNED_MANIFEST" "$BUILD_DIR"
     return
   fi
   prepare_experimental_toolchain

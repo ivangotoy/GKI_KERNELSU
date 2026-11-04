@@ -11,9 +11,9 @@ import unittest
 import zipfile
 
 from tests import _disk_scratch
-from tests.official_freshness_fixture import evidence
+from tests.bakasu_source_fixture import prepare_selected
 from tests.test_source_integration import adapter_fixture
-from tools import kernelsu_official_freshness as official
+from tools import bakasu_contract as official
 from tools import gki_6_6_contract as android15
 from tools import refresh_android12_components as android12
 from tools import refresh_android15_6_6_components as refresh15
@@ -61,6 +61,8 @@ class PublicPackagingTests(unittest.TestCase):
                         profile['sublevel'] = int(future_version.rsplit('.', 1)[1])
                         profile['build_identity'] = refresh15.derived_build_identity(profile)
                     report = json.loads((ROOT / 'reproducibility/android15-6.6-component-refresh.json').read_text())
+                    report.pop('source_transition', None)
+                    report['policy']['selected_source'] = 'pinned-live-lts-head-fail-if-branch-advances'
                     report['selected_source'] = refresh15.selected_source_identity(profile)
                     report['resolved_manifest'] = profile['resolved_manifest']
                     (workspace / 'reproducibility/android15-6.6-component-refresh.json').write_text(json.dumps(report))
@@ -79,11 +81,10 @@ class PublicPackagingTests(unittest.TestCase):
                 image.write_bytes((tree / 'Image').read_bytes())
                 build = scratch / 'build'
                 build.mkdir()
-                proof = evidence(*official.workspace_tuple(workspace, family))
-                (build / 'kernelsu-official-freshness.json').write_text(json.dumps(
-                    {phase: proof for phase in ('pre_build', 'post_compile', 'pre_package')}))
                 if family == 'android15':
                     raw, original, adapter = adapter_fixture(build, current=True)
+                    shutil.rmtree(build / 'kernel/BakaSU')
+                prepare_selected(build, workspace, family)
                 # Substitute only pinned Git blob reads and HEAD; validation remains real.
                 bin_dir = scratch / 'bin'
                 bin_dir.mkdir()
@@ -106,7 +107,7 @@ class PublicPackagingTests(unittest.TestCase):
                                'safe_remove_tree(){ rm -rf -- "$1"; }; die(){ echo "$*" >&2; exit 1; };\n'
                                'package_anykernel(){\n' + body + '\n}\npackage_anykernel\n')
                 else:
-                    command = script.split('export OUTPUT_ZIP SOURCE_DATE_EPOCH\n', 1)[1].split('\ncd "$REPO_ROOT"', 1)[0]
+                    command = script[script.index('python3 "$REPO_ROOT/tools/gki_archive_provenance.py"'):].split('\ncd "$REPO_ROOT"', 1)[0]
                 result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command], env=env,
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)

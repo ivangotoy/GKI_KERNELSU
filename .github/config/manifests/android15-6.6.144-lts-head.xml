@@ -10,7 +10,7 @@
     <linkfile src="kleaf/bzlmod/bazel.MODULE.bazel" dest="MODULE.bazel"/>
     <linkfile src="kleaf/bzlmod/bazel.WORKSPACE.bzlmod" dest="WORKSPACE.bzlmod"/>
   </project>
-  <project name="kernel/common" path="common" revision="712c2cd5cdc1c35470b3142e46622c0a8decc7c4" upstream="android15-6.6-lts" dest-branch="android15-6.6-lts"/>
+  <project name="kernel/common" path="common" revision="8454d10d24f3d282d8d07ae89ae6efb5a7d67f87" upstream="android15-6.6-lts" dest-branch="android15-6.6-lts"/>
   <project name="kernel/common-modules/virtual-device" path="common-modules/virtual-device" revision="211d96f861e1d6061ecb6bbe6e289ce8bf144290" upstream="android15-6.6" dest-branch="android15-6.6"/>
   <project name="kernel/configs" revision="7de932a4b942d7e7677b0116a2e257e050163bb9" upstream="main-kernel-build-2024" dest-branch="main-kernel-build-2024"/>
   <project name="kernel/prebuilts/build-tools" path="prebuilts/kernel-build-tools" revision="b46264b70e3cdf70d08c9ae2df6ea3002b242ebc" upstream="main-kernel-build-2024" dest-branch="main-kernel-build-2024" groups="ddk" clone-depth="1"/>

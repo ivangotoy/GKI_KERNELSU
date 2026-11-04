@@ -1,0 +1,13 @@
+{
+  "commit": "896e8981e0ed76ec14d1dcb39ab793438b304886",
+  "provenance": "Exact files from controller-supplied bakasu-upstream-evidence; source integrity retained in worker-6yzytaau checkpoint. No build or calibration evidence.",
+  "hashes": {
+    "kernel/Kbuild": "fd8b74ba56e63b9295f85794c254495b2cd99873a614c8542b27db94f0826b79",
+    "kernel/tools/susfs_compat.mk": "25eb93fe03d155f5cb19f1de8a4e291d88f0016ff0f7e53b558f63fae1a9e2a7",
+    "kernel/runtime/ksud_integration.c": "87987c82240ab17c5348f04ca565c84b22ed47745dae24358a4b8c251270504e",
+    "kernel/runtime/ksud.h": "5707e75ec2c61c4b156d9c83c57fe2c7a4bf5ed890fe94a476cad21570469942",
+    "kernel/feature/selinux_hide.c": "e4299d4db52b3e761413928d733076dc497104cee0cd5ab27e165364cd773c5c",
+    "kernel/selinux/rules.c": "d599f97877dcff4a59201ca32dd9f765f734823d043b9569504f6eb66397b2e5",
+    "kernel/include/ksu.h": "94a3745ba0d155400666035c54e587e3dfb49cf8956695a6600ec390db745bea"
+  }
+}

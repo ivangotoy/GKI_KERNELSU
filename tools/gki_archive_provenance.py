@@ -9,11 +9,14 @@ import pathlib
 import subprocess
 
 try:
-    from . import kernelsu_official_freshness as official_freshness
+    from . import bakasu_contract
+except ImportError:
+    import bakasu_contract
+
+try:
     from . import refresh_android12_components as android12
     from . import gki_6_6_contract as android15
 except ImportError:
-    import kernelsu_official_freshness as official_freshness
     import refresh_android12_components as android12
     import gki_6_6_contract as android15
 
@@ -52,24 +55,27 @@ def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path, source
             )},
             "components": {name: value(name) for name in (
                 "KERNEL_PATCHES_COMMIT", "ANYKERNEL_COMMIT", "KERNELSU_COMMIT",
-                "KERNELSU_BASE_COMMIT", "SUSFS_COMMIT", "BASEBAND_GUARD_COMMIT", "DROIDSPACES_COMMIT",
+                "SUSFS_COMMIT", "BASEBAND_GUARD_COMMIT", "DROIDSPACES_COMMIT",
             )},
         }
     else:
         raise ValueError("unsupported Android family")
     phases = None
+    profile = bakasu_contract.workspace_profile(workspace, family)
+    baka = True
+    identity["kernelsu_identity"] = profile["kernelsu_identity"]
     if kernelsu_freshness is not None:
         phases = json.loads(kernelsu_freshness.read_text())
-        official_freshness.validate_phases(phases, *official_freshness.workspace_tuple(workspace, family),
-                                          workspace=workspace, family=family,
-                                          expected_commit=None)
+        bakasu_contract.validate_artifact_phases(phases, workspace, family,
+                                                 expected_commit=None)
     digest = hashlib.sha256()
     with image.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return {
         **({"susfs_source_context": source_context} if family == "android15" else {}),
-        **({official_freshness.FIELD: phases} if phases is not None else {}),
+        **({"root_pin_integrity": phases} if phases is not None else {}),
+        **({"bakasu_source": bakasu_contract.load_source_evidence(source_root, source=bakasu_contract.selected_source(workspace, family), family=family)} if baka else {}),
         "schema_version": 1,
         "kind": "gki-archive-provenance",
         "family": family,
@@ -80,7 +86,8 @@ def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path, source
         "identity": identity,
         "payload": {"name": "Image", "size": image.stat().st_size, "sha256": digest.hexdigest()},
         "nomount": json.loads((workspace / ".github/config/nomount.json").read_text()),
-        "susfs_patches": json.loads((workspace / ".github/config/susfs-patches.json").read_text()),
+        "susfs_patches": (bakasu_contract.patches(profile["kernelsu_identity"]) if baka else
+                          json.loads((workspace / ".github/config/susfs-patches.json").read_text())),
         "runtime_validation": "not established by this build",
         "archive_hash_policy": "The external provenance records the final ZIP hash to avoid self-reference.",
     }

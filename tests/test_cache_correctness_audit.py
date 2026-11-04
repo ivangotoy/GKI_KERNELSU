@@ -8,8 +8,6 @@ import shutil
 import unittest
 import zipfile
 
-from tools import nomount_contract
-
 REPO = pathlib.Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "cache-correctness-audit.py"
 WORK = pathlib.Path(os.environ.get("TMPDIR", REPO / "tests")) / f"cache-correctness-test-{os.getpid()}"
@@ -39,12 +37,15 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
         provenance = WORK / f"provenance{suffix}.json"
         package = WORK / f"kernel{suffix}.zip"
         selected = {"CONFIG_NOMOUNT": "y", "CONFIG_KSU": "y", "CONFIG_KSU_SUSFS": "y", "CONFIG_BBG": "y", "CONFIG_DEFAULT_TCP_CONG": '"bbr3"'}
+        selected.update(CONFIG_KSU_MULTI_MANAGER_SUPPORT="n", CONFIG_KSU_TOOLKIT_SUPPORT="y")
         feature_symbols = {"CONFIG_PSTORE": "y", "CONFIG_PSTORE_RAM": "y", "CONFIG_ZRAM": "y"}
         nomount = json.loads((REPO / ".github/config/nomount.json").read_text())
         susfs = json.loads((REPO / ".github/config/susfs-patches.json").read_text())
         requested = "n" if family == "a15" else "y"
         selected["CONFIG_NOMOUNT"] = requested
         compiled.write_text(json.dumps({
+            "kernelsu_identity": {"source": audit_tool.bakasu_contract.identity(),
+                                  "compiled_full_version": audit_tool.bakasu_contract.identity()["full_version"]},
             **({"nomount_requested_value": requested} if family == "a15" else {}),
             "config_sha256": "a" * 64,
             "selected_symbols": selected,
@@ -75,7 +76,7 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
             "normal_image_sha256": "5" * 64,
             "build_identity": {"kernel_release": "6.6.142-android15-Wild" if family == "a15" else "5.10.269-android12-Wild"},
             "dependencies": {
-                "kernelsu_next": "e" * 40,
+                "bakasu": audit_tool.bakasu_contract.identity()["commit"],
                 "susfs": "f" * 40,
                 "baseband_guard": "1" * 40,
                 "nomount": nomount,
@@ -139,7 +140,8 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
         snapshot = self.snapshot()
         self.assertEqual(snapshot["compiled_config"]["config_sha256"], "a" * 64)
         self.assertEqual(snapshot["compiled_config"]["compiler_identity"]["android_revision"], "r510928")
-        self.assertEqual(snapshot["provenance"]["dependencies"]["kernelsu_next"], "e" * 40)
+        self.assertEqual(snapshot["provenance"]["dependencies"]["bakasu"],
+                         audit_tool.bakasu_contract.identity()["commit"])
         self.assertEqual(snapshot["provenance"]["image_sha256"], "5" * 64)
         self.assertEqual(set(snapshot["package"]["entries"]), {"Image", "anykernel.sh"})
         audit_tool.compare_snapshots(snapshot, copy.deepcopy(snapshot))
@@ -272,7 +274,7 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
     def test_shared_nomount_snapshot_is_accepted_and_old_or_mismatched_identity_rejected(self):
         identity = json.loads((REPO / ".github/config/nomount.json").read_text())
         self.assertEqual(audit_tool._validate_nomount(identity), identity)
-        old = copy.deepcopy(nomount_contract.LEGACY_CONTRACT)
+        old = copy.deepcopy(audit_tool.nomount_contract.LEGACY_CONTRACT)
         for candidate in (old, {**identity, "module_asset_sha256": "a" * 64},
                           {**identity, "module_build": {**identity["module_build"], "head_sha": "f" * 40}}):
             with self.subTest(candidate=candidate), self.assertRaises(audit_tool.AuditError):
@@ -284,18 +286,18 @@ class CacheCorrectnessAuditTests(unittest.TestCase):
 
     def test_arbitrary_nested_compiled_values_are_rejected(self):
         mutations = (
-            ("selected_symbols", []),
-            ("compiler_identity", {"producer": "anything"}),
-            ("feature_audit", {"pstore": {"runtime_state": "sure"}}),
-            ("nomount_identity", {"commit": "c" * 40}),
-            ("susfs_patches", {"commit": "c" * 40}),
-            ("wild_full_contract", {"status": "trust-me"}),
+            ("selected_symbols", [], "selected_symbols"),
+            ("compiler_identity", {"producer": "anything"}, "compiler_identity"),
+            ("feature_audit", {"pstore": {"runtime_state": "sure"}}, "feature_audit"),
+            ("nomount_identity", {"commit": "c" * 40}, "nomount_identity"),
+            ("susfs_patches", {"commit": "c" * 40}, "cache snapshot BakaSU root identity malformed"),
+            ("wild_full_contract", {"status": "trust-me"}, "wild_full_contract"),
         )
-        for field, value in mutations:
+        for field, value, diagnostic in mutations:
             with self.subTest(field=field):
                 snapshot = self.snapshot()
                 snapshot["compiled_config"][field] = value
-                with self.assertRaisesRegex(audit_tool.AuditError, field):
+                with self.assertRaisesRegex(audit_tool.AuditError, diagnostic):
                     audit_tool.compare_snapshots(snapshot, copy.deepcopy(snapshot))
 
     def test_invalid_provenance_identity_and_extra_key_are_rejected(self):

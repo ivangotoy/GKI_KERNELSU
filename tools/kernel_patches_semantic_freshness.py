@@ -23,6 +23,11 @@ MIGRATED_SUSFS_PATHS = (
     "pershoot/susfs4ksu/0001-pershoot-Allow-core-to-be-built-with-no-features.patch",
     "pershoot/susfs4ksu/0002-pershoot-Implement-SuSFS-and-Toolkit-coexistence.patch",
 )
+# Historical deleted bytes, not authority to apply auxiliary patches to Baka.
+MIGRATED_SUSFS_PATCH_IDS = (
+    "463892f402ea5c4d1252300f464bcc664f3526e0",
+    "8efc2020026f96be2be28330d14d8f9f2ecfc826",
+)
 TARGETS = ("android12-5.10", "android15-6.6")
 NETWORK_ATTEMPTS = 5
 
@@ -184,7 +189,7 @@ def assert_semantically_current(
     ).splitlines()
     migrated = changed_paths == sorted([SEMANTIC_CHANGED_PATH, *MIGRATED_SUSFS_PATHS])
     if migrated:
-        # The deleted files have an independently source-bound replacement.
+        # Baka uses no auxiliary patches; retain exact deleted-byte evidence.
         # Prove both deletion semantics and the remaining consumed blob set.
         try:
             from . import susfs_patch_contract
@@ -198,7 +203,7 @@ def assert_semantically_current(
             raw = _run(["git", f"--git-dir={repository}", "show", f"{SEMANTIC_PARENT}:{path}"]).stdout
             patch_id = subprocess.run(["git", "patch-id", "--stable"], input=raw,
                                       capture_output=True, check=True).stdout.decode().split()[0]
-            if patch_id != susfs_patch_contract.PATCH_IDS[index]:
+            if patch_id != MIGRATED_SUSFS_PATCH_IDS[index]:
                 raise SemanticFreshnessError("removed SUSFS patch semantic identity changed")
     elif _raw_commit_parents(repository, live) != [SEMANTIC_PARENT]:
         raise SemanticFreshnessError(

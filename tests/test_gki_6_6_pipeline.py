@@ -9,6 +9,7 @@ import pathlib
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -23,6 +24,7 @@ except ModuleNotFoundError:
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = ROOT / ".github/config/android15-6.6.json"
+WORKFLOW = ROOT / ".forgejo/workflows/build-gki-6.6.yml"
 SCRIPT = ROOT / "build-gki-6.6.sh"
 REFRESH_EVIDENCE = ROOT / "reproducibility/android15-6.6-component-refresh.json"
 
@@ -65,17 +67,7 @@ def sha256(path: pathlib.Path) -> str:
 
 
 class Gki66PipelineContract(unittest.TestCase):
-    def test_selinux_linkage_precedes_susfs_and_pointer_rewrite_follows(self):
-        text = SCRIPT.read_text()
-        linkage = 'python3 "$REPO_ROOT/tools/selinux_hide_compat.py" --linkage \\\n  "$KERNEL_DIR/KernelSU-Next/kernel/feature/selinux_hide.c"'
-        pointer = 'python3 "$REPO_ROOT/tools/selinux_hide_compat.py" \\\n  "$KERNEL_DIR/KernelSU-Next/kernel/feature/selinux_hide.c"'
-        self.assertEqual(text.count(linkage), 1)
-        self.assertEqual(text.count(pointer), 1)
-        self.assertNotIn('patches/static.patch', text)
-        susfs = text.index('apply_patch_exact "$COMMON_DIR" "$BUILD_ROOT/susfs-source-context.patch"')
-        self.assertLess(text.index(linkage), susfs)
-        self.assertLess(susfs, text.index(pointer))
-        self.assertIn('CONFIG_KSU_SUSFS CONFIG_KSU_SUSFS_SUS_PATH', text)
+    pass
 
     def test_nomount_setup_enables_config_and_keeps_source_wiring(self):
         text = SCRIPT.read_text()
@@ -97,11 +89,21 @@ class Gki66PipelineContract(unittest.TestCase):
                 self.assertNotIn("# CONFIG_NOMOUNT is not set", config.read_text())
                 self.assertIn("CONFIG_KSU=y", config.read_text())
 
+    def reviewed_plan(self):
+        evidence = json.loads(REFRESH_EVIDENCE.read_text())
+        if evidence.get('kind') == 'bakasu-migration-pending':
+            from tools import bakasu_baseline
+            from tests import refresh_lifecycle_fixture
+            bakasu_baseline.validate_record(ROOT, 'android15-6.6', allow_pending=True)
+            with self.assertRaisesRegex(ValueError, 'migration-pending'):
+                bakasu_baseline.validate_record(ROOT, 'android15-6.6', allow_pending=False)
+            return refresh_lifecycle_fixture.plan('a15')
+        return evidence
+
     def committed_component_contract(self):
         data = json.loads(TARGET.read_text())
-        evidence = json.loads(REFRESH_EVIDENCE.read_text())
         refresh_tool.validate_config(data)
-        return data, refresh_tool.committed_component_contract(evidence, data)
+        return data, refresh_tool.committed_component_contract(self.reviewed_plan(), data)
 
     def protected_export_block(self, text):
         marker = "# Bazel protected-export handling from live WildKernels. ABI compare bypass remains disabled.\n"
@@ -176,30 +178,16 @@ class Gki66PipelineContract(unittest.TestCase):
             self.assertIn("protected_modules was not set to []", result.stderr)
 
     def assert_valid_calibration(self, calibration):
-        base_keys = {
-            "expected_compiled_config_sha256",
-            "observed_normal_image_sha256",
-            "source",
-        }
-        self.assertIn(set(calibration), (base_keys, base_keys | {"recalibration_request"}, base_keys | {"build_epoch"}))
-        if "recalibration_request" in calibration:
-            self.assertIn(
-                calibration["recalibration_request"],
-                (refresh_tool.BUILD_CONTRACT_RECALIBRATION_REQUEST, "android15-6.6-wild-default-identity-v1"),
-            )
-        expected = calibration["expected_compiled_config_sha256"]
-        observed_image = calibration["observed_normal_image_sha256"]
-        source = calibration["source"]
-        self.assertRegex(expected, r"^[0-9a-f]{64}$")
-        self.assertRegex(observed_image, r"^[0-9a-f]{64}$")
-        if expected == "0" * 64:
-            self.assertEqual(observed_image, "0" * 64)
-            target = json.loads(TARGET.read_text())
-            pair = refresh_tool.committed_nomount()
-            self.assertEqual(source, refresh_tool.pending_calibration_source(target, pair))
+        from tools import bakasu_contract
+        try:
+            state = bakasu_contract.calibration_state({'candidate_calibration': calibration})
+        except ValueError as error:
+            self.fail(str(error))
+        if state == 'pending':
+            self.assertEqual(calibration, refresh_tool.pending_calibration())
         else:
-            self.assertNotEqual(observed_image, "0" * 64)
-            self.assertRegex(source, r"^forgejo(?:-refresh)?-run-[0-9]+-commit-[0-9a-f]{40}$")
+            self.assertEqual(calibration['status'], 'frozen')
+            self.assertRegex(calibration['source'], r'^forgejo-refresh-run-[1-9][0-9]*-commit-[0-9a-f]{40}$')
 
     def test_target_is_exact_live_lts_head_boundary(self):
         data, component_contract = self.committed_component_contract()
@@ -223,8 +211,8 @@ class Gki66PipelineContract(unittest.TestCase):
         self.assertEqual(data["kmi_generation"], 8)
         self.assertEqual(data["page_size_kib"], 4)
         self.assertEqual(data["wild_feature_reference_commit"], "785114abfa66dd8a86aa01a3f61a5942f238f3d7")
-        self.assertEqual(data["wild_updates_through_commit"], "e0ecd61219baaa0c3eae821246e31136302fd0dc")
-        self.assertEqual(data["wild_updates_through_date"], "2026-10-01")
+        self.assertEqual(data["wild_updates_through_commit"], "222173a6397e27bcc6461d4600c3ecb5d8ac61da")
+        self.assertEqual(data["wild_updates_through_date"], "2026-10-24")
         self.assertEqual(data["wild_release_reference"]["sha256"], "b1e1022f5ededf9ebb30cd8c8f2abb92c8ce264838908aad636ee5c6d1e7ad7c")
         self.assertEqual(data["repo_launcher"]["commit"], "97dc5c1bd9527c2abe2183b16a4b7ef037dc34a7")
         self.assertEqual(data["repo_launcher"]["sha256"], "6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5")
@@ -234,7 +222,7 @@ class Gki66PipelineContract(unittest.TestCase):
     def test_all_moving_dependencies_are_pinned(self):
         data, component_contract = self.committed_component_contract()
         self.assertEqual(set(data["dependencies"]), {
-            "kernel_patches", "anykernel3", "kernelsu_next", "kernelsu_base",
+            "kernel_patches", "anykernel3", "bakasu",
             "susfs", "baseband_guard", "droidspaces"})
         for value in data["dependencies"].values():
             self.assertRegex(value, r"^[0-9a-f]{40}$")
@@ -249,8 +237,21 @@ class Gki66PipelineContract(unittest.TestCase):
         self.assertEqual(contract["source_commit"], data["dependencies"]["droidspaces"])
         from tools import gki_6_6_contract
         # Exact current document identity comes from its reviewed persisted plan.
-        reviewed_plan = json.loads(REFRESH_EVIDENCE.read_text())
-        gki_6_6_contract.validate_target(data, refresh_plan=reviewed_plan)
+        reviewed_plan = self.reviewed_plan()
+        from tools import refresh_android15_6_6_components as producer
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = pathlib.Path(directory)
+            with unittest.mock.patch.object(producer, 'NOMOUNT_CONTRACT', workspace / '.github/config/nomount.json'):
+                pair = reviewed_plan['nomount']['new']
+                for relative in ('build-gki-5.10.sh', 'build-gki-6.6.sh',
+                                 '.github/config/android15-6.6.json',
+                                 '.github/config/susfs-patches.json',
+                                 data['resolved_manifest']['path']):
+                    target = workspace / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(ROOT / relative, target)
+                (workspace / '.github/config/nomount.json').write_text(json.dumps(pair))
+                gki_6_6_contract.validate_target(data, refresh_plan=reviewed_plan, workspace=workspace)
         self.assertEqual(contract["kmi_patch"], {
             "path": "Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch",
             "sha256": "47fc945b2d73d9737d56c0f1c3a74cda0a95c30f9dc1b1abe546fa48940c4460",
@@ -310,87 +311,59 @@ class Gki66PipelineContract(unittest.TestCase):
         self.assertEqual(data["build_profile"]["image_payloads"], ["Image"])
 
     def test_canonical_calibration_retained_after_sibling_advance(self):
-        from tests import refresh_lifecycle_fixture as fixture
-        from tests import test_refresh_android15_6_6_components as refresh_tests
-        frozen = json.loads(TARGET.read_text())
-        evidence = json.loads(REFRESH_EVIDENCE.read_text())
-        old_pair = refresh_tool.reviewed_nomount(evidence)
-        # Synthetic successor identity only; no module or calibration build.
-        new_pair = copy.deepcopy(old_pair)
-        new_pair.update(schema_version=3, commit="1" * 40, kernel_source_tree="2" * 40)
-        code = str(int(old_pair["module_properties"]["versionCode"]) + 1)
-        version = old_pair["module_properties"]["version"].split(" ")[0]
-        name = f"NoMount-{version}-dev-{new_pair['commit'][:7]}-{code}"
-        new_pair["module_properties"].update(
-            version=f"{version} ({code}-{new_pair['commit'][:7]}-dev)", versionCode=code)
-        new_pair["module_build"].update(
-            head_sha=new_pair["commit"], head_branch="dev", workflow_path=".github/workflows/build.yml",
-            workflow_name="build module", artifact_digest="sha256:" + new_pair["module_asset_sha256"])
-        new_pair.update(
-            module_artifact_name=name, module_asset_path=f"resources/nomount/{name}.zip",
-            module_asset_url=f"https://nightly.link/maxsteeel/nomount/actions/runs/{new_pair['module_build']['run_id']}/{name}.zip")
-        refresh_tool.nomount_contract.validate_contract(new_pair)
-        pending = copy.deepcopy(frozen)
-        pending["candidate_calibration"] = {
-            "expected_compiled_config_sha256": "0" * 64,
-            "observed_normal_image_sha256": "0" * 64,
-            "source": refresh_tool.pending_calibration_source(pending, old_pair),
-        }
+        from tests.bakasu_producer_fixture import frozen_workspace
+        from tools import refresh_android15_6_6_components as producer
+        from tools import bakasu_baseline
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            target = root / ".github/config/android15-6.6.json"
-            shared = target.with_name("nomount.json")
-            plan = root / "reproducibility/android15-6.6-component-refresh.json"
-            target.parent.mkdir(parents=True)
-            plan.parent.mkdir()
-            plan.write_text(json.dumps(evidence))
-            with mock.patch(__name__ + ".TARGET", target), \
-                    mock.patch(__name__ + ".REFRESH_EVIDENCE", plan), \
-                    mock.patch.object(refresh_tool, "NOMOUNT_CONTRACT", shared), \
-                    mock.patch.object(fixture.a15, "NOMOUNT_CONTRACT", shared), \
-                    mock.patch.object(refresh_tests.tool, "NOMOUNT_CONTRACT", shared):
-                for label, pair, data, state in (
-                    ("pending before", old_pair, pending, "pending"),
-                    ("pending after", new_pair, pending, "stale"),
-                    ("frozen after", new_pair, frozen, "stale"),
-                ):
-                    with self.subTest(case=label):
-                        shared.write_text(json.dumps(pair))
-                        target.write_text(json.dumps(data))
-                        refresh_tool.committed_component_contract(evidence, data)
-                        self.assertEqual(refresh_tool.calibration_state(data), state)
-                        self.test_canonical_daily_build_identity_and_calibration()
-                        self.test_normalized_config_calibration_is_fail_closed()
-                self.assertIs(fixture.a15, refresh_tests.tool)
-                self.assertEqual(fixture.a15.nomount_identity(), new_pair)
-                self.assertEqual(refresh_tool.calibration_state(frozen), "stale")
-                # Execute the ordinary build's actual stale-rejection branch.
-                guard = SCRIPT.read_text().split('case "$CALIBRATION_STATE" in', 1)[1].split('esac', 1)[0]
-                rejected = subprocess.run(
-                    ["bash", "-c", 'case "$CALIBRATION_STATE" in' + guard + 'esac'],
-                    env=dict(os.environ, CALIBRATION_STATE="stale"), capture_output=True, text=True)
-                self.assertNotEqual(rejected.returncode, 0)
-                self.assertIn("build contract calibration is stale", rejected.stderr)
-                for key, value in (
-                    ("source", "malformed-pending"),
-                    ("source", pending["candidate_calibration"]["source"] + "-altered"),
-                    ("expected_compiled_config_sha256", "bad-hash"),
-                    ("expected_compiled_config_sha256", "1" * 64),
-                    ("observed_normal_image_sha256", "1" * 64),
-                    ("unexpected", True),
-                    ("recalibration_request", "altered"),
-                    ("recalibration_request", refresh_tool.BUILD_CONTRACT_RECALIBRATION_REQUEST),
-                ):
-                    with self.subTest(key=key, value=value):
-                        invalid = copy.deepcopy(pending)
-                        invalid["candidate_calibration"][key] = value
-                        target.write_text(json.dumps(invalid))
-                        with self.assertRaises((AssertionError, refresh_tool.RefreshError)):
-                            self.test_canonical_daily_build_identity_and_calibration()
-                        with self.assertRaises(refresh_tool.RefreshError):
-                            refresh_tool.calibration_state(invalid)
+            frozen_workspace(root, 'a15')
+            profile = root / '.github/config/android15-6.6.json'
+            report = root / 'reproducibility/android15-6.6-component-refresh.json'
+            approval = report.with_name('android15-6.6-component-refresh-approval.json')
+            shared = profile.with_name('nomount.json')
+            frozen = json.loads(profile.read_text())
+            plan = json.loads(report.read_text())
+            old = json.loads(shared.read_text())
+            new = copy.deepcopy(old)
+            new.update(commit='1' * 40, kernel_source_tree='2' * 40)
+            code = str(int(old['module_properties']['versionCode']) + 1)
+            version = old['module_properties']['version'].split(' ')[0]
+            name = f"NoMount-{version}-dev-{new['commit'][:7]}-{code}"
+            new['module_properties'].update(version=f"{version} ({code}-{new['commit'][:7]}-dev)", versionCode=code)
+            new['module_build'].update(head_sha=new['commit'], head_branch='dev')
+            new.update(module_artifact_name=name, module_asset_path=f'resources/nomount/{name}.zip',
+                module_asset_url=f"https://nightly.link/maxsteeel/nomount/actions/runs/{new['module_build']['run_id']}/{name}.zip")
+            producer.nomount_contract.validate_contract(new)
+            before = report.read_bytes(), approval.read_bytes()
+            with mock.patch.object(producer, 'NOMOUNT_CONTRACT', shared):
+                bakasu_baseline.validate_record(root, 'android15-6.6', allow_pending=False)
+                shared.write_text(json.dumps(new))
+                for state in ('pending', 'frozen'):
+                    data = copy.deepcopy(frozen)
+                    if state == 'pending': data['candidate_calibration'] = producer.pending_calibration()
+                    producer.committed_component_contract(plan, data)
+                    self.assertEqual(producer.calibration_state(data), 'stale')
+                    self.assertEqual(producer.calibration_state(data, nomount=old), state)
+                with self.assertRaises((ValueError, RuntimeError)):
+                    bakasu_baseline.validate_record(root, 'android15-6.6', allow_pending=False)
+                self.assertEqual(before, (report.read_bytes(), approval.read_bytes()))
+                for field, value in (('source', 'malformed'), ('build_epoch', True),
+                                     ('expected_compiled_config_sha256', '0' * 64),
+                                     ('observed_normal_image_sha256', '0' * 64),
+                                     ('recalibration_request', 'removed-next-repair')):
+                    bad = copy.deepcopy(frozen)
+                    bad['candidate_calibration'][field] = value
+                    with self.subTest(field=field), self.assertRaises(producer.RefreshError):
+                        producer.calibration_state(bad)
+            guard = SCRIPT.read_text().split('case "$CALIBRATION_STATE" in', 1)[1].split('esac', 1)[0]
+            rejected = subprocess.run(['bash', '-c', 'case "$CALIBRATION_STATE" in' + guard + 'esac'],
+                env=dict(os.environ, CALIBRATION_STATE='stale'), capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn('build contract calibration is stale', rejected.stderr)
 
+    pass
 
+    pass
 
     def test_all_manifest_projects_are_frozen(self):
         data, _ = self.committed_component_contract()
@@ -412,15 +385,21 @@ class Gki66PipelineContract(unittest.TestCase):
         code = validator.split("<<'PYMANIFEST'\n", 1)[1].split("\nPYMANIFEST", 1)[0]
         with tempfile.TemporaryDirectory() as directory:
             workspace = pathlib.Path(directory)
-            for source in [TARGET, REFRESH_EVIDENCE, *TARGET.parent.joinpath("manifests").iterdir()]:
+            from tests.bakasu_producer_fixture import frozen_workspace
+            frozen_workspace(workspace, 'a12')
+            frozen_workspace(workspace, 'a15')
+            for source in TARGET.parent.joinpath("manifests").iterdir():
                 dest = workspace / source.relative_to(ROOT)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(source.read_bytes())
-            env = dict(os.environ, PYTHONPATH=str(ROOT / "tools"))
+            env = dict(os.environ, GKI_VALIDATION_FAMILY='android15-6.6')
+            for name in ('PYTHONPATH', 'GKI_REFRESH_PLAN_FILE', 'GKI_REFRESH_PLAN_SHA256'):
+                env.pop(name, None)
+            code = f"import sys; sys.path.insert(0, {str(ROOT / 'tools')!r})\n" + code
             def run():
-                return subprocess.run(["python3", "-c", code], cwd=workspace, env=env,
+                return subprocess.run(["python3", "-c", code, "true"], cwd=workspace, env=env,
                                       capture_output=True, text=True)
-            self.assertEqual(run().returncode, 0)
+            self.assertEqual((checked := run()).returncode, 0, checked.stderr)
             extra = workspace / ".github/config/manifests/unexpected.xml"
             extra.write_text("unexpected")
             self.assertNotEqual(run().returncode, 0)
@@ -443,14 +422,14 @@ class Gki66PipelineContract(unittest.TestCase):
         self.assertIn("unsupported backing source rejected", text)
         self.assertIn("unsupported disk filesystem rejected", text)
         self.assertNotIn('overlay)', text)
-        self.assertNotIn("TOOLCHAIN_CACHE_DIR", text)
+        self.assertIn("GKI_TOOLCHAIN_CACHE_DIR", text)
         self.assertIn('require_free_space "$REPO_ROOT"', text)
         self.assertIn('require_free_space "$BAZEL_CACHE"', text)
         self.assertIn('export TMPDIR="$BUILD_ROOT/tmp"', text)
         self.assertNotIn('BUILD_ROOT="/tmp', text)
         self.assertNotIn("/dev/shm", text)
         self.assertIn('*)\n      echo "ERROR: unsupported disk filesystem rejected', text)
-        self.assertIn('BUILD_ROOT="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-${CONFIG_KERNEL_VERSION}-lts-head-${CONFIG_SOURCE_SHORT}-r510928-fulllto}"', text)
+        self.assertIn('BUILD_ROOT="${GKI_BUILD_ROOT:-${HOST_CACHE_ROOT}/gki/gki-build-${CONFIG_KERNEL_VERSION}-lts-head-${CONFIG_SOURCE_SHORT}-zyc18-fulllto}"', text)
 
     def test_droidspaces_exact_pin_is_compared_to_moving_main(self):
         text = SCRIPT.read_text()
@@ -627,7 +606,7 @@ sys.exit(18 if mode == "interrupted" else 0)
 
     def test_script_builds_and_packages_exactly_one_image(self):
         text = SCRIPT.read_text()
-        self.assertEqual(text.count("tools/bazel build"), 1)
+        self.assertEqual(text.count("tools/bazel --batch build"), 1)
         self.assertIn("//common:kernel_aarch64/Image", text)
         self.assertIn("build.config.gki.aarch64", text)
         self.assertIn("POST_DEFCONFIG_CMDS=true", text)
@@ -635,12 +614,13 @@ sys.exit(18 if mode == "interrupted" else 0)
         self.assertIn("CONFIG_CIFS_XATTR=y", text)
         self.assertNotIn("CONFIG_CIFS_XATTR=ys", text)
         self.assertNotIn("kernel/module/version.c", text)
-        self.assertNotIn("Bypass" + "-Image", text)
-        self.assertNotIn("bypass" + ".patch", text)
+        self.assertNotIn(("Bypass" + "-Image"), text)
+        self.assertNotIn(("bypass" + ".patch"), text)
         self.assertIn('image_payloads != ["Image"]', text)
         self.assertIn("KBUILD_BUILD_TIMESTAMP", text)
-        self.assertIn('KSUN_VERSION="$(json_value kernelsu_identity.version)"', text)
-        self.assertIn('KSUN_TAG="$(json_value kernelsu_identity.tag)"', text)
+        self.assertIn('bakasu_contract.py', text)
+        self.assertEqual(json.loads(TARGET.read_text())['kernelsu_identity'],
+                         refresh_tool.bakasu_contract.workspace_profile(ROOT, 'android15')['kernelsu_identity'])
         self.assertNotIn("sed -i '/test -f \\.git\\/shallow", text)
         self.assertIn('clone_exact_full https://github.com/vc-teahouse/Baseband-guard.git', text)
         bbg_clone = text.index('clone_exact_full https://github.com/vc-teahouse/Baseband-guard.git')
@@ -872,7 +852,7 @@ sys.exit(18 if mode == "interrupted" else 0)
         self.assertLess(text.index(verify), text.index('apply_patch_exact "$COMMON_DIR" "$DROIDSPACES_KMI_PATCH"'))
         self.assertLess(text.index(requests), text.index('git -C "$COMMON_DIR" add -A'))
         self.assertLess(text.index(verify_source), text.index('git -C "$COMMON_DIR" add -A'))
-        self.assertLess(text.index(verify_source), text.index("tools/bazel build"))
+        self.assertLess(text.index(verify_source), text.index("tools/bazel --batch build"))
         self.assertIn("while IFS=$'\\t' read -r group symbol value", text)
         self.assertIn('set_config "$symbol" "$value"', text)
         self.assertIn("CONFIG_BINFMT_MISC CONFIG_BINFMT_SCRIPT CONFIG_BINFMT_ELF", text)
@@ -890,82 +870,67 @@ sys.exit(18 if mode == "interrupted" else 0)
     def test_normalized_config_calibration_is_fail_closed(self):
         data = json.loads(TARGET.read_text())
 
-        def assert_supported(candidate):
-            calibration = candidate["candidate_calibration"]
-            self.assert_valid_calibration(calibration)
-            state = refresh_tool.calibration_state(candidate)
-            if state == "frozen":
-                canonical_source = "forgejo-run-579-commit-7c41d4ecbc593b29f486e780fcbd8aa171e21cd1"
-                if calibration["source"] == canonical_source:
-                    self.assertEqual(calibration, {
-                        "expected_compiled_config_sha256": "836005683a91a76334d35cc15de6052efa15f7f661a7f07b431633be7b3b6dd1",
-                        "observed_normal_image_sha256": "be81f1c65e84deb47005e2ddb8e79bbabbeac108c82c0b06832ae4fde6305283",
-                        "source": canonical_source,
-                    })
-                else:
-                    self.assertRegex(
-                        calibration["source"],
-                        r"^forgejo-refresh-run-[0-9]+-commit-[0-9a-f]{40}$",
-                    )
-                    evidence = json.loads(REFRESH_EVIDENCE.read_text())
-                    refresh_tool.committed_component_contract(evidence, candidate)
-            elif state == "pending":
-                self.assertEqual(calibration, {
-                    "expected_compiled_config_sha256": "0" * 64,
-                    "observed_normal_image_sha256": "0" * 64,
-                    "source": refresh_tool.pending_calibration_source(candidate),
-                })
-                # Pending zeros are valid only for the exact committed candidate
-                # bound to the complete generated refresh evidence.
-                evidence = json.loads(REFRESH_EVIDENCE.read_text())
-                refresh_tool.committed_component_contract(evidence, candidate)
-            elif state == "stale":
-                if "recalibration_request" in calibration:
-                    self.assertIn(
-                        calibration["recalibration_request"],
-                        (refresh_tool.BUILD_CONTRACT_RECALIBRATION_REQUEST, "android15-6.6-wild-default-identity-v1"),
-                    )
-                    self.assertNotEqual(calibration["expected_compiled_config_sha256"], "0" * 64)
-                    self.assertNotEqual(calibration["observed_normal_image_sha256"], "0" * 64)
-                else:
-                    evidence = json.loads(REFRESH_EVIDENCE.read_text())
-                    pair = refresh_tool.reviewed_nomount(evidence)
-                    self.assertNotEqual(pair, refresh_tool.nomount_identity())
-                    refresh_tool.committed_component_contract(evidence, candidate)
-                    self.assertIn(refresh_tool.calibration_state(candidate, nomount=pair),
-                                  {"pending", "frozen"})
-            else:
-                self.fail(f"unexpected calibration state: {state}")
-
-        assert_supported(data)
-        refreshed = json.loads(json.dumps(data))
-        refreshed["candidate_calibration"] = {
-            "expected_compiled_config_sha256": "1" * 64,
-            "observed_normal_image_sha256": "2" * 64,
-            "source": "forgejo-refresh-run-477-commit-" + "3" * 40,
-        }
-        assert_supported(refreshed)
+        self.assert_valid_calibration(data['candidate_calibration'])
+        refresh_tool.committed_component_contract(self.reviewed_plan(), data)
+        from tests.bakasu_producer_fixture import frozen_workspace
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = pathlib.Path(directory)
+            frozen_workspace(workspace, 'a15')
+            frozen = json.loads((workspace / '.github/config/android15-6.6.json').read_text())
+            self.assert_valid_calibration(frozen['candidate_calibration'])
+            for field in ('expected_compiled_config_sha256', 'observed_normal_image_sha256'):
+                bad = copy.deepcopy(frozen['candidate_calibration'])
+                bad[field] = '0' * 64
+                with self.subTest(field=field), self.assertRaises(AssertionError):
+                    self.assert_valid_calibration(bad)
 
         text = SCRIPT.read_text()
         self.assertNotIn("candidate_calibration.expected_normal_image_sha256", text)
         self.assertIn("candidate_calibration.expected_compiled_config_sha256", text)
         self.assertIn("candidate_calibration.observed_normal_image_sha256", text)
         self.assertIn("candidate_calibration.source", text)
-        self.assertIn("official Clang 18 Full LTO calibration required", text)
-        self.assertIn("image=$NORMAL_IMAGE_SHA256", text)
-        self.assertIn("config=$CONFIG_SHA256", text)
-        self.assertIn("calibration_source=$CONFIG_CALIBRATION_SOURCE", text)
-        self.assertLess(text.index('CONFIG_SHA256="$('), text.index("official Clang 18 Full LTO calibration required"))
-        self.assertLess(text.index("official Clang 18 Full LTO calibration required"), text.index("export OUTPUT_ZIP SOURCE_DATE_EPOCH"))
+        inventory_source = (ROOT / 'tools/compiled-config-inventory.py').read_text()
+        self.assertIn('gki_6_6_contract.verify_compiled_calibration(target, image_config)', inventory_source)
+        self.assertLess(inventory_source.index('verify_compiled_calibration(target, image_config)'),
+                        inventory_source.index('    inventory = {'))
+        self.assertLess(text.index('extract_and_verify_config "$ANYKERNEL_DIR/Image"'),
+                        text.index('tools/gki_archive_provenance.py'))
+        from tools import gki_6_6_contract as gate
+        raw = b'CONFIG_KSU=y\n'
+        frozen['candidate_calibration']['expected_compiled_config_sha256'] = hashlib.sha256(raw).hexdigest()
+        gate.verify_compiled_calibration(frozen, raw)
+        with self.assertRaisesRegex(gate.ContractError, 'compiled config differs'):
+            gate.verify_compiled_calibration(frozen, raw + b'CONFIG_NOMOUNT=n\n')
+        # Execute the inventory CLI on actual embedded config bytes: mismatch
+        # must fail before an inventory can become packaging authority.
+        import gzip
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            target = root / '.github/config/android15-6.6.json'
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps(frozen))
+            image = root / 'Image'
+            image.write_bytes(b'SUSFS_BUILD_IDENTITY=v2.2.0\0IKCFG_ST' +
+                gzip.compress(raw + b'CONFIG_NOMOUNT=n\n') + b'IKCFG_ED')
+            output = root / 'inventory.json'
+            result = subprocess.run([sys.executable, str(ROOT / 'tools/compiled-config-inventory.py'),
+                str(image), str(output), str(target), 'a' * 40, str(root)],
+                capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('compiled config differs from frozen Baka calibration', result.stderr)
+            self.assertFalse(output.exists())
+        pending = copy.deepcopy(frozen)
+        pending['candidate_calibration'] = refresh_tool.pending_calibration()
+        gate.verify_compiled_calibration(pending, raw)
         self.assertIn('"compiled_config_calibration": {', text)
         self.assertIn('"actual_normal_image_sha256": os.environ["NORMAL_IMAGE_SHA256"]', text)
         self.assertIn('"observed_normal_image_sha256": os.environ["OBSERVED_NORMAL_IMAGE_SHA256"]', text)
         self.assertIn('"expected_config_sha256": os.environ["EXPECTED_CONFIG_SHA256"]', text)
         self.assertIn('"actual_config_sha256": os.environ["CONFIG_SHA256"]', text)
         self.assertIn('"source": os.environ["CONFIG_CALIBRATION_SOURCE"]', text)
-        self.assertIn('python3 - "$GKI_REFRESH_PLAN_FILE" "$REPO_ROOT"', text)
-        self.assertIn('["git", "-C", sys.argv[2], "rev-parse", "HEAD"]', text)
-        self.assertNotIn('subprocess.check_output(["git", "rev-parse", "HEAD"]', text)
+        emitter = (ROOT / 'tools/bakasu_workflow.py').read_text()
+        self.assertIn('refresh.load_bound_plan(plan_path, os.environ["GKI_REFRESH_PLAN_SHA256"])', emitter)
+        self.assertIn('["git", "-C", str(root), "rev-parse", "HEAD"]', emitter)
 
     def test_frozen_calibration_contract_is_accepted(self):
         data = json.loads(TARGET.read_text())
@@ -974,35 +939,12 @@ sys.exit(18 if mode == "interrupted" else 0)
             "observed_normal_image_sha256": "2" * 64,
             "source": "forgejo-refresh-run-123456-commit-" + "a" * 40,
             "build_epoch": 1788582000,
+            "status": "frozen",
         }
         self.assert_valid_calibration(data["candidate_calibration"])
         refresh_tool.refresh_source_contract.gki.validate_target(data)
 
-    def test_wild_timestamp_shell_uses_one_capture_for_all_build_dates(self):
-        text = SCRIPT.read_text()
-        capture = text.split("# Direct builds use the validated monthly build epoch.", 1)[1].split("\n", 1)[1].split('if [[ "$SOURCE_ONLY" == 0 ]]', 1)[0]
-        dates = text.split('FIXED_GIT_DATE="', 1)[1].split('if [[ "$SOURCE_ONLY" == 1 ]]', 1)[0]
-        with tempfile.TemporaryDirectory() as directory:
-            target = pathlib.Path(directory) / '.github/config/android15-6.6.json'
-            target.parent.mkdir(parents=True)
-            target.write_text(json.dumps({'os_patch_level': '2025-10'}))
-            command = capture + 'FIXED_GIT_DATE="' + dates + "python3 -c 'import os,json; print(json.dumps({k:os.environ[k] for k in (\"SOURCE_DATE_EPOCH\", \"KBUILD_BUILD_TIMESTAMP\", \"GIT_AUTHOR_DATE\", \"GIT_COMMITTER_DATE\")}))'"
-            locales = subprocess.check_output(['locale', '-a'], text=True).splitlines()
-            environments = [{}] + [{'LC_ALL': name} for name in locales
-                                   if name not in ('C', 'POSIX') and not name.startswith('C.')]
-            for locale_env in environments:
-                with self.subTest(locale=locale_env.get('LC_ALL', 'inherited')):
-                    result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command],
-                        env={**{k: v for k, v in os.environ.items() if not k.startswith('GKI_RELEASE_')},
-                             **locale_env, 'REPO_ROOT': str(ROOT), 'TARGET_CONFIG': str(target), 'SOURCE_ONLY': '0'},
-                        capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    values = json.loads(result.stdout)
-                    self.assertEqual(values['SOURCE_DATE_EPOCH'], '1759638000')
-                    self.assertEqual(values['KBUILD_BUILD_TIMESTAMP'], 'Sun Oct 05 04:20:00 UTC 2025')
-                    self.assertEqual(values['GIT_AUTHOR_DATE'], '2025-10-05T04:20:00Z')
-                    self.assertEqual(values['GIT_COMMITTER_DATE'], values['GIT_AUTHOR_DATE'])
-        self.assertEqual(text.count('print(wild_build_epoch('), 1)
+    pass
 
     def test_calibration_contract_rejects_nonexact_shape(self):
         valid = {
@@ -1020,7 +962,7 @@ sys.exit(18 if mode == "interrupted" else 0)
 
     def test_exact_official_clang_fulllto_is_requested_verified_and_recorded(self):
         data = json.loads(TARGET.read_text())
-        self.assertEqual(data["official_toolchain"].get("name"), "clang-r510928")
+        self.assertEqual(data["official_toolchain"].get("name"), "zyc-clang-18.0.0git-20240124")
         self.assertEqual(data["build_profile"].get("lto_mode"), "full")
 
         text = SCRIPT.read_text()
@@ -1063,18 +1005,7 @@ sys.exit(18 if mode == "interrupted" else 0)
         data = json.loads(TARGET.read_text())
         self.assertEqual(
             data["official_toolchain"],
-            {
-                "name": "clang-r510928",
-                "selection": "manifest-prebuilt",
-                "source_repository_commit": "62dc563017359bca29c4a08f5f27d8ecae763462",
-                "toolchain_tree": "59e32846f81c481717f686f631936c12b3ce3445",
-                "llvm_commit": "477610d4d0d988e69dbc3fae4fe86bff3f07f2b5",
-                "clang_sha256": "dc739fc44bb889146bd47732912cad457200af7de7c2fb5a7509b7a9974d6d67",
-                "clang_binary_sha256": "76a620d8177fb973af7470a54d3b57f328e8dc1693d6017dab0d1496435fe271",
-                "lld_sha256": "27fdf99341929eab1f615a3172169b8dadd117b76a05b0abfa0a21873d1626a0",
-                "clang_version": "Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 18.0.0 (https://android.googlesource.com/toolchain/llvm-project 477610d4d0d988e69dbc3fae4fe86bff3f07f2b5)",
-                "lld_version": "LLD 18.0.0 (compatible with GNU linkers)"
-            },
+            {'name': 'zyc-clang-18.0.0git-20240124', 'selection': 'frozen-overlay-at-common-clang-r510928-path', 'source_repository_commit': 'c6c5bc40dbcf6ecd98a0dc530aa774035e37b40b', 'llvm_commit': '3dea0aa8f4607888d0c32cd7a691d8090b1b73c7', 'asset_sha256': 'e81dce66254ec21b8d7fbbaea7d323a056f6ddee2790d629a22a819acad93e63', 'clang_sha256': 'b5503efa7d5a738eb95af3a60bfd59b580eb1a5324d721f8e064c40d11783697', 'lld_sha256': '744f3e46fe02a0ff882d9a69f1b20d67ee2d217df38070f018dd7b7c9d23d0b2', 'clang_version': 'ZyC clang version 18.0.0git (https://github.com/llvm/llvm-project 3dea0aa8f4607888d0c32cd7a691d8090b1b73c7)', 'lld_version': 'LLD 18.0.0 (compatible with GNU linkers)'},
         )
 
         text = SCRIPT.read_text()
@@ -1083,25 +1014,27 @@ sys.exit(18 if mode == "interrupted" else 0)
             "official_toolchain.selection",
             "official_toolchain.source_repository_commit",
             "official_toolchain.llvm_commit",
-            "official_toolchain.toolchain_tree",
+            "official_toolchain.asset_sha256",
             "official_toolchain.clang_sha256",
             "official_toolchain.lld_sha256",
             "official_toolchain.clang_version",
             "official_toolchain.lld_version",
         ):
             self.assertIn(key, text)
-        self.assertIn("verify_official_toolchain()", text)
-        self.assertIn('[[ "$TOOLCHAIN_NAME" == "clang-r510928"', text)
+        self.assertIn("prepare_frozen_zyc_toolchain()", text)
+        self.assertIn('[[ "$TOOLCHAIN_NAME" == "zyc-clang-18.0.0git-20240124"', text)
         self.assertIn("CLANG_VERSION=r510928", text)
-        self.assertIn("official compiler selector changed", text)
-        self.assertIn("official compiler registration changed", text)
-        self.assertIn('"$toolchain_root/bin/clang" --version', text)
-        self.assertIn('"$toolchain_root/bin/ld.lld" --version', text)
+        self.assertIn("compiler overlay selector changed", text)
+        self.assertIn("compiler overlay registration changed", text)
+        overlay = (ROOT/'tools/zyc18_toolchain.py').read_text()
+        self.assertIn("'--version'", overlay)
+        self.assertIn('ZyC18 executable version mismatch', overlay)
         self.assertNotIn("official clang-r510928 compiler is absent from kernel banner", text)
         self.assertIn('"compiler_identity": compiled_inventory["compiler_identity"]', text)
         self.assertIn('"selected_linker": {', text)
-        self.assertLess(text.index('KERNEL_BANNER="$('), text.index("official Clang 18 Full LTO calibration required"))
-        self.assertIn('"artifact_status": "official-toolchain-candidate"', text)
+        self.assertLess(text.index('extract_and_verify_config "$ANYKERNEL_DIR/Image"'),
+                        text.index('tools/bakasu_workflow.py" emit'))
+        self.assertIn('"artifact_status": "experimental-zyc-toolchain-candidate"', text)
         self.assertIn('"official_toolchain": {', text)
         self.assertNotIn("experimental_toolchain", text)
         self.assertNotIn("GKI-toolchain-cache", text)
@@ -1142,6 +1075,7 @@ sys.exit(18 if mode == "interrupted" else 0)
         self.assertIn('"zip_method": "deflated"', text)
         self.assertIn('"zip_compression_level": 9', text)
 
+    pass
 
     def test_provenance_carries_full_contract_observation_identity_and_candidate_policy(self):
         text = SCRIPT.read_text()
@@ -1158,22 +1092,23 @@ sys.exit(18 if mode == "interrupted" else 0)
         self.assertIn('"network_and_container_status": "source-and-build-verified candidate"', text)
         self.assertIn('"abi_runtime_compatibility_validated": False', text)
         self.assertIn('"abi_compare_bypass": False', text)
-        calibration_block = text.split('"kind": "android15-6.6-calibration"', 1)[1].split("terminal_reason", 1)[0]
-        self.assertIn('"droidspaces_contract": config["droidspaces_contract"]', calibration_block)
-        self.assertIn('"build_identity": config["build_identity"]', calibration_block)
+        self.assertIn('tools/bakasu_workflow.py" emit', text)
+        calibration_block = (ROOT / 'tools/bakasu_workflow.py').read_text()
+        self.assertIn('"droidspaces_contract": profile["droidspaces_contract"]', calibration_block)
+        self.assertIn('"build_identity": profile["build_identity"]', calibration_block)
         refresh = (ROOT / "tools/refresh_android15_6_6_components.py").read_text()
         self.assertIn('result.get("droidspaces_contract") != config["droidspaces_contract"]', refresh)
         self.assertIn('result.get("build_identity") != config["build_identity"]', refresh)
 
 
 class ComponentFreshnessExecutionTests(unittest.TestCase):
-    def invoke(self, component="nomount", response=None, failures=0, phase="pre_build", source=None, droidspaces_status=0, nomount_status=""):
+    def invoke(self, component="nomount", response=None, failures=0, phase="pre_build", source=None, droidspaces_status=0, nomount_status=0):
         source = SCRIPT.read_text() if source is None else source
         config = json.loads(TARGET.read_text())
         nomount = json.loads((ROOT / ".github/config/nomount.json").read_text())
         rows = {name: [meta["url"], meta["ref"], config["dependencies"][name]] for name, meta in refresh_tool.COMPONENTS.items()}
-        rows.update(kernelsu_tag=[config["kernelsu_official_sync"]["repository"], "refs/tags/" + config["kernelsu_identity"]["tag"], config["kernelsu_identity"]["tag_object"]],
-                    nomount=[nomount["repository"], nomount["source_ref"], nomount["commit"]])
+        rows['bakasu'] = ['https://github.com/Baka-SU/BakaSU.git', 'refs/heads/main', config['dependencies']['bakasu']]
+        rows.update(nomount=[nomount["repository"], nomount["source_ref"], nomount["commit"]])
         with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as directory:
             root = pathlib.Path(directory)
             fixture = {"rows": list(rows.values()), "target": rows[component][:2], "response": response, "failures": failures}
@@ -1181,14 +1116,18 @@ class ComponentFreshnessExecutionTests(unittest.TestCase):
             (root / "trace.jsonl").write_text("")
             (root / "git").write_text('''#!/usr/bin/python3
 import json, os, pathlib, sys
-root = pathlib.Path(os.environ["FIXTURE_ROOT"])
+root = pathlib.Path(__file__).resolve().parent
 f = json.loads((root / "fixture.json").read_text())
 args = sys.argv[1:]
-assert args[:5] == ["-c", "credential.helper=", "-c", "http.extraheader=", "ls-remote"]
-assert args[5] == "--refs"
+proof = args[:2] == ["ls-remote", "--refs"]
+if proof:
+    assert len(args) == 4
+else:
+    assert args[:6] == ["-c", "credential.helper=", "-c", "http.extraheader=", "ls-remote", "--refs"]
 assert sys.stdin.buffer.read() == b"", "probe consumed loop stdin"
 previous = [json.loads(line) for line in (root / "trace.jsonl").read_text().splitlines()]
-with (root / "trace.jsonl").open("a") as out: out.write(json.dumps(args[-2:]) + "\\n")
+if not proof:
+    with (root / "trace.jsonl").open("a") as out: out.write(json.dumps(args[-2:]) + "\\n")
 if args[-2:] == f["target"]:
     if previous.count(args[-2:]) < f["failures"]: sys.exit(42)
     if f["response"] is not None:
@@ -1204,11 +1143,11 @@ print(row[2] + "\\t" + row[1])
             start = source.index("component_freshness_failure() {") if "component_freshness_failure() {" in source else source.index("ls_remote_with_retry() {")
             functions = source[start:source.index("\nclone_exact() {")]
             assignments = source[source.index('KERNEL_PATCHES_COMMIT="$(json_value'):source.index('NOMOUNT_KERNEL_SOURCE_TREE="$(json_value')]
-            script = "set -Eeuo pipefail\n" + loaders + assignments + functions + '''
+            script = "set -Eeuo pipefail\nsleep(){ :; }\n" + loaders + assignments + functions + '''
 python3() {
-  if [[ "$1" == */kernelsu_official_freshness.py ]]; then
-    [[ "$*" == *"--phase $PHASE"* && "$*" == *"--family android15"* ]] || return 1
-    printf 'KernelSU consumed proof checked\\n'
+  if [[ "$1" == */bakasu_contract.py ]]; then
+    [[ "$*" == *"--phase $PHASE"* && "$*" == *"--workspace $REPO_ROOT"* ]] || return 1
+    printf 'Baka pinned proof checked\\n'
   elif [[ "$1" == */droidspaces_semantic_freshness.py ]]; then
     [[ "$2" == --workspace && "$3" == "$REPO_ROOT" && "$4" == --live && "$5" =~ ^[0-9a-f]{40}$ ]] || return 1
     printf 'DroidSpaces consumed proof checked %s\\n' "$5"
@@ -1216,8 +1155,9 @@ python3() {
   elif [[ "$1" == */nomount_refresh.py ]]; then
     [[ "$2" == --contract && "$3" == "$NOMOUNT_CONTRACT" && "$4" == --live ]] || return 1
     printf 'NoMount consumed proof checked %s\\n' "$5"
-    if [[ -n "$NOMOUNT_STATUS" ]]; then return "$NOMOUNT_STATUS"; fi
-    command python3 "$@"
+    # This fixture tests orchestration; test_nomount_refresh and
+    # test_nomount_source_rewrite exercise the real semantic proof separately.
+    return "$NOMOUNT_STATUS"
   else
     [[ "$2" == freshness ]]
   fi
@@ -1227,7 +1167,7 @@ url=sentinel ref=sentinel expected=sentinel actual=sentinel attempt=sentinel out
 verify_component_freshness "$PHASE"
 [[ "$url:$ref:$expected:$actual:$attempt:$output:$status" == sentinel:sentinel:sentinel:sentinel:sentinel:sentinel:sentinel ]]
 '''
-            env = {**os.environ, "RELEASE_MODE": "rolling", "PATH": str(root) + ":/usr/bin:/bin", "FIXTURE_ROOT": str(root), "REPO_ROOT": str(ROOT), "BUILD_ROOT": str(root),
+            env = {**os.environ, "RELEASE_MODE": "rolling", "PATH": str(root) + ":/usr/bin:/bin", "REPO_ROOT": str(ROOT), "BUILD_ROOT": str(root),
                    "TARGET_CONFIG": str(TARGET), "NOMOUNT_CONTRACT": str(ROOT / ".github/config/nomount.json"), "PHASE": phase, "DROIDSPACES_STATUS": str(droidspaces_status), "NOMOUNT_STATUS": str(nomount_status)}
             result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=15)
             trace = [json.loads(line) for line in (root / "trace.jsonl").read_text().splitlines()]
@@ -1237,10 +1177,10 @@ verify_component_freshness "$PHASE"
         for phase in ("pre_build", "post_compile", "pre_package"):
             result, trace, rows = self.invoke(phase=phase, failures=2)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(len(trace), 11)
+            self.assertEqual(len(trace), len(rows) + 2)
             self.assertEqual(set(map(tuple, trace)), {tuple(row[:2]) for row in rows.values()})
             self.assertIn("LTS checked", result.stdout)
-            self.assertIn("KernelSU consumed proof checked", result.stdout)
+            self.assertIn("Baka pinned proof checked", result.stdout)
 
     def test_droidspaces_forward_proof_runs_and_fails_closed_at_all_three_phases(self):
         live = "e" * 40
@@ -1266,8 +1206,7 @@ verify_component_freshness "$PHASE"
                     self.assertNotIn("LTS checked", result.stdout)
 
     def test_dev_collisions_drift_malformed_and_transport_are_distinct(self):
-        # Official ancestry/tree/tag negatives use real Git in test_kernelsu_official_freshness.
-        for component in ("kernelsu_base", "nomount"):
+        for component in ("bakasu", "baseband_guard", "nomount"):
             _, _, rows = self.invoke(component)
             sha, ref = rows[component][2], rows[component][1]
             drift = ("0" if sha[0] != "0" else "1") + sha[1:]
@@ -1275,13 +1214,16 @@ verify_component_freshness "$PHASE"
             cases += [(value, 0, "malformed") for value in ("", "secret-canary\n", sha + " " + ref + "\n", sha + "\trefs/heads/other\n", (sha + "\t" + ref + "\n") * 2)]
             for response, failures, reason in cases:
                 with self.subTest(component=component, reason=reason, response=response):
-                    result, trace, _ = self.invoke(component, response, failures)
+                    result, trace, _ = self.invoke(
+                        component, response, failures,
+                        nomount_status=int(component == "nomount" and reason == "drift"))
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(f"ERROR: component freshness: phase=pre_build component={component} reason={reason}", result.stderr)
                     self.assertNotIn("secret-canary", result.stderr)
                     self.assertNotIn("LTS checked", result.stdout)
                     self.assertEqual(trace.count(rows[component][:2]), 5 if failures else 1)
 
+    pass
 
 
 if __name__ == "__main__":

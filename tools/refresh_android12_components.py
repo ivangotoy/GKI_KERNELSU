@@ -20,18 +20,22 @@ from datetime import datetime, timezone
 
 if __package__:
     from . import kernel_patches_semantic_freshness as kernel_patches_freshness
-    from . import kernelsu_official_freshness as official_freshness
+    from . import bakasu_contract
+    from . import bakasu_source
     from . import nomount_contract
     from . import nomount_refresh
     from . import susfs_patch_contract
     from . import refresh_source_contract
 else:
     import kernel_patches_semantic_freshness as kernel_patches_freshness
-    import kernelsu_official_freshness as official_freshness
+    import bakasu_contract
+    import bakasu_source
     import nomount_contract
     import nomount_refresh
     import susfs_patch_contract
     import refresh_source_contract
+import copy
+import tempfile
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -68,22 +72,6 @@ RUN_562_HISTORICAL_TOOLCHAIN_POLICY = (
 
 COMPONENTS: OrderedDict[str, dict[str, str]] = OrderedDict(
     [
-        (
-            "KERNELSU_COMMIT",
-            {
-                "name": "KernelSU-Next",
-                "url": "https://github.com/pershoot/KernelSU-Next.git",
-                "ref": "refs/heads/dev-susfs",
-            },
-        ),
-        (
-            "KERNELSU_BASE_COMMIT",
-            {
-                "name": "KernelSU-Next-base",
-                "url": "https://github.com/pershoot/KernelSU-Next.git",
-                "ref": "refs/heads/dev",
-            },
-        ),
         (
             "SUSFS_COMMIT",
             {
@@ -126,135 +114,6 @@ COMPONENTS: OrderedDict[str, dict[str, str]] = OrderedDict(
         ),
     ]
 )
-
-PAIRED_KERNELSU_FORWARD_RELATION = "paired-forward-kernelsu-update"
-INTEGRATION_ONLY_FORWARD_RELATION = "integration-only-forward"
-INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION = "integration-only-equivalent-tree"
-REVIEWED_INTEGRATION_SERIES_LENGTH = 13
-ALLOWED_INTEGRATION_SUBJECT_TRANSITIONS = {
-    (
-        "kernel: susfs (v2.2.0): Introduce SuSFS",
-        "kernel: susfs (v2.3.0): Introduce SuSFS",
-    ),
-}
-PAIRED_KERNELSU_EVIDENCE_KEYS = (
-    "old_tree", "new_tree", "new_subject", "changed_paths",
-    "forward_commit_count", "reverse_commit_count",
-    "old_integrated_kernel_tree", "new_integrated_kernel_tree",
-    "integrated_kernel_changed_paths", "old_base", "new_base",
-    "old_base_tree", "new_base_tree", "base_changed_paths",
-    "old_base_kernel_tree", "new_base_kernel_tree",
-    "base_kernel_changed_paths", "old_integration_merge_base",
-    "new_integration_merge_base", "base_merge_base",
-    "old_integration_commits", "new_integration_commits",
-    "old_integration_commits_sha256", "new_integration_commits_sha256",
-    "old_integration_commit_count", "new_integration_commit_count",
-    "base_forward_commits", "base_forward_commits_sha256",
-    "old_integration_subjects", "new_integration_subjects",
-    "old_integration_subjects_sha256", "new_integration_subjects_sha256",
-    "old_integration_subject_count", "new_integration_subject_count",
-    "old_integration_patch_ids", "new_integration_patch_ids",
-    "old_integration_patch_ids_sha256", "new_integration_patch_ids_sha256",
-    "old_integration_patch_id_count", "new_integration_patch_id_count",
-    "integration_series_comparison", "base_forward_commit_count",
-    "old_official_sync_commit", "new_official_sync_commit",
-    "official_sync_repository", "official_sync_ref",
-    "official_sync_remote_head",
-)
-INTEGRATION_ONLY_EVIDENCE_KEYS = (
-    *PAIRED_KERNELSU_EVIDENCE_KEYS,
-    "integration_forward_merge_base",
-)
-INTEGRATION_ONLY_EQUIVALENT_TREE_EVIDENCE_KEYS = (
-    *PAIRED_KERNELSU_EVIDENCE_KEYS,
-    "rewrite_merge_base",
-)
-KERNELSU_OFFICIAL_SYNC_FIXED = {
-    "repository": "https://github.com/KernelSU-Next/KernelSU-Next.git",
-    "branch": "dev",
-    "version_offset": 30000,
-}
-
-# This is a single, independently reviewed upstream force-push transition.  It
-# is deliberately data-bound rather than a policy exception: every identity,
-# tree, path set, replayed integration subject, integration commit list, setup
-# blob, and security-sensitive kernel blob must still match exactly.
-REVIEWED_KERNELSU_REWRITE = {
-    "old": "daf1347b3ca1b8bd78d37a9024e6e7de6863534c",
-    "new": "1ce76ef55805697fcfa56aa18fb8dacd06b0dafb",
-    "old_base": "36874077d8ec513d9e2cc05d7dc884c3aaf1f604",
-    "new_base": "234f6e040fcbca18b16d2398e1aa225712ec99ad",
-    "relation": "reviewed-kernelsu-rewrite",
-    "old_tree": "d34094d3bd82b0329fb65af55aee65f4be933077",
-    "new_tree": "f91b07db6ff8cfd1fdc84784933d9f89d11d7bf0",
-    "old_base_tree": "1f896b54b4f8f99199cab986d2ccf730ac77f1e8",
-    "new_base_tree": "5de4560cba5c2edfef83b0a8c1d2131beb9da0f6",
-    "new_subject": "manager: feat: Haptic feedback",
-    "changed_paths": [
-        "M\t.github/workflows/ksud.yml",
-        "M\t.gitignore",
-        "M\tkernel/manager/apk_sign.c",
-        "M\tmanager/app/src/main/java/com/rifsxd/ksunext/ui/screen/Home.kt",
-        "M\tmanager/app/src/main/java/com/rifsxd/ksunext/ui/screen/Module.kt",
-        "M\tmanager/app/src/main/java/com/rifsxd/ksunext/ui/webui/WebUIActivity.kt",
-        "M\tuserspace/ksud/build.rs",
-        "M\tuserspace/ksud/src/boot_patch.rs",
-        "M\tuserspace/ksud/src/cli.rs",
-        "M\tuserspace/ksud/src/cli_non_android.rs",
-        "A\tuserspace/ksud/src/lkm_image.rs",
-        "A\tuserspace/ksud/src/lkm_image_bootstrap.S",
-        "A\tuserspace/ksud/src/lkm_image_btf.rs",
-        "M\tuserspace/ksud/src/main.rs",
-    ],
-    "changed_paths_sha256": "e9637e51ea725aa6c961baeba9f126fe7c5868c36b50990cb05dfbe40276536d",
-    "base_changed_paths": [
-        "M\t.github/workflows/ksud.yml",
-        "M\t.gitignore",
-        "M\tkernel/manager/apk_sign.c",
-        "M\tuserspace/ksud/build.rs",
-        "M\tuserspace/ksud/src/boot_patch.rs",
-        "M\tuserspace/ksud/src/cli.rs",
-        "M\tuserspace/ksud/src/cli_non_android.rs",
-        "A\tuserspace/ksud/src/lkm_image.rs",
-        "A\tuserspace/ksud/src/lkm_image_bootstrap.S",
-        "A\tuserspace/ksud/src/lkm_image_btf.rs",
-        "M\tuserspace/ksud/src/main.rs",
-    ],
-    "base_changed_paths_sha256": "a2f396c7f78658dc8f272ab49cdeb197f1d8f2b247818856c3dc3ce97095cafc",
-    "old_integrated_kernel_tree": "ef7fbde38d3e04c177ed8a83f320c8bc18b38509",
-    "new_integrated_kernel_tree": "a26add0d713316b1f63200588c12c6f31ad69295",
-    "integrated_kernel_changed_paths": ["M\tmanager/apk_sign.c"],
-    "integrated_kernel_changed_paths_sha256": "e49e8fb34026e5b8dfd32ec5f17ece402124bfa6031c83c1aa720ea6f04ca12b",
-    "rewrite_merge_base": "36874077d8ec513d9e2cc05d7dc884c3aaf1f604",
-    "old_integration_merge_base": "36874077d8ec513d9e2cc05d7dc884c3aaf1f604",
-    "new_integration_merge_base": "234f6e040fcbca18b16d2398e1aa225712ec99ad",
-    "base_merge_base": "36874077d8ec513d9e2cc05d7dc884c3aaf1f604",
-    "old_integration_commit_count": 13,
-    "new_integration_commit_count": 13,
-    "base_forward_commit_count": 4,
-    "integration_subjects_sha256": "48080adcf3ab9ca495145465545c05ede65b95b27a8d1c7308d12fb236e742ea",
-    "old_integration_commits_sha256": "15c734f557789f1a16594f6f6fa67e31f674a597cd2c91fcd53673ce3b33ddf7",
-    "new_integration_commits_sha256": "c35e17bf61843bd79d1562a78f957c7153e24856650ae8f3e3c60e5191e23224",
-    "base_forward_commits_sha256": "177728eaf823e13d9d37ea4ae92fb081f50deef4f53d507dfd2e35f40c5578df",
-    "setup_blob": "94b94d9546f21cadca3bc87ab96b1bc97330911e",
-    "kbuild_blob": "f51f739a6162572d4ab71a8eae22855fb5250c21",
-    "kconfig_blob": "1f30a997c9756a80b9946a9be74cefe4d5d9c1d5",
-    "old_apk_sign_blob": "63d3edd9d8e766afd4fc9b1dc044ed16eeaf99f6",
-    "new_apk_sign_blob": "e40aa9eea69c4675d81ff64919da87f2ee4110b2",
-    "lkm_image_blob": "40d0a2dacf44d70622e964e3d314dd6c9b4d3f9a",
-    "lkm_bootstrap_blob": "0ae6eba0d4437bc201566303e8769cff0e038bc0",
-    "lkm_btf_blob": "1645568d5a7ff56788adfa71f7df81b190982cd5",
-    "forward_commit_count": None,
-    "semantic_assertions": [
-        "paired dev base advances exactly four commits",
-        "dev-susfs replays the same ordered thirteen integration subjects",
-        "kernel setup.sh, Kbuild, and Kconfig blobs are unchanged",
-        "consumed kernel delta is exactly kernel/manager/apk_sign.c",
-        "boot-patch-v2 adds offline LKM injection with BTF-derived ABI checks",
-        "boot-patch-v2 intentionally removes capability, modules-disabled, and LSM hook calls around direct load_module",
-        "v1 scanner removed; strict single-v2 and v3 rejection retained; ZIP64 rejected",
-    ],
-}
 
 class RefreshError(RuntimeError):
     pass
@@ -338,50 +197,6 @@ def replace_validator_literal(text: str, name: str, old: str, new: str) -> str:
     return text.replace(needle, f'{name}="{new}"')
 
 
-def retarget_owned_component_contract_text(
-    text: str, build_text: str, plan: dict
-) -> str:
-    """Retarget exact static Android 12 component expectations in their owner."""
-    replacements = (
-        (
-            "ANDROID12_SOURCE_COMMIT",
-            one_assignment(build_text, "KERNELSU_COMMIT"),
-            str(plan["components"]["KERNELSU_COMMIT"]["new"]),
-            True,
-        ),
-        (
-            "ANDROID12_BASE_COMMIT",
-            one_assignment(build_text, "KERNELSU_BASE_COMMIT"),
-            str(plan["components"]["KERNELSU_BASE_COMMIT"]["new"]),
-            True,
-        ),
-        (
-            "ANDROID12_VERSION",
-            one_assignment(build_text, "EXPECTED_KERNELSU_VERSION"),
-            str(plan["kernelsu"]["expected_version"]),
-            False,
-        ),
-    )
-    updated = text
-    for name, old, new, quoted in replacements:
-        if quoted:
-            if HEX40.fullmatch(old) is None or HEX40.fullmatch(new) is None:
-                raise RefreshError(f"owned component fixture {name} is malformed")
-            old_assignment = f'    {name} = "{old}"'
-            new_assignment = f'    {name} = "{new}"'
-        else:
-            if not old.isdigit() or not new.isdigit():
-                raise RefreshError(f"owned component fixture {name} is malformed")
-            old_assignment = f"    {name} = {old}"
-            new_assignment = f"    {name} = {new}"
-        if updated.count(old_assignment) != 1:
-            raise RefreshError(
-                f"owned component fixture does not exactly pin current {name}"
-            )
-        updated = updated.replace(old_assignment, new_assignment, 1)
-    return updated
-
-
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -398,49 +213,6 @@ def is_exact_run_562_plan(plan: dict) -> bool:
 
 def sha256_lines(lines: list[str]) -> str:
     return sha256_bytes(("\n".join(lines) + "\n").encode())
-
-
-def integration_subjects_equivalent(old: list[str], new: list[str]) -> bool:
-    if old == new:
-        return True
-    if (
-        len(old) != REVIEWED_INTEGRATION_SERIES_LENGTH
-        or len(new) != REVIEWED_INTEGRATION_SERIES_LENGTH
-    ):
-        return False
-    transitions = [
-        (before, after)
-        for before, after in zip(old, new)
-        if before != after
-    ]
-    return (
-        len(transitions) == 1
-        and transitions[0] in ALLOWED_INTEGRATION_SUBJECT_TRANSITIONS
-    )
-
-
-def integration_rewrite_subjects_allowed(
-    old: list[str], new: list[str], *, full_series_rewrite: bool
-) -> bool:
-    if old == new:
-        return True
-    return full_series_rewrite and integration_subjects_equivalent(old, new)
-
-
-def integration_series_comparison(
-    old_subjects: list[str],
-    new_subjects: list[str],
-    old_patch_ids: list[str],
-    new_patch_ids: list[str],
-) -> str:
-    if old_patch_ids == new_patch_ids and old_subjects == new_subjects:
-        return "identical-reviewed-series"
-    if (
-        old_patch_ids == new_patch_ids
-        and integration_subjects_equivalent(old_subjects, new_subjects)
-    ):
-        return "metadata-equivalent-reviewed-series"
-    return "different-reviewed-series"
 
 
 def load_bound_plan(plan_path: pathlib.Path, expected: str) -> dict:
@@ -523,15 +295,28 @@ def sync_integrity_hashes(build_text: str, validator_text: str) -> str:
     )
 
 
+PREVIOUS_HOST_CONTRACT = {
+    "host_clang_sha256":
+        "b9eda0461a8f6516702a52ff84e866aa4a5e8ddf4dd87ddb3591fd65d9a98882",
+    "host_clangxx_sha256":
+        "b9eda0461a8f6516702a52ff84e866aa4a5e8ddf4dd87ddb3591fd65d9a98882",
+    "host_lld_sha256":
+        "dc2832e840e8f419c9b977c933d098e96ac69cb176865569601a2cf89a04600e",
+    "host_clang_version": "clang version 23.1.3",
+    "host_lld_version": "LLD 23.1.3 (compatible with GNU linkers)",
+    "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
+    "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
+}
+
 CURRENT_HOST_CONTRACT = {
     "host_clang_sha256":
-        "ea47045f5972b743ec57a6757e80cf3ddc652ee38929947051d9598bb489ff24",
+        "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
     "host_clangxx_sha256":
-        "fdc52142be6e833aceebde32e8bb40217ae1b499db695dc5571117ad589167f8",
+        "b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44",
     "host_lld_sha256":
-        "c6f5310961879d0fca51441ea0ea9aab3c1bbf59110bbe260d857ca732863f3a",
-    "host_clang_version": "clang version 23.1.1",
-    "host_lld_version": "LLD 23.1.1 (compatible with GNU linkers)",
+        "7f5f9486c8974579a464deaa8b805b1363ad1208d41fe26361f7e32981cdc568",
+    "host_clang_version": "clang version 23.1.4",
+    "host_lld_version": "LLD 23.1.4 (compatible with GNU linkers)",
     "host_cc_command": "env PATH=/usr/bin:/bin /usr/bin/clang",
     "host_cxx_command": "env PATH=/usr/bin:/bin /usr/bin/clang++",
 }
@@ -555,31 +340,16 @@ def current_host_contract(build_text: str) -> dict:
     return host
 
 
-def validate_refresh_baseline_migration(plan_bytes, approval_bytes, build_text, *, plan_path, bindings):
-    """Validate only the exact historical pair, never authorize current calibration.
+def validate_recorded_host_contract(host, build_text, *, historical=False):
+    """Only baseline/sibling evidence may retain the exact previous host."""
+    current = current_host_contract(build_text)
+    if host != current and not (historical and host == PREVIOUS_HOST_CONTRACT):
+        raise RefreshError("recorded host contract differs from current build")
 
-    The in-memory boundary projection checks the unchanged source/product contract
-    against today's build after separately checking the fixed historical host.
-    Approval checks always consume the authentic, unmodified plan and bytes.
-    """
-    if "GKI_REFRESH_PLAN_FILE" in os.environ or "GKI_REFRESH_PLAN_SHA256" in os.environ:
-        raise RefreshError("refresh-only baseline cannot use candidate evidence")
-    if (sha256_bytes(plan_bytes) != HISTORICAL_REFRESH_PLAN_SHA256
-            or sha256_bytes(approval_bytes) != HISTORICAL_REFRESH_APPROVAL_SHA256):
-        raise RefreshError("refresh-only historical plan/approval bytes changed")
-    host = current_host_contract(build_text)
-    plan = json.loads(plan_bytes)
-    approval = json.loads(approval_bytes)
-    boundary = plan["source_transition"]["target_boundary"]
-    if {key: boundary.get(key) for key in host} != HISTORICAL_HOST_CONTRACT:
-        raise RefreshError("refresh-only historical host identity changed")
-    projected = json.loads(plan_bytes)
-    projected["host_contract"] = host
-    projected["source_transition"]["target_boundary"].update(host)
-    validate_plan(projected, build_text, expected_component_pins="new")
-    validate_refresh_approval_evidence(approval, plan, plan_path=plan_path,
-        build_text=build_text, pending_approval=pending_refresh_approval(plan))
-    _validate_calibration_binding(approval, build_text, bindings)
+
+def validate_refresh_baseline_migration(plan_bytes, approval_bytes, build_text, *, plan_path, bindings):
+    """Old Next evidence cannot authorize the Baka build or calibration."""
+    raise RefreshError("Android12 Baka baseline alignment required; historical Next evidence is not reusable")
 
 
 def calibration_binding_region(validator_text: str) -> re.Match:
@@ -603,10 +373,15 @@ def calibration_bindings(validator_text: str) -> dict:
     return bindings
 
 
-def validate_calibration_binding(approval: dict, build_text: str, bindings: dict) -> None:
+def validate_calibration_binding(approval: dict, build_text: str, bindings: dict, *, workspace=None, historical_host=False) -> None:
+    selection = bakasu_contract.active_selection(
+        workspace if workspace is not None else NOMOUNT_CONTRACT.resolve().parents[2], 'android12')
+    if any(approval.get(k) != v or bindings.get(approval.get("calibration_sha256"), {}).get(k) != v
+           for k, v in root_binding(selection).items()):
+        raise RefreshError("Android12 Baka calibration binding missing; baseline alignment required")
     _validate_calibration_binding(approval, build_text, bindings)
-    if bindings[approval["calibration_sha256"]].get("host_contract") != current_host_contract(build_text):
-        raise RefreshError("Android12 calibration binding host contract is absent or changed")
+    validate_recorded_host_contract(bindings[approval["calibration_sha256"]].get("host_contract"),
+                                    build_text, historical=historical_host)
 
 
 def _validate_calibration_binding(approval: dict, build_text: str, bindings: dict) -> None:
@@ -1043,7 +818,7 @@ def _makefile_kernel_version(makefile: str) -> str:
 
 
 def validated_source_target_boundary(
-    build_text: str, reviewed: dict, *, applied: bool = False
+    build_text: str, reviewed: dict, *, applied: bool = False, historical_host: bool = False
 ) -> dict:
     boundary = {
         "target_version": one_assignment(build_text, "TARGET_VERSION"),
@@ -1083,6 +858,8 @@ def validated_source_target_boundary(
         "host_cxx_command": one_assignment(build_text, "HOST_CXX_COMMAND"),
         "lto_mode": one_assignment(build_text, "LTO_MODE"),
     }
+    if historical_host:
+        boundary.update(PREVIOUS_HOST_CONTRACT)
     expected = {
         "target_version": "android12-5.10",
         "android_version": "android12",
@@ -1106,7 +883,7 @@ def validated_source_target_boundary(
             "c669541c969c70190933b4a16384c60de80242c0)"
         ),
         "toolchain_lld_version": "LLD 17.0.0 (compatible with GNU linkers)",
-        **CURRENT_HOST_CONTRACT,
+        **(PREVIOUS_HOST_CONTRACT if historical_host else CURRENT_HOST_CONTRACT),
         "lto_mode": "full",
     }
     old_version = str(reviewed.get("old_kernel_version", ""))
@@ -1143,6 +920,12 @@ def validated_source_target_boundary(
         "old_sublevel": old_sublevel,
         "sublevel": new_sublevel,
     }
+
+
+def parsed_git_count(value: str, label: str) -> int:
+    if re.fullmatch(r"[0-9]+", value) is None:
+        raise RefreshError(f"{label} count is malformed")
+    return int(value)
 
 
 def review_source_head_advance(
@@ -1305,7 +1088,7 @@ def discover_source_head_transition(
 def require_susfs_patch_plan(plan, *, historical=False):
     try:
         susfs_patch_contract.validate_plan_identity(plan, pathlib.Path(__file__).resolve().parents[1], historical=historical)
-    except susfs_patch_contract.ContractError as error:
+    except (susfs_patch_contract.ContractError, ValueError) as error:
         raise RefreshError(str(error)) from error
 
 
@@ -1330,7 +1113,9 @@ def pending_calibration_matches_plan(build_text: str, plan: dict) -> bool:
         nomount_contract.pending_identity_label(pair),
     )
     return (
-        plan.get("selected_source") == selected_source_identity(build_text)
+        all(plan.get(k) == v for k, v in plan_root_binding(plan).items())
+        and plan["components"]["KERNELSU_COMMIT"]["new"] == one_assignment(build_text, "KERNELSU_COMMIT")
+        and plan.get("selected_source") == selected_source_identity(build_text)
         and plan.get("resolved_manifest") == resolved_manifest_identity(build_text)
         and all(plan.get("components", {}).get(name, {}).get("new") == one_assignment(build_text, name)
                 for name in COMPONENTS)
@@ -1350,10 +1135,12 @@ def calibration_is_stale(build_text: str, *, nomount_approval=None) -> bool:
                 calibration_bindings((root / "tests/validate-host-build.sh").read_text()))
         except (OSError, ValueError, KeyError, RefreshError):
             return True
-    # Historical Images predate either NoMount dev or OPEN_REDIRECT=y.
-    # Preserve their hashes and approvals until a new calibration replaces them.
+    # These Images predate NoMount dev, OPEN_REDIRECT=y, or the current
+    # CFS_BANDWIDTH=n / CGROUP_PIDS=n requests (run 843). Preserve their
+    # hashes and approvals until normal discover/apply/freeze replaces them.
     source = one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
     if source in {
+        "forgejo-refresh-run-843-commit-bd08111c63e930455582f82823a980fc7eab6571",
         "forgejo-refresh-run-635-commit-bfdcb68d2852fd5158334692314684cd8f8c35ed",
         "forgejo-refresh-run-641-commit-68a8d624324f931e080173927646ddfac2fbed79",
     }:
@@ -1395,6 +1182,9 @@ def calibration_is_pending(build_text: str, *, nomount_pair=None) -> bool:
     )
     values = [one_assignment(build_text, name) for name in names]
     pending = values == ["0" * 64] * 2
+    if pending and one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE") == "pending-bakasu-9097b1a1-root-core":
+        validate_root(build_text)
+        return True
     if pending and nomount_pair is None and calibration_is_stale(build_text):
         return False
     if pending != (
@@ -1412,9 +1202,17 @@ def validate_refresh_approval_evidence(
     plan_path: pathlib.Path,
     build_text: str,
     pending_approval: dict,
+    historical_host=False,
 ) -> None:
+    validate_plan(plan, build_text, expected_component_pins="new", historical_host=historical_host)
+    if pending_approval != pending_refresh_approval(plan):
+        raise RefreshError("pending approval differs from exact plan binding")
+    if any(approval.get(k) != v for k, v in plan_root_binding(plan).items()):
+        raise RefreshError("Android12 Baka approval identity mismatch")
     if "nomount" in plan and approval != pending_approval and "nomount" not in approval:
         raise RefreshError("Android12 approval is missing its reviewed NoMount identity")
+    if plan_path.read_bytes() != (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode():
+        raise RefreshError("approval plan bytes differ from reviewed plan")
     if approval == pending_approval:
         if not pending_calibration_matches_plan(build_text, plan) and (
             "nomount" in plan or not calibration_is_pending(build_text)
@@ -1433,6 +1231,7 @@ def validate_refresh_approval_evidence(
             "prior_refresh_plan_sha256", "calibration_sha256", "calibration_source",
             "candidate_parent_commit", "selected_source", "resolved_manifest",
         }
+        expected_keys.update(root_binding())
         if "nomount" in approval:
             expected_keys.add("nomount")
             try:
@@ -1490,6 +1289,7 @@ def validate_refresh_approval_evidence(
         "selected_source",
         "resolved_manifest",
     }
+    expected_keys.update(root_binding())
     if "nomount" in approval:
         expected_keys.add("nomount")
         try:
@@ -1627,8 +1427,8 @@ def pending_refresh_approval(plan: dict) -> dict:
         "approving_actor": None,
         "base_repository_commit": plan["base_repository_commit"],
         "calibration_sha256": None,
-        "refresh_plan_sha256": (sha256_bytes((json.dumps(plan, indent=2, sort_keys=True) + "\n").encode())
-                                if official_freshness.FIELD in plan else None),
+        "refresh_plan_sha256": sha256_bytes((json.dumps(plan, indent=2, sort_keys=True) + "\n").encode()),
+        **plan_root_binding(plan),
         "resolved_manifest": plan["resolved_manifest"],
         "schema_version": 1,
         "selected_source": plan["selected_source"],
@@ -1636,254 +1436,8 @@ def pending_refresh_approval(plan: dict) -> dict:
     }
 
 
-def validate_paired_kernelsu_evidence(item: dict, base_item: dict, *, official_head=None) -> None:
-    if official_head is None:
-        official_head = item.get("new_base")
-    integration_only = item.get("relation") in {
-        INTEGRATION_ONLY_FORWARD_RELATION,
-        INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
-    }
-    equivalent_rewrite = (
-        item.get("relation") == INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION
-    )
-    expected_keys = {
-        "name", "url", "ref", "old", "new", "relation",
-        *(INTEGRATION_ONLY_EQUIVALENT_TREE_EVIDENCE_KEYS
-          if equivalent_rewrite else (INTEGRATION_ONLY_EVIDENCE_KEYS
-          if integration_only else PAIRED_KERNELSU_EVIDENCE_KEYS)),
-    }
-    if set(item) != expected_keys:
-        raise RefreshError("paired KernelSU update evidence schema is malformed")
-    hex_fields = (
-        "old", "new", "old_tree", "new_tree", "old_integrated_kernel_tree",
-        "new_integrated_kernel_tree", "old_base", "new_base", "old_base_tree",
-        "new_base_tree", "old_base_kernel_tree", "new_base_kernel_tree",
-        "old_integration_merge_base", "new_integration_merge_base", "base_merge_base",
-        "old_official_sync_commit", "new_official_sync_commit",
-        "official_sync_remote_head",
-    )
-    if any(not HEX40.fullmatch(str(item.get(key, ""))) for key in hex_fields):
-        raise RefreshError("paired KernelSU update tree/ancestry evidence is malformed")
-    for key in (
-        "changed_paths", "integrated_kernel_changed_paths", "base_changed_paths",
-        "base_kernel_changed_paths",
-    ):
-        paths = item.get(key)
-        if not isinstance(paths, list) or len(paths) != len(set(paths)):
-            raise RefreshError("paired KernelSU changed-path evidence is malformed")
-        for line in paths:
-            if not isinstance(line, str) or not line or "\x00" in line:
-                raise RefreshError("paired KernelSU changed-path evidence is malformed")
-            for value in line.split("\t")[1:]:
-                path = pathlib.PurePosixPath(value)
-                if path.is_absolute() or ".." in path.parts:
-                    raise RefreshError("paired KernelSU changed-path evidence is unsafe")
-    if not equivalent_rewrite and not item["changed_paths"]:
-        raise RefreshError("paired KernelSU forward scope is empty")
-    if integration_only:
-        if item["base_changed_paths"] or item["base_kernel_changed_paths"]:
-            raise RefreshError("integration-only KernelSU base scope changed")
-    elif not item["base_changed_paths"]:
-        raise RefreshError("paired KernelSU forward scope is empty")
-    if (
-        item["old"] == item["new"]
-        or item["old_integration_merge_base"] != item["old_base"]
-        or item["new_integration_merge_base"] != item["new_base"]
-        or item["old_official_sync_commit"] != item["old_base"]
-        or item["new_official_sync_commit"] != item["new_base"]
-    ):
-        raise RefreshError("paired KernelSU update ancestry is incoherent")
-    if equivalent_rewrite:
-        if (
-            item["old_tree"] != item["new_tree"]
-            or item["old_integrated_kernel_tree"]
-            != item["new_integrated_kernel_tree"]
-            or item["changed_paths"]
-            or item["integrated_kernel_changed_paths"]
-        ):
-            raise RefreshError("integration-only equivalent-tree content changed")
-    elif item["old_tree"] == item["new_tree"]:
-        raise RefreshError("paired KernelSU update ancestry is incoherent")
-    if integration_only:
-        relation_merge_base_key = (
-            "rewrite_merge_base" if equivalent_rewrite
-            else "integration_forward_merge_base"
-        )
-        relation_merge_base = item.get(relation_merge_base_key)
-        if (
-            not HEX40.fullmatch(str(relation_merge_base or ""))
-            or (equivalent_rewrite
-                and relation_merge_base in {item["old"], item["new"]})
-            or (not equivalent_rewrite and relation_merge_base != item["old"])
-            or item["old_base"] != item["new_base"]
-            or item["old_base_tree"] != item["new_base_tree"]
-            or item["old_base_kernel_tree"] != item["new_base_kernel_tree"]
-            or item["base_merge_base"] != item["old_base"]
-        ):
-            raise RefreshError("integration-only KernelSU base identity changed")
-    elif (
-        item["old_base"] == item["new_base"]
-        or item["old_base_tree"] == item["new_base_tree"]
-        or item["base_merge_base"] != item["old_base"]
-    ):
-        raise RefreshError("paired KernelSU update ancestry is incoherent")
-    for key in ("forward_commit_count", "reverse_commit_count", "base_forward_commit_count"):
-        if not isinstance(item.get(key), int) or isinstance(item[key], bool):
-            raise RefreshError("paired KernelSU update ancestry counts are malformed")
-    if integration_only:
-        if (
-            item["forward_commit_count"] <= 0
-            or (equivalent_rewrite
-                and (item["reverse_commit_count"] <= 0
-                     or item["forward_commit_count"]
-                     != item["reverse_commit_count"]))
-            or (not equivalent_rewrite and item["reverse_commit_count"] != 0)
-            or item["base_forward_commit_count"] != 0
-        ):
-            raise RefreshError("integration-only KernelSU ancestry counts are malformed")
-    elif any(item[key] <= 0 for key in (
-        "forward_commit_count", "reverse_commit_count", "base_forward_commit_count"
-    )):
-        raise RefreshError("paired KernelSU update ancestry counts are malformed")
-    for side in ("old", "new"):
-        commits = item.get(f"{side}_integration_commits")
-        subjects = item.get(f"{side}_integration_subjects")
-        patch_ids = item.get(f"{side}_integration_patch_ids")
-        if (
-            not isinstance(commits, list)
-            or not commits
-            or len(commits) != len(set(commits))
-            or any(not HEX40.fullmatch(str(value)) for value in commits)
-            or commits[-1] != item[side]
-            or item.get(f"{side}_integration_commits_sha256") != sha256_lines(commits)
-            or item.get(f"{side}_integration_commit_count") != len(commits)
-            or not isinstance(subjects, list)
-            or len(subjects) != len(commits)
-            or any(not isinstance(value, str) or not value or "\x00" in value for value in subjects)
-            or item.get(f"{side}_integration_subjects_sha256") != sha256_lines(subjects)
-            or item.get(f"{side}_integration_subject_count") != len(subjects)
-            or not isinstance(patch_ids, list)
-            or len(patch_ids) != len(commits)
-            or any(not HEX40.fullmatch(str(value)) for value in patch_ids)
-            or item.get(f"{side}_integration_patch_ids_sha256") != sha256_lines(patch_ids)
-            or item.get(f"{side}_integration_patch_id_count") != len(patch_ids)
-        ):
-            raise RefreshError("paired KernelSU update series evidence is malformed")
-    base_commits = item.get("base_forward_commits")
-    if (
-        not isinstance(base_commits, list)
-        or (not integration_only and not base_commits)
-        or len(base_commits) != len(set(base_commits))
-        or any(not HEX40.fullmatch(str(value)) for value in base_commits)
-        or (not integration_only and base_commits[-1] != item["new_base"])
-        or item.get("base_forward_commits_sha256") != sha256_lines(base_commits)
-        or item["base_forward_commit_count"] != len(base_commits)
-        or item.get("new_subject") != item["new_integration_subjects"][-1]
-    ):
-        raise RefreshError("paired KernelSU update commit inventory is inconsistent")
-    if integration_only:
-        if equivalent_rewrite:
-            rewrite_merge_base = item["rewrite_merge_base"]
-            full_series_rewrite = rewrite_merge_base == item["old_base"]
-            if (
-                len(item["old_integration_commits"])
-                != len(item["new_integration_commits"])
-                or not integration_rewrite_subjects_allowed(
-                    item["old_integration_subjects"],
-                    item["new_integration_subjects"],
-                    full_series_rewrite=full_series_rewrite,
-                )
-                or item["old_integration_patch_ids"]
-                != item["new_integration_patch_ids"]
-                or (not full_series_rewrite
-                    and rewrite_merge_base not in item["old_integration_commits"])
-                or (not full_series_rewrite
-                    and rewrite_merge_base not in item["new_integration_commits"])
-            ):
-                raise RefreshError(
-                    "integration-only equivalent-tree series evidence is malformed"
-                )
-            if full_series_rewrite:
-                if (
-                    item["forward_commit_count"]
-                    != len(item["new_integration_commits"])
-                    or item["reverse_commit_count"]
-                    != len(item["old_integration_commits"])
-                ):
-                    raise RefreshError(
-                        "integration-only full-series rewrite evidence is malformed"
-                    )
-            else:
-                old_rewrite_index = item["old_integration_commits"].index(
-                    rewrite_merge_base
-                )
-                new_rewrite_index = item["new_integration_commits"].index(
-                    rewrite_merge_base
-                )
-                if (
-                    old_rewrite_index != new_rewrite_index
-                    or item["old_integration_commits"][:old_rewrite_index + 1]
-                    != item["new_integration_commits"][:new_rewrite_index + 1]
-                    or item["forward_commit_count"]
-                    != len(item["new_integration_commits"])
-                    - new_rewrite_index - 1
-                    or item["reverse_commit_count"]
-                    != len(item["old_integration_commits"])
-                    - old_rewrite_index - 1
-                ):
-                    raise RefreshError(
-                        "integration-only equivalent-tree rewrite evidence is malformed"
-                    )
-        elif (
-            item["new_integration_commits"][: len(item["old_integration_commits"])]
-            != item["old_integration_commits"]
-            or item["new_integration_subjects"][: len(item["old_integration_subjects"])]
-            != item["old_integration_subjects"]
-            or item["new_integration_patch_ids"][: len(item["old_integration_patch_ids"])]
-            != item["old_integration_patch_ids"]
-            or item["forward_commit_count"]
-            != len(item["new_integration_commits"])
-            - len(item["old_integration_commits"])
-            or item["reverse_commit_count"] != 0
-        ):
-            raise RefreshError("integration-only KernelSU series evidence is malformed")
-    elif (
-        item["reverse_commit_count"] != len(item["old_integration_commits"])
-        or item["forward_commit_count"]
-        != len(base_commits) + len(item["new_integration_commits"])
-    ):
-        raise RefreshError("paired KernelSU update commit inventory is inconsistent")
-    comparison = integration_series_comparison(
-        item["old_integration_subjects"],
-        item["new_integration_subjects"],
-        item["old_integration_patch_ids"],
-        item["new_integration_patch_ids"],
-    )
-    if item.get("integration_series_comparison") != comparison:
-        raise RefreshError("paired KernelSU update series comparison is inconsistent")
-    official_ref = f"refs/heads/{KERNELSU_OFFICIAL_SYNC_FIXED['branch']}"
-    if (
-        item.get("official_sync_repository") != KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
-        or item.get("official_sync_ref") != official_ref
-        or item.get("official_sync_remote_head") != official_head
-    ):
-        raise RefreshError("paired KernelSU official-sync evidence is malformed")
-    if (
-        item["old_base"] != base_item.get("old")
-        or item["new_base"] != base_item.get("new")
-        or item["old_base_tree"] != base_item.get("old_tree")
-        or item["new_base_tree"] != base_item.get("new_tree")
-        or item["base_changed_paths"] != base_item.get("changed_paths")
-        or item["base_forward_commit_count"] != base_item.get("forward_commit_count")
-        or base_item.get("relation") != (
-            "unchanged" if integration_only else "forward"
-        )
-    ):
-        raise RefreshError("paired KernelSU update differs from base component evidence")
-
-
 def validate_source_transition(
-    transition: dict, build_text: str, *, applied: bool, nomount_pair=None
+    transition: dict, build_text: str, *, applied: bool, nomount_pair=None, historical_host=False
 ) -> str:
     expected_keys = {
         "relation",
@@ -2057,7 +1611,7 @@ def validate_source_transition(
             raise RefreshError("source transition old manifest is stale")
         candidate_text = retarget_build_contract(build_text, transition)
     if transition.get("target_boundary") != validated_source_target_boundary(
-        candidate_text, transition, applied=True
+        candidate_text, transition, applied=True, historical_host=historical_host
     ):
         raise RefreshError("source transition target boundary is inconsistent")
     expected_derived = {
@@ -2096,6 +1650,86 @@ def validate_source_transition(
     return candidate_text
 
 
+def source_proof(selection=None):
+    return bakasu_contract.source_proof(selection)
+
+def pinned_root_component():
+    return {"name": "BakaSU", "url": bakasu_contract.identity()["repository"],
+            "ref": bakasu_source.COMMIT, "old": bakasu_source.COMMIT,
+            "new": bakasu_source.COMMIT, "relation": "pinned-boot-tested"}
+
+def discover_root_source(workspace, audit_root):
+    """Audit main against this family's committed root, without applying it."""
+    ensure_disk_backed(audit_root)
+    old = one_assignment((workspace / 'build-gki-5.10.sh').read_text(), 'KERNELSU_COMMIT')
+    return refresh_source_contract.discover_bakasu(
+        old, 'android12-5.10', audit_root, ls_remote, fetch_audit_repository, git_text,
+        lambda repository: run_network(
+            ['git', f'--git-dir={repository}', 'fetch', '--force', '--no-tags',
+             refresh_source_contract.BAKASU_URL, '+refs/tags/*:refs/tags/*'],
+            label='BakaSU version tag audit'))
+
+
+def reprove_root_source(workspace, audit_root=None, *, selection=None, applied=False):
+    """Reprove a selected main snapshot, or the immutable historical root proof."""
+    if audit_root is None:
+        scratch = pathlib.Path(os.environ["TMPDIR"])
+        ensure_disk_backed(scratch)
+        with tempfile.TemporaryDirectory(prefix="baka-proof-", dir=scratch) as directory:
+            return reprove_root_source(workspace, pathlib.Path(directory), selection=selection, applied=applied)
+    if selection is not None:
+        old = one_assignment((workspace / 'build-gki-5.10.sh').read_text(), 'KERNELSU_COMMIT')
+        if (selection.get('family') != 'android12-5.10'
+                or old != selection.get('component', {}).get('new' if applied else 'old')):
+            raise RefreshError('BakaSU selected source family/pin mismatch')
+        actual = refresh_source_contract.discover_bakasu(
+            selection['component']['old'], 'android12-5.10', audit_root,
+            ls_remote, fetch_audit_repository, git_text,
+            lambda repository: run_network(
+                ['git', f'--git-dir={repository}', 'fetch', '--force', '--no-tags',
+                 refresh_source_contract.BAKASU_URL, '+refs/tags/*:refs/tags/*'],
+                label='BakaSU version tag audit'))
+        if actual != selection:
+            raise RefreshError('BakaSU selected source proof changed')
+        return actual['transformation']
+    if bakasu_contract.workspace_profile(workspace, 'android12')['kernelsu_identity'] != bakasu_contract.identity():
+        raise RefreshError('historical BakaSU reproof cannot authorize selected active root')
+    repository = audit_root / "bakasu.git"
+    root = pinned_root_component()
+    fetch_audit_repository(repository, root["url"], root["ref"], root["old"], root["new"])
+    for path, expected in bakasu_source.IMMUTABLE.items():
+        refresh_source_contract.fixed_blob(repository, root["new"], path, expected)
+    paths = ("kernel/Kbuild", "kernel/tools/susfs_compat.mk")
+    before = [refresh_source_contract.blob(repository, root["new"], path)[0] for path in paths]
+    after = bakasu_source.transform(*(raw.decode() for raw in before))
+    evidence = {path: {"before_sha256": sha256_bytes(raw), "after_sha256": sha256_bytes(transformed.encode())}
+                for path, raw, transformed in zip(paths, before, after)}
+    if evidence != source_proof():
+        raise RefreshError("Baka source proof mismatch")
+    return evidence
+def validate_root(build_text, selection=None):
+    selected = bakasu_contract.selected_identity(selection)
+    expected = {"KERNELSU_COMMIT": selected['commit'],
+                "EXPECTED_KERNELSU_VERSION": str(selected["version"]),
+                "KERNELSU_TAG": selected['tag'],
+                "BAKASU_REPOSITORY": selected["repository"]}
+    for name, value in expected.items():
+        if one_assignment(build_text, name) != value:
+            raise RefreshError("Android12 Baka identity changed: " + name)
+
+def root_binding(selection=None):
+    return {"family": "android12-5.10", "root_implementation": "bakasu",
+            "kernelsu": bakasu_contract.selected_identity(selection), "bakasu_source": source_proof(selection)}
+
+
+def plan_root_binding(plan):
+    return root_binding(bakasu_contract.plan_selection(plan, 'android12'))
+
+
+def active_root_binding():
+    return root_binding(bakasu_contract.active_selection(NOMOUNT_CONTRACT.resolve().parents[2], 'android12'))
+
+
 def validate_plan(
     plan: dict,
     build_text: str,
@@ -2103,17 +1737,30 @@ def validate_plan(
     expected_component_pins: str = "old",
     nomount=None,
     workspace=None,
+    historical_host=False,
 ) -> None:
+    if type(plan.get("schema_version")) is not int or plan["schema_version"] != 3:
+        raise RefreshError("Android12 Baka refresh plan schema must be 3")
     if expected_component_pins == "new" and nomount is None:
         nomount = plan_nomount_identity(plan)
+    try:
+        selection = bakasu_contract.plan_selection(plan, 'android12',
+            one_assignment(build_text, 'KERNELSU_COMMIT'), applied=expected_component_pins == 'new')
+    except ValueError as error:
+        raise RefreshError(str(error)) from error
+    active = (selection if expected_component_pins == 'new' else
+              bakasu_contract.active_selection(workspace if workspace is not None else NOMOUNT_CONTRACT.resolve().parents[2], 'android12'))
+    validate_root(build_text, active)
     validate_source_identity(selected_source_identity(build_text))
     if expected_component_pins not in {"old", "new"}:
         raise RefreshError("refresh plan component pin state is invalid")
-    if type(plan.get("schema_version")) is not int or plan["schema_version"] not in (1, 2):
-        raise RefreshError("refresh plan schema must be 1 or 2")
-    if not HEX40.fullmatch(str(plan.get("base_repository_commit", ""))):
+    if type(plan.get("schema_version")) is not int or plan["schema_version"] != 3:
+        raise RefreshError("Android12 Baka refresh plan schema must be 3")
+    if (not HEX40.fullmatch(str(plan.get("base_repository_commit", "")))
+            or plan["base_repository_commit"] == "0" * 40):
         raise RefreshError("refresh plan base repository commit is malformed")
-    expected_keys = {
+    expected_keys = ({"root_selection"} if selection is not None else set()) | {
+        "family", "root_implementation", "bakasu_source",
         "schema_version",
         "base_repository_commit",
         "calibration_required",
@@ -2125,19 +1772,14 @@ def validate_plan(
         "resolved_manifest",
     }
     try:
-        susfs_patch_contract.validate_plan_identity(plan, workspace if workspace is not None else pathlib.Path(__file__).resolve().parents[1], historical=True)
+        susfs_patch_contract.validate_plan_identity(plan, workspace if workspace is not None else pathlib.Path(__file__).resolve().parents[1], historical=False)
     except susfs_patch_contract.ContractError as error:
         raise RefreshError(str(error)) from error
-    if official_freshness.FIELD in plan:
-        expected_keys.add(official_freshness.FIELD)
-        try:
-            official_freshness.validate_plan(plan)
-        except (ValueError, KeyError, TypeError) as error:
-            raise RefreshError(str(error)) from error
+    if any(plan.get(key) != value for key, value in plan_root_binding(plan).items()):
+        raise RefreshError("Android12 Baka root/family/source proof mismatch")
     if "host_contract" in plan:
         expected_keys.add("host_contract")
-        if plan["host_contract"] != current_host_contract(build_text):
-            raise RefreshError("refresh plan host contract differs from current build")
+        validate_recorded_host_contract(plan["host_contract"], build_text, historical=historical_host)
     else:
         raise RefreshError("refresh plan lacks current host contract")
     source_transition = plan.get("source_transition")
@@ -2155,18 +1797,12 @@ def validate_plan(
         "rewrites": "fail-closed-for-human-review",
         "toolchain": CURRENT_TOOLCHAIN_POLICY,
     }
-    historical_policy = {
-        **expected_policy,
-        "toolchain": RUN_562_HISTORICAL_TOOLCHAIN_POLICY,
-    }
-    policy_is_valid = plan.get("policy") == expected_policy or (
-        plan.get("policy") == historical_policy and is_exact_run_562_plan(plan)
-    )
+    policy_is_valid = plan.get("policy") == expected_policy
     if "nomount" in plan:
         expected_keys.add("nomount")
         plan_nomount_identity(plan)
     nomount_changed = False
-    if plan['schema_version'] == 2:
+    if plan['schema_version'] == 3:
         expected_keys.update(('nomount', 'nomount_transition'))
         try:
             transition = plan.get('nomount_transition')
@@ -2191,7 +1827,8 @@ def validate_plan(
             source_transition,
             build_text,
             applied=expected_component_pins == "new",
-            nomount_pair=(plan["nomount_transition"]["old"] if plan["schema_version"] == 2 else plan_nomount_identity(plan)),
+            historical_host=historical_host and plan["host_contract"] == PREVIOUS_HOST_CONTRACT,
+            nomount_pair=(plan["nomount_transition"]["old"] if plan["schema_version"] == 3 else plan_nomount_identity(plan)),
         )
         if source_transition is not None
         else build_text
@@ -2205,7 +1842,7 @@ def validate_plan(
     ):
         raise RefreshError("refresh plan resolved manifest is inconsistent")
     components = plan.get("components")
-    if not isinstance(components, dict) or set(components) != set(COMPONENTS):
+    if not isinstance(components, dict) or set(components) != set(COMPONENTS) | {"KERNELSU_COMMIT"}:
         raise RefreshError("refresh plan component set is incomplete or unexpected")
     for constant in COMPONENTS:
         item = components[constant]
@@ -2227,27 +1864,6 @@ def validate_plan(
         relation = item.get("relation")
         if relation == kernel_patches_freshness.BRIDGE_RELATION:
             expected_item_keys.add("semantic_bridge")
-        elif relation == "equivalent-integrated-kernel-tree":
-            expected_item_keys.update(
-                {"old_integrated_kernel_tree", "new_integrated_kernel_tree"}
-            )
-        elif relation in {
-            PAIRED_KERNELSU_FORWARD_RELATION,
-            INTEGRATION_ONLY_FORWARD_RELATION,
-            INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
-        }:
-            expected_item_keys = {
-                "name", "url", "ref", "old", "new", "relation",
-                *(INTEGRATION_ONLY_EQUIVALENT_TREE_EVIDENCE_KEYS
-                  if relation == INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION
-                  else (INTEGRATION_ONLY_EVIDENCE_KEYS
-                  if relation == INTEGRATION_ONLY_FORWARD_RELATION
-                  else PAIRED_KERNELSU_EVIDENCE_KEYS)),
-            }
-        elif relation == REVIEWED_KERNELSU_REWRITE["relation"]:
-            expected_item_keys = {"name", "url", "ref"} | set(
-                REVIEWED_KERNELSU_REWRITE
-            )
         if set(item) != expected_item_keys:
             raise RefreshError(
                 f"refresh plan relation evidence is incomplete or unexpected: {constant}"
@@ -2265,27 +1881,6 @@ def validate_plan(
             raise RefreshError(
                 f"refresh plan {expected_component_pins} pin no longer matches {constant}"
             )
-        if relation == REVIEWED_KERNELSU_REWRITE["relation"]:
-            reviewed_evidence = {
-                key: value for key, value in item.items() if key not in {"name", "url", "ref"}
-            }
-            if constant != "KERNELSU_COMMIT" or reviewed_evidence != REVIEWED_KERNELSU_REWRITE:
-                raise RefreshError(
-                    "refresh plan does not contain the exact reviewed KernelSU rewrite"
-                )
-            continue
-        if relation in {
-            PAIRED_KERNELSU_FORWARD_RELATION,
-            INTEGRATION_ONLY_FORWARD_RELATION,
-            INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
-        }:
-            if constant != "KERNELSU_COMMIT":
-                raise RefreshError("paired KernelSU relation is assigned to the wrong component")
-            validate_paired_kernelsu_evidence(
-                item, components["KERNELSU_BASE_COMMIT"],
-                official_head=plan.get(official_freshness.FIELD, {}).get("observed_official_head"),
-            )
-            continue
         if relation == kernel_patches_freshness.BRIDGE_RELATION:
             if constant != "KERNEL_PATCHES_COMMIT":
                 raise RefreshError("kernel_patches bridge assigned to another component")
@@ -2295,8 +1890,6 @@ def validate_plan(
                 raise RefreshError(str(error)) from error
             continue
         allowed = {"unchanged", "forward", "equivalent-tree"}
-        if constant == "KERNELSU_COMMIT":
-            allowed.add("equivalent-integrated-kernel-tree")
         if relation not in allowed:
             raise RefreshError(f"refresh plan relation is unsafe for {constant}: {relation}")
         subject = item.get("new_subject")
@@ -2339,136 +1932,14 @@ def validate_plan(
                 and changed_paths == []
                 and count is None
             )
-        else:
-            old_kernel = str(item.get("old_integrated_kernel_tree", ""))
-            new_kernel = str(item.get("new_integrated_kernel_tree", ""))
-            valid_relation_evidence = (
-                constant == "KERNELSU_COMMIT"
-                and old != new
-                and old_tree != new_tree
-                and bool(changed_paths)
-                and count is None
-                and HEX40.fullmatch(old_kernel) is not None
-                and old_kernel == new_kernel
-            )
         if not valid_relation_evidence:
             raise RefreshError(
                 f"refresh plan relation evidence is inconsistent: {constant} {relation}"
-            )
-    kernelsu_changed = (
-        components["KERNELSU_COMMIT"]["old"]
-        != components["KERNELSU_COMMIT"]["new"]
-        or components["KERNELSU_BASE_COMMIT"]["old"]
-        != components["KERNELSU_BASE_COMMIT"]["new"]
-    )
-    if (
-        kernelsu_changed
-        and components["KERNELSU_COMMIT"]["relation"]
-        not in {
-            PAIRED_KERNELSU_FORWARD_RELATION,
-            INTEGRATION_ONLY_FORWARD_RELATION,
-            INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
-            REVIEWED_KERNELSU_REWRITE["relation"],
-        }
-    ):
-        raise RefreshError("changed KernelSU tuple did not pass the paired audit")
-    kernelsu = plan.get("kernelsu")
-    if not isinstance(kernelsu, dict):
-        raise RefreshError("refresh plan KernelSU review is absent")
-    expected_version = kernelsu.get("expected_version")
-    if not isinstance(expected_version, int) or expected_version < 30000:
-        raise RefreshError("refresh plan KernelSU version is invalid")
-    if kernelsu.get("merge_base") != components["KERNELSU_BASE_COMMIT"]["new"]:
-        raise RefreshError("refresh plan KernelSU merge base is incoherent")
-    current_tag = str(kernelsu.get("current_tag", ""))
-    version_tag = str(kernelsu.get("version_tag", ""))
-    current_tag_object = str(kernelsu.get("current_tag_object", ""))
-    current_tag_commit = str(kernelsu.get("current_tag_commit", ""))
-    version_tag_commit = str(kernelsu.get("version_tag_commit", ""))
-    version_tag_object = str(kernelsu.get("version_tag_object", ""))
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version_tag):
-        raise RefreshError("refresh plan KernelSU version tag is malformed")
-    if not all(
-        HEX40.fullmatch(value)
-        for value in (current_tag_object, current_tag_commit, version_tag_commit, version_tag_object)
-    ):
-        raise RefreshError("refresh plan KernelSU tag identity is malformed")
-    if expected_component_pins == "old":
-        expected_tag = current_tag
-        expected_tag_object = current_tag_object
-        expected_tag_commit = current_tag_commit
-    else:
-        expected_tag = version_tag
-        expected_tag_object = version_tag_object
-        expected_tag_commit = version_tag_commit
-        if one_assignment(build_text, "EXPECTED_KERNELSU_VERSION") != str(expected_version):
-            raise RefreshError("refresh plan new KernelSU version no longer matches")
-    if one_assignment(build_text, "KERNELSU_TAG") != expected_tag:
-        raise RefreshError(
-            f"refresh plan {expected_component_pins} KernelSU tag no longer matches"
-        )
-    if one_assignment(build_text, "KERNELSU_TAG_OBJECT") != expected_tag_object:
-        raise RefreshError(
-            f"refresh plan {expected_component_pins} KernelSU tag object no longer matches"
-        )
-    if one_assignment(build_text, "KERNELSU_TAG_COMMIT") != expected_tag_commit:
-        raise RefreshError(
-            f"refresh plan {expected_component_pins} KernelSU tag commit no longer matches"
-        )
-    ksu_item = components["KERNELSU_COMMIT"]
-    basic_ksu_keys = {
-        "merge_base", "current_tag", "current_tag_object", "current_tag_commit",
-        "version_tag", "version_tag_object", "version_tag_commit", "expected_version",
-    }
-    relation_keys = (
-        INTEGRATION_ONLY_EQUIVALENT_TREE_EVIDENCE_KEYS
-        if ksu_item["relation"] == INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION
-        else (INTEGRATION_ONLY_EVIDENCE_KEYS
-              if ksu_item["relation"] == INTEGRATION_ONLY_FORWARD_RELATION
-              else (PAIRED_KERNELSU_EVIDENCE_KEYS
-              if ksu_item["relation"] == PAIRED_KERNELSU_FORWARD_RELATION
-              else ()))
-    )
-    if set(kernelsu) != basic_ksu_keys | set(relation_keys):
-        raise RefreshError("refresh plan KernelSU evidence schema is malformed")
-    if any(kernelsu.get(key) != ksu_item.get(key) for key in relation_keys):
-        raise RefreshError("refresh plan KernelSU evidence is not internally consistent")
-    if (
-        ksu_item["relation"] == PAIRED_KERNELSU_FORWARD_RELATION
-        and expected_component_pins == "old"
-    ):
-        current_version = int(one_assignment(build_text, "EXPECTED_KERNELSU_VERSION"))
-        if (
-            expected_version <= current_version
-            or expected_version - current_version
-            != ksu_item["base_forward_commit_count"]
-        ):
-            raise RefreshError("paired KernelSU version transition is not strictly forward")
-    if (
-        ksu_item["relation"] in {
-            INTEGRATION_ONLY_FORWARD_RELATION,
-            INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION,
-        }
-        and expected_component_pins == "old"
-    ):
-        current_version = int(one_assignment(build_text, "EXPECTED_KERNELSU_VERSION"))
-        if (
-            expected_version != current_version
-            or current_tag != version_tag
-            or current_tag_object != version_tag_object
-            or current_tag_commit != version_tag_commit
-        ):
-            raise RefreshError(
-                "integration-only KernelSU identity changed with unchanged base"
             )
     calculated_changed = (
         nomount_changed or source_transition is not None
         or any(item["old"] != item["new"] for item in components.values())
         or calibration_required
-        or str(expected_version) != one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-        or current_tag != version_tag
-        or current_tag_object != version_tag_object
-        or current_tag_commit != version_tag_commit
     )
     if plan.get("changes_detected") is not calculated_changed:
         raise RefreshError(
@@ -2499,52 +1970,32 @@ def apply_plan(
     plan: dict,
     *,
     source_contract_paths: tuple[pathlib.Path, ...] = (),
-    wild_upstream_contract_path: pathlib.Path | None = None,
     asset_dir: pathlib.Path | None = None,
 ) -> bool:
     original_build_text = build_path.read_text()
-    require_susfs_patch_plan(plan, historical="tools/susfs_patch_contract.py" not in original_build_text)
+    require_susfs_patch_plan(plan)
     build_text = original_build_text
     validator_text = validator_path.read_text()
-    validate_plan(plan, build_text)
-    if plan["schema_version"] == 2:
+    validate_plan(plan, build_text, workspace=build_path.resolve().parent)
+    if plan["schema_version"] == 3:
         nomount_refresh.reprove_snapshot(plan["nomount_transition"], ls_remote)
-    official_freshness.reprove_plan(plan, previous_head=official_freshness.prior_official_head(report_path, approval_path))
-    if plan["schema_version"] == 1 and "nomount" in plan and plan_nomount_identity(plan) != nomount_identity():
-        raise RefreshError("Android12 reviewed NoMount pair moved before apply")
+    reprove_root_source(build_path.resolve().parent, selection=plan.get("root_selection"))
 
     if not plan["calibration_required"]:
         validate_calibration_binding(json.loads(approval_path.read_text()), build_text,
                                      calibration_bindings(validator_text))
     changed = bool(plan["changes_detected"])
-    current_version = one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-    target_version = str(plan["kernelsu"]["expected_version"])
-    changed = changed or current_version != target_version
     if not changed:
         return False
 
     writes: dict[pathlib.Path, bytes] = {}
     deletions: tuple[pathlib.Path, ...] = ()
     candidate_nomount = plan_nomount_identity(plan)
-    if plan['schema_version'] == 2 and plan['nomount_transition']['old'] != candidate_nomount:
+    if plan['schema_version'] == 3 and plan['nomount_transition']['old'] != candidate_nomount:
         if asset_dir is None:
             raise RefreshError('NoMount reviewed asset directory is required')
         nomount_refresh.asset_bytes(plan['nomount_transition'], pathlib.Path(asset_dir))
         writes[NOMOUNT_CONTRACT] = (json.dumps(candidate_nomount, indent=2) + '\n').encode()
-    if wild_upstream_contract_path is not None:
-        if (
-            wild_upstream_contract_path.is_symlink()
-            or not wild_upstream_contract_path.is_file()
-        ):
-            raise RefreshError(
-                "owned component fixture is not an exact regular file"
-            )
-        original = wild_upstream_contract_path.read_text()
-        updated = retarget_owned_component_contract_text(
-            original, original_build_text, plan
-        )
-        if updated != original:
-            writes[wild_upstream_contract_path] = updated.encode()
     source_transition = plan.get("source_transition")
     if source_transition is not None:
         build_text = validate_source_transition(
@@ -2593,53 +2044,13 @@ def apply_plan(
         if new_manifest_path != old_manifest_path:
             deletions = (old_manifest_path,)
 
+    selected = plan['kernelsu']
+    for name, value in (('EXPECTED_KERNELSU_VERSION', str(selected['version'])), ('KERNELSU_TAG', selected['tag'])):
+        build_text = replace_assignment(build_text, name, one_assignment(build_text, name), value)
     for constant, item in plan["components"].items():
         build_text = replace_assignment(build_text, constant, item["old"], item["new"])
         if item["old"] != item["new"] and item["old"] in validator_text:
             validator_text = validator_text.replace(item["old"], item["new"])
-    build_text = replace_assignment(
-        build_text,
-        "EXPECTED_KERNELSU_VERSION",
-        current_version,
-        target_version,
-    )
-    validator_text = replace_validator_literal(
-        validator_text, "EXPECTED_KERNELSU_VERSION", current_version, target_version
-    )
-    kernelsu = plan["kernelsu"]
-    build_text = replace_assignment(
-        build_text,
-        "KERNELSU_TAG",
-        kernelsu["current_tag"],
-        kernelsu["version_tag"],
-    )
-    validator_text = replace_validator_literal(
-        validator_text, "KERNELSU_TAG", kernelsu["current_tag"], kernelsu["version_tag"]
-    )
-    build_text = replace_assignment(
-        build_text,
-        "KERNELSU_TAG_OBJECT",
-        kernelsu["current_tag_object"],
-        kernelsu["version_tag_object"],
-    )
-    validator_text = replace_validator_literal(
-        validator_text,
-        "KERNELSU_TAG_OBJECT",
-        kernelsu["current_tag_object"],
-        kernelsu["version_tag_object"],
-    )
-    build_text = replace_assignment(
-        build_text,
-        "KERNELSU_TAG_COMMIT",
-        kernelsu["current_tag_commit"],
-        kernelsu["version_tag_commit"],
-    )
-    validator_text = replace_validator_literal(
-        validator_text,
-        "KERNELSU_TAG_COMMIT",
-        kernelsu["current_tag_commit"],
-        kernelsu["version_tag_commit"],
-    )
     if plan["calibration_required"]:
         calibration_source = one_assignment(build_text, "CONFIG_HASH_CALIBRATION_SOURCE")
         build_text = replace_assignment(
@@ -2660,7 +2071,8 @@ def apply_plan(
             )
 
     validate_plan(
-        plan, build_text, expected_component_pins="new", nomount=candidate_nomount
+        plan, build_text, expected_component_pins="new", nomount=candidate_nomount,
+        workspace=build_path.resolve().parent
     )
 
     validator_text = sync_integrity_hashes(build_text, validator_text)
@@ -2670,6 +2082,7 @@ def apply_plan(
     else:
         previous = json.loads(approval_path.read_text())
         approval = {
+            **plan_root_binding(plan),
             "schema_version": 1,
             "status": "calibration-carried-forward-unconsumed-kernel-patches",
             "approving_actor": previous.get("approving_actor"),
@@ -2710,6 +2123,7 @@ def parse_calibration(
 ) -> dict[str, str]:
     result = json.loads(result_bytes)
     plan = json.loads(plan_bytes)
+    validate_plan(plan, build_text, expected_component_pins="new")
     host = current_host_contract(build_text)
     if plan.get("host_contract") != host or result.get("host_contract") != host:
         raise RefreshError("calibration host contract does not match plan and current build")
@@ -2729,20 +2143,23 @@ def parse_calibration(
         "pre_package": "passed",
     }:
         raise RefreshError("calibration freshness gates did not all pass")
-    if official_freshness.FIELD in plan:
-        official_freshness.validate_phases(result.get(official_freshness.FIELD), *official_freshness.plan_tuple(plan), recorded=plan[official_freshness.FIELD])
+    if any(result.get(key) != value for key, value in plan_root_binding(plan).items()):
+        raise RefreshError("calibration Baka identity/source proof mismatch")
+    bakasu_contract.validate_root_phases(result.get("root_pin_integrity"), plan.get("root_selection"))
+    if "official_kernel_freshness" in result or "kernelsu_official_sync" in result:
+        raise RefreshError("Next calibration evidence is not Baka evidence")
     if result.get("terminal_reason") != "calibration-sentinel" or result.get("publishable") is not False:
         raise RefreshError("calibration terminal state is invalid")
     if result.get("kernel_release") != expected_kernel_release:
         raise RefreshError("calibration kernel release does not match candidate")
-    require_susfs_patch_plan(plan, historical="tools/susfs_patch_contract.py" not in build_text)
-    if "susfs_patches" in plan and result.get("susfs_patches") != SUSFS_PATCH_IDENTITY:
+    require_susfs_patch_plan(plan)
+    if "susfs_patches" in plan and result.get("susfs_patches") != plan["susfs_patches"]:
         raise RefreshError("calibration SUSFS patch identity mismatch")
     if "nomount" in plan and plan_nomount_identity(plan) != result.get("nomount"):
         raise RefreshError("calibration NoMount identity does not match reviewed Android12 plan")
     if result.get("nomount") != nomount_identity():
         raise RefreshError("calibration NoMount source/module identity does not match")
-    if plan.get("schema_version") == 2:
+    if plan.get("schema_version") == 3:
         nomount_refresh.reprove_snapshot(plan["nomount_transition"], ls_remote)
     expected_source = selected_source_identity(build_text)
     if (
@@ -2756,18 +2173,7 @@ def parse_calibration(
         or plan.get("resolved_manifest") != expected_manifest
     ):
         raise RefreshError("calibration resolved manifest does not match")
-    kernelsu = result.get("kernelsu")
     toolchain = result.get("toolchain")
-    expected_kernelsu = plan.get("kernelsu", {})
-    if (
-        not isinstance(kernelsu, dict)
-        or not isinstance(kernelsu.get("version"), int)
-        or kernelsu.get("version") != expected_kernelsu.get("expected_version")
-        or kernelsu.get("tag") != expected_kernelsu.get("version_tag")
-        or kernelsu.get("tag_object") != expected_kernelsu.get("version_tag_object")
-        or kernelsu.get("tag_commit") != expected_kernelsu.get("version_tag_commit")
-    ):
-        raise RefreshError("calibration KernelSU identity does not match refresh plan")
     if (
         not isinstance(toolchain, dict)
         or toolchain.get("name") != expected_toolchain_name
@@ -2812,7 +2218,11 @@ def freeze_calibration(
     if not hmac.compare_digest(actual_plan_sha256, expected_plan_sha256):
         raise RefreshError("refresh plan no longer matches reviewed approval hash")
     plan = json.loads(plan_bytes)
-    official_freshness.reprove_calibration(plan, json.loads(result_path.read_text()))
+    if json.loads(approval_path.read_bytes()) != pending_refresh_approval(plan):
+        raise RefreshError("freeze requires the exact pending plan approval")
+    if any(re.fullmatch(r"[1-9][0-9]*", value) is None for value in (run_id, run_attempt)):
+        raise RefreshError("calibration run identity is malformed")
+    reprove_root_source(build_path.resolve().parent, selection=plan.get("root_selection"), applied=True)
     candidate_parent = plan.get("base_repository_commit")
     if (
         not isinstance(candidate_parent, str)
@@ -2821,7 +2231,7 @@ def freeze_calibration(
         or candidate_parent == repository_commit
     ):
         raise RefreshError("refresh plan candidate parent is malformed")
-    if not re.fullmatch(r"forgejo-refresh-run-[0-9]+-commit-[0-9a-f]{40}", source):
+    if source != f"forgejo-refresh-run-{run_id}-commit-{repository_commit}":
         raise RefreshError("calibration source is malformed")
     build_text = build_path.read_text()
     validator_text = validator_path.read_text()
@@ -2865,6 +2275,7 @@ def freeze_calibration(
         validator_text,
         sha256_bytes(calibration_bytes),
         {
+            **plan_root_binding(plan),
             "candidate_repository_commit": repository_commit,
             "forgejo_run_id": int(run_id),
             "forgejo_run_attempt": int(run_attempt),
@@ -2877,6 +2288,7 @@ def freeze_calibration(
     approval_bytes = (
         json.dumps(
             {
+                **plan_root_binding(plan),
                 "schema_version": 1,
                 "approving_actor": approving_actor,
                 "forgejo_run_attempt": int(run_attempt),
@@ -3073,513 +2485,11 @@ def relation_for(repository: pathlib.Path, old: str, new: str, allow_kernel_equi
     evidence["forward_commit_count"] = None
     if old_tree == new_tree:
         return "equivalent-tree", evidence
-    if allow_kernel_equivalence:
-        old_kernel = git_text(repository, "rev-parse", f"{old}:kernel")
-        new_kernel = git_text(repository, "rev-parse", f"{new}:kernel")
-        evidence.update({"old_integrated_kernel_tree": old_kernel, "new_integrated_kernel_tree": new_kernel})
-        if old_kernel == new_kernel:
-            return "equivalent-integrated-kernel-tree", evidence
     raise RefreshError(f"non-forward component rewrite changes consumed content: {old} -> {new}")
-
-
-def parsed_git_count(value: str, label: str) -> int:
-    if re.fullmatch(r"[0-9]+", value) is None:
-        raise RefreshError(f"{label} count is malformed")
-    return int(value)
-
-
-def stable_patch_ids(repository: pathlib.Path, commits: list[str]) -> list[str]:
-    identities = []
-    for commit in commits:
-        patch = run(
-            [
-                "git", f"--git-dir={repository}", "show", "--no-ext-diff",
-                "--no-renames", "--full-index", "--binary",
-                "--pretty=format:%H", commit,
-            ]
-        ).stdout
-        fields = run(["git", "patch-id", "--stable"], input_bytes=patch).stdout.decode().split()
-        if len(fields) != 2 or not HEX40.fullmatch(fields[0]) or fields[1] != commit:
-            raise RefreshError(
-                f"KernelSU integration patch identity is unverifiable: {commit}"
-            )
-        identities.append(fields[0])
-    return identities
-
-
-def verify_official_kernelsu_base(repository: pathlib.Path, base: str,
-                                  integration: str | None = None, *, previous_head=None) -> dict:
-    """Bind the current fork pair to official ancestry and consumed inputs."""
-    if integration is None:
-        integration = official_freshness.snapshot(official_freshness.FORK, True)["refs"]["refs/heads/dev-susfs"]
-    try:
-        proof = official_freshness.verify_remote(integration, base, previous_head=previous_head)
-    except official_freshness.FreshnessError as error:
-        raise RefreshError(str(error)) from error
-    return {
-        "official_sync_repository": KERNELSU_OFFICIAL_SYNC_FIXED["repository"],
-        "official_sync_ref": "refs/heads/dev",
-        "official_sync_remote_head": proof["observed_official_head"],
-        official_freshness.FIELD: proof,
-    }
-
-
-def paired_forward_kernelsu_relation(
-    repository: pathlib.Path,
-    old: str,
-    new: str,
-    old_base: str,
-    new_base: str,
-) -> tuple[str, dict]:
-    if old != new and old_base == new_base:
-        return integration_only_forward_kernelsu_relation(
-            repository, old, new, old_base
-        )
-    if (old == new) != (old_base == new_base):
-        raise RefreshError("one-sided KernelSU tuple is not a paired update")
-    base_merge_base = git_text(repository, "merge-base", old_base, new_base)
-    if old_base == new_base or base_merge_base != old_base:
-        raise RefreshError("KernelSU base is not a forward update")
-    old_integration_merge_base = git_text(repository, "merge-base", old, old_base)
-    new_integration_merge_base = git_text(repository, "merge-base", new, new_base)
-    if old_integration_merge_base != old_base or new_integration_merge_base != new_base:
-        raise RefreshError("KernelSU integration/base ancestry is incoherent")
-
-    old_commits = git_text(repository, "rev-list", "--reverse", f"{old_base}..{old}").splitlines()
-    new_commits = git_text(repository, "rev-list", "--reverse", f"{new_base}..{new}").splitlines()
-    base_commits = git_text(repository, "rev-list", "--reverse", f"{old_base}..{new_base}").splitlines()
-    old_subjects = git_text(repository, "log", "--reverse", "--format=%s", f"{old_base}..{old}").splitlines()
-    new_subjects = git_text(repository, "log", "--reverse", "--format=%s", f"{new_base}..{new}").splitlines()
-    if not old_commits or not new_commits:
-        raise RefreshError("KernelSU integration-only series is empty")
-    if (
-        old_commits[-1] != old
-        or new_commits[-1] != new
-        or len(old_subjects) != len(old_commits)
-        or len(new_subjects) != len(new_commits)
-        or any(not subject or "\x00" in subject for subject in old_subjects + new_subjects)
-    ):
-        raise RefreshError("KernelSU integration-only series inventory is unverifiable")
-    if not base_commits or base_commits[-1] != new_base:
-        raise RefreshError("KernelSU base forward commit inventory is incoherent")
-    old_patch_ids = stable_patch_ids(repository, old_commits)
-    new_patch_ids = stable_patch_ids(repository, new_commits)
-    series_comparison = integration_series_comparison(
-        old_subjects, new_subjects, old_patch_ids, new_patch_ids
-    )
-
-    old_tree = git_text(repository, "rev-parse", f"{old}^{{tree}}")
-    new_tree = git_text(repository, "rev-parse", f"{new}^{{tree}}")
-    old_kernel = git_text(repository, "rev-parse", f"{old}:kernel")
-    new_kernel = git_text(repository, "rev-parse", f"{new}:kernel")
-    old_base_tree = git_text(repository, "rev-parse", f"{old_base}^{{tree}}")
-    new_base_tree = git_text(repository, "rev-parse", f"{new_base}^{{tree}}")
-    old_base_kernel = git_text(repository, "rev-parse", f"{old_base}:kernel")
-    new_base_kernel = git_text(repository, "rev-parse", f"{new_base}:kernel")
-    changed_paths = git_text(repository, "diff", "--name-status", old, new).splitlines()
-    integrated_paths = git_text(repository, "diff", "--name-status", old_kernel, new_kernel).splitlines()
-    base_paths = git_text(repository, "diff", "--name-status", old_base, new_base).splitlines()
-    base_kernel_paths = git_text(repository, "diff", "--name-status", old_base_kernel, new_base_kernel).splitlines()
-    if old_tree == new_tree or old_base_tree == new_base_tree or not changed_paths or not base_paths:
-        raise RefreshError("KernelSU paired forward update has unexpected source scope")
-    forward_count = parsed_git_count(
-        git_text(repository, "rev-list", "--count", f"{old}..{new}"),
-        "KernelSU integration forward relation",
-    )
-    reverse_count = parsed_git_count(
-        git_text(repository, "rev-list", "--count", f"{new}..{old}"),
-        "KernelSU integration reverse relation",
-    )
-    if forward_count != len(base_commits) + len(new_commits) or reverse_count != len(old_commits):
-        raise RefreshError("KernelSU paired forward relation is unverifiable")
-    return PAIRED_KERNELSU_FORWARD_RELATION, {
-        "old_tree": old_tree,
-        "new_tree": new_tree,
-        "new_subject": git_text(repository, "log", "-1", "--format=%s", new),
-        "changed_paths": changed_paths,
-        "forward_commit_count": forward_count,
-        "reverse_commit_count": reverse_count,
-        "old_integrated_kernel_tree": old_kernel,
-        "new_integrated_kernel_tree": new_kernel,
-        "integrated_kernel_changed_paths": integrated_paths,
-        "old_base": old_base,
-        "new_base": new_base,
-        "old_base_tree": old_base_tree,
-        "new_base_tree": new_base_tree,
-        "old_base_kernel_tree": old_base_kernel,
-        "new_base_kernel_tree": new_base_kernel,
-        "base_changed_paths": base_paths,
-        "base_kernel_changed_paths": base_kernel_paths,
-        "old_integration_merge_base": old_integration_merge_base,
-        "new_integration_merge_base": new_integration_merge_base,
-        "base_merge_base": base_merge_base,
-        "old_integration_commits": old_commits,
-        "new_integration_commits": new_commits,
-        "old_integration_commits_sha256": sha256_lines(old_commits),
-        "new_integration_commits_sha256": sha256_lines(new_commits),
-        "old_integration_commit_count": len(old_commits),
-        "new_integration_commit_count": len(new_commits),
-        "base_forward_commits": base_commits,
-        "base_forward_commits_sha256": sha256_lines(base_commits),
-        "old_integration_subjects": old_subjects,
-        "new_integration_subjects": new_subjects,
-        "old_integration_subjects_sha256": sha256_lines(old_subjects),
-        "new_integration_subjects_sha256": sha256_lines(new_subjects),
-        "old_integration_subject_count": len(old_subjects),
-        "new_integration_subject_count": len(new_subjects),
-        "old_integration_patch_ids": old_patch_ids,
-        "new_integration_patch_ids": new_patch_ids,
-        "old_integration_patch_ids_sha256": sha256_lines(old_patch_ids),
-        "new_integration_patch_ids_sha256": sha256_lines(new_patch_ids),
-        "old_integration_patch_id_count": len(old_patch_ids),
-        "new_integration_patch_id_count": len(new_patch_ids),
-        "integration_series_comparison": series_comparison,
-        "base_forward_commit_count": len(base_commits),
-        "old_official_sync_commit": old_base,
-        "new_official_sync_commit": new_base,
-    }
-
-
-def integration_only_forward_kernelsu_relation(
-    repository: pathlib.Path, old: str, new: str, base: str
-) -> tuple[str, dict]:
-    rewrite_merge_base = git_text(repository, "merge-base", old, new)
-    old_integration_merge_base = git_text(repository, "merge-base", old, base)
-    new_integration_merge_base = git_text(repository, "merge-base", new, base)
-    base_merge_base = git_text(repository, "merge-base", base, base)
-    if (
-        old_integration_merge_base != base
-        or new_integration_merge_base != base
-        or base_merge_base != base
-    ):
-        raise RefreshError("KernelSU integration/base ancestry is incoherent")
-    old_commits = git_text(
-        repository, "rev-list", "--reverse", f"{base}..{old}"
-    ).splitlines()
-    new_commits = git_text(
-        repository, "rev-list", "--reverse", f"{base}..{new}"
-    ).splitlines()
-    old_subjects = git_text(
-        repository, "log", "--reverse", "--format=%s", f"{base}..{old}"
-    ).splitlines()
-    new_subjects = git_text(
-        repository, "log", "--reverse", "--format=%s", f"{base}..{new}"
-    ).splitlines()
-    if not old_commits or not new_commits:
-        raise RefreshError("KernelSU integration-only series is empty")
-    if (
-        old_commits[-1] != old
-        or new_commits[-1] != new
-        or len(old_subjects) != len(old_commits)
-        or len(new_subjects) != len(new_commits)
-        or any(not subject or "\x00" in subject for subject in old_subjects + new_subjects)
-    ):
-        raise RefreshError("KernelSU integration-only series inventory is unverifiable")
-    old_patch_ids = stable_patch_ids(repository, old_commits)
-    new_patch_ids = stable_patch_ids(repository, new_commits)
-    old_tree = git_text(repository, "rev-parse", f"{old}^{{tree}}")
-    new_tree = git_text(repository, "rev-parse", f"{new}^{{tree}}")
-    old_kernel = git_text(repository, "rev-parse", f"{old}:kernel")
-    new_kernel = git_text(repository, "rev-parse", f"{new}:kernel")
-    base_tree = git_text(repository, "rev-parse", f"{base}^{{tree}}")
-    base_kernel = git_text(repository, "rev-parse", f"{base}:kernel")
-    changed_paths = git_text(
-        repository, "diff", "--name-status", old, new
-    ).splitlines()
-    integrated_paths = git_text(
-        repository, "diff", "--name-status", old_kernel, new_kernel
-    ).splitlines()
-    forward_count = parsed_git_count(
-        git_text(repository, "rev-list", "--count", f"{old}..{new}"),
-        "KernelSU integration-only forward relation",
-    )
-    reverse_count = parsed_git_count(
-        git_text(repository, "rev-list", "--count", f"{new}..{old}"),
-        "KernelSU integration-only reverse relation",
-    )
-    equivalent_rewrite = rewrite_merge_base != old
-    if equivalent_rewrite:
-        full_series_rewrite = rewrite_merge_base == base
-        if (
-            rewrite_merge_base == new
-            or (not full_series_rewrite and rewrite_merge_base not in old_commits)
-            or (not full_series_rewrite and rewrite_merge_base not in new_commits)
-            or old_tree != new_tree
-            or old_kernel != new_kernel
-            or changed_paths
-            or integrated_paths
-            or len(old_commits) != len(new_commits)
-            or not integration_rewrite_subjects_allowed(
-                old_subjects,
-                new_subjects,
-                full_series_rewrite=full_series_rewrite,
-            )
-            or old_patch_ids != new_patch_ids
-            or forward_count <= 0
-            or reverse_count <= 0
-            or forward_count != reverse_count
-        ):
-            raise RefreshError(
-                "KernelSU integration movement is neither strict forward nor an exact equivalent-tree rewrite"
-            )
-        if full_series_rewrite:
-            if forward_count != len(new_commits) or reverse_count != len(old_commits):
-                raise RefreshError(
-                    "KernelSU full-series equivalent-tree rewrite is unverifiable"
-                )
-        else:
-            old_rewrite_index = old_commits.index(rewrite_merge_base)
-            new_rewrite_index = new_commits.index(rewrite_merge_base)
-            if (
-                old_rewrite_index != new_rewrite_index
-                or old_commits[:old_rewrite_index + 1]
-                != new_commits[:new_rewrite_index + 1]
-                or forward_count != len(new_commits) - new_rewrite_index - 1
-                or reverse_count != len(old_commits) - old_rewrite_index - 1
-            ):
-                raise RefreshError(
-                    "KernelSU equivalent-tree rewrite history is unverifiable"
-                )
-        relation = INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION
-        series_comparison = integration_series_comparison(
-            old_subjects, new_subjects, old_patch_ids, new_patch_ids
-        )
-    else:
-        if (
-            old_tree == new_tree
-            or not changed_paths
-            or new_commits[: len(old_commits)] != old_commits
-            or new_subjects[: len(old_subjects)] != old_subjects
-            or new_patch_ids[: len(old_patch_ids)] != old_patch_ids
-            or forward_count <= 0
-            or reverse_count != 0
-            or forward_count != len(new_commits) - len(old_commits)
-        ):
-            raise RefreshError(
-                "KernelSU integration movement is not a strict forward descendant"
-            )
-        relation = INTEGRATION_ONLY_FORWARD_RELATION
-        series_comparison = "different-reviewed-series"
-    evidence = {
-        "old_tree": old_tree,
-        "new_tree": new_tree,
-        "new_subject": git_text(repository, "log", "-1", "--format=%s", new),
-        "changed_paths": changed_paths,
-        "forward_commit_count": forward_count,
-        "reverse_commit_count": reverse_count,
-        "old_integrated_kernel_tree": old_kernel,
-        "new_integrated_kernel_tree": new_kernel,
-        "integrated_kernel_changed_paths": integrated_paths,
-        "old_base": base,
-        "new_base": base,
-        "old_base_tree": base_tree,
-        "new_base_tree": base_tree,
-        "old_base_kernel_tree": base_kernel,
-        "new_base_kernel_tree": base_kernel,
-        "base_changed_paths": [],
-        "base_kernel_changed_paths": [],
-        "old_integration_merge_base": old_integration_merge_base,
-        "new_integration_merge_base": new_integration_merge_base,
-        "base_merge_base": base_merge_base,
-        "old_integration_commits": old_commits,
-        "new_integration_commits": new_commits,
-        "old_integration_commits_sha256": sha256_lines(old_commits),
-        "new_integration_commits_sha256": sha256_lines(new_commits),
-        "old_integration_commit_count": len(old_commits),
-        "new_integration_commit_count": len(new_commits),
-        "base_forward_commits": [],
-        "base_forward_commits_sha256": sha256_lines([]),
-        "old_integration_subjects": old_subjects,
-        "new_integration_subjects": new_subjects,
-        "old_integration_subjects_sha256": sha256_lines(old_subjects),
-        "new_integration_subjects_sha256": sha256_lines(new_subjects),
-        "old_integration_subject_count": len(old_subjects),
-        "new_integration_subject_count": len(new_subjects),
-        "old_integration_patch_ids": old_patch_ids,
-        "new_integration_patch_ids": new_patch_ids,
-        "old_integration_patch_ids_sha256": sha256_lines(old_patch_ids),
-        "new_integration_patch_ids_sha256": sha256_lines(new_patch_ids),
-        "old_integration_patch_id_count": len(old_patch_ids),
-        "new_integration_patch_id_count": len(new_patch_ids),
-        "integration_series_comparison": series_comparison,
-        "base_forward_commit_count": 0,
-        "old_official_sync_commit": base,
-        "new_official_sync_commit": base,
-    }
-    evidence[
-        "rewrite_merge_base" if equivalent_rewrite
-        else "integration_forward_merge_base"
-    ] = rewrite_merge_base
-    return relation, evidence
 
 
 def calibration_required_for_components(components: dict) -> bool:
     return any(item["old"] != item["new"] for item in components.values())
-
-
-def ensure_audit_commit(repository: pathlib.Path, url: str, commit: str) -> None:
-    try:
-        run(["git", f"--git-dir={repository}", "cat-file", "-e", f"{commit}^{{commit}}"])
-    except RefreshError:
-        run_network(
-            ["git", f"--git-dir={repository}", "fetch", "--force", "--no-tags", url, commit],
-            label="reviewed KernelSU rewrite commit audit fetch",
-        )
-    if git_text(repository, "rev-parse", f"{commit}^{{commit}}") != commit:
-        raise RefreshError(f"reviewed KernelSU rewrite commit could not be audited: {commit}")
-
-
-def reviewed_kernelsu_blob_evidence(
-    repository: pathlib.Path, old: str, new: str
-) -> dict[str, str]:
-    transition = REVIEWED_KERNELSU_REWRITE
-    if (old, new) != (transition["old"], transition["new"]):
-        raise RefreshError(
-            "KernelSU blob audit is not for the exact reviewed commits"
-        )
-    specs = {
-        "setup_blob": f"{new}:kernel/setup.sh",
-        "kbuild_blob": f"{new}:kernel/Kbuild",
-        "kconfig_blob": f"{new}:kernel/Kconfig",
-        "old_apk_sign_blob": f"{old}:kernel/manager/apk_sign.c",
-        "new_apk_sign_blob": f"{new}:kernel/manager/apk_sign.c",
-        "lkm_image_blob": f"{new}:userspace/ksud/src/lkm_image.rs",
-        "lkm_bootstrap_blob": f"{new}:userspace/ksud/src/lkm_image_bootstrap.S",
-        "lkm_btf_blob": f"{new}:userspace/ksud/src/lkm_image_btf.rs",
-    }
-    evidence = {
-        key: git_text(repository, "rev-parse", spec)
-        for key, spec in specs.items()
-    }
-    expected = {key: transition[key] for key in specs}
-    if evidence != expected:
-        raise RefreshError(
-            "KernelSU blob evidence differs from the exact reviewed commits"
-        )
-    return evidence
-
-
-def reviewed_kernelsu_rewrite_relation(
-    repository: pathlib.Path,
-    url: str,
-    old: str,
-    new: str,
-    old_base: str,
-    new_base: str,
-) -> tuple[str, dict]:
-    transition = REVIEWED_KERNELSU_REWRITE
-    if (old, new, old_base, new_base) != (
-        transition["old"],
-        transition["new"],
-        transition["old_base"],
-        transition["new_base"],
-    ):
-        raise RefreshError(
-            "non-forward KernelSU rewrite is not the exact reviewed transition"
-        )
-    for commit in (old, new, old_base, new_base):
-        ensure_audit_commit(repository, url, commit)
-    blob_evidence = reviewed_kernelsu_blob_evidence(repository, old, new)
-
-    old_subjects = git_text(
-        repository, "log", "--reverse", "--format=%s", f"{old_base}..{old}"
-    ).splitlines()
-    new_subjects = git_text(
-        repository, "log", "--reverse", "--format=%s", f"{new_base}..{new}"
-    ).splitlines()
-    old_commits = git_text(
-        repository, "rev-list", "--reverse", f"{old_base}..{old}"
-    ).splitlines()
-    new_commits = git_text(
-        repository, "rev-list", "--reverse", f"{new_base}..{new}"
-    ).splitlines()
-    base_commits = git_text(
-        repository, "rev-list", "--reverse", f"{old_base}..{new_base}"
-    ).splitlines()
-    changed_paths = git_text(repository, "diff", "--name-status", old, new).splitlines()
-    base_changed_paths = git_text(
-        repository, "diff", "--name-status", old_base, new_base
-    ).splitlines()
-    kernel_changed_paths = git_text(
-        repository, "diff", "--name-status", f"{old}:kernel", f"{new}:kernel"
-    ).splitlines()
-    old_apk_text = git_text(repository, "show", f"{old}:kernel/manager/apk_sign.c")
-    new_apk_text = git_text(repository, "show", f"{new}:kernel/manager/apk_sign.c")
-    lkm_image_text = git_text(repository, "show", f"{new}:userspace/ksud/src/lkm_image.rs")
-    lkm_bootstrap_text = git_text(
-        repository, "show", f"{new}:userspace/ksud/src/lkm_image_bootstrap.S"
-    )
-
-    evidence = {
-        "old": old,
-        "new": new,
-        "old_base": old_base,
-        "new_base": new_base,
-        "relation": transition["relation"],
-        "old_tree": git_text(repository, "rev-parse", f"{old}^{{tree}}"),
-        "new_tree": git_text(repository, "rev-parse", f"{new}^{{tree}}"),
-        "old_base_tree": git_text(repository, "rev-parse", f"{old_base}^{{tree}}"),
-        "new_base_tree": git_text(repository, "rev-parse", f"{new_base}^{{tree}}"),
-        "new_subject": git_text(repository, "log", "-1", "--format=%s", new),
-        "changed_paths": changed_paths,
-        "changed_paths_sha256": sha256_lines(changed_paths),
-        "base_changed_paths": base_changed_paths,
-        "base_changed_paths_sha256": sha256_lines(base_changed_paths),
-        "old_integrated_kernel_tree": git_text(repository, "rev-parse", f"{old}:kernel"),
-        "new_integrated_kernel_tree": git_text(repository, "rev-parse", f"{new}:kernel"),
-        "integrated_kernel_changed_paths": kernel_changed_paths,
-        "integrated_kernel_changed_paths_sha256": sha256_lines(kernel_changed_paths),
-        "rewrite_merge_base": git_text(repository, "merge-base", old, new),
-        "old_integration_merge_base": git_text(repository, "merge-base", old, old_base),
-        "new_integration_merge_base": git_text(repository, "merge-base", new, new_base),
-        "base_merge_base": git_text(repository, "merge-base", old_base, new_base),
-        "old_integration_commit_count": len(old_commits),
-        "new_integration_commit_count": len(new_commits),
-        "base_forward_commit_count": len(base_commits),
-        "integration_subjects_sha256": sha256_lines(new_subjects),
-        "old_integration_commits_sha256": sha256_lines(old_commits),
-        "new_integration_commits_sha256": sha256_lines(new_commits),
-        "base_forward_commits_sha256": sha256_lines(base_commits),
-        **blob_evidence,
-        "forward_commit_count": None,
-        "semantic_assertions": transition["semantic_assertions"],
-    }
-    if old_subjects != new_subjects:
-        raise RefreshError("reviewed KernelSU integration subjects no longer match")
-    for path, key in (
-        ("kernel/setup.sh", "setup_blob"),
-        ("kernel/Kbuild", "kbuild_blob"),
-        ("kernel/Kconfig", "kconfig_blob"),
-    ):
-        if git_text(repository, "rev-parse", f"{old}:{path}") != evidence[key]:
-            raise RefreshError(f"reviewed KernelSU integration behavior changed: {path}")
-    if (
-        "has_v1_signature_file" not in old_apk_text
-        or "has_v1_signature_file" in new_apk_text
-        or "v2_signing_blocks != 1" not in new_apk_text
-        or "Unexpected v3 signature scheme found!" not in new_apk_text
-        or "zip64_locator_magic == 0x07064b50" not in new_apk_text
-    ):
-        raise RefreshError("reviewed KernelSU signature-verification semantics changed")
-    if (
-        "find_btf_candidates" not in lkm_image_text
-        or "bl ksu_ext_load_module" not in lkm_bootstrap_text
-        or any(
-            marker in lkm_bootstrap_text
-            for marker in (
-                "ksu_ext_capable",
-                "ksu_ext_modules_disabled",
-                "ksu_ext_security_kernel_load_data",
-                "ksu_ext_security_kernel_post_load_data",
-            )
-        )
-    ):
-        raise RefreshError("reviewed KernelSU LKM-injection semantics changed")
-    if evidence != transition:
-        raise RefreshError("KernelSU rewrite evidence differs from the exact reviewed transition")
-    return transition["relation"], {
-        key: value for key, value in evidence.items() if key not in {"old", "new", "relation"}
-    }
 
 
 def assert_selected_source_current(build_text: str, workspace: pathlib.Path) -> None:
@@ -3643,7 +2553,8 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         raise RefreshError(f"refresh audit directory already exists: {audit_root}")
     audit_root.mkdir(parents=True, mode=0o700)
     build_text = build_path.read_text()
-    patch_identity = susfs_patch_contract.discover(workspace, audit_root / "susfs-patches.git")
+    validate_root(build_text, bakasu_contract.active_selection(workspace, "android12"))
+    patch_identity = susfs_patch_contract.load_contract(workspace)
     nomount_transition = nomount_refresh.discover(workspace, output_path.parent, ls_remote)
     nomount_changed = nomount_transition["old"] != nomount_transition["new"]
     assert_resolved_manifest_exact(build_text, workspace)
@@ -3662,12 +2573,6 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
     live = {constant: ls_remote(item["url"], item["ref"]) for constant, item in COMPONENTS.items()}
     plan_components = {}
     repositories = {}
-    old_kernelsu = one_assignment(build_text, "KERNELSU_COMMIT")
-    old_kernelsu_base = one_assignment(build_text, "KERNELSU_BASE_COMMIT")
-    kernelsu_changed = live["KERNELSU_COMMIT"] != old_kernelsu
-    kernelsu_base_changed = live["KERNELSU_BASE_COMMIT"] != old_kernelsu_base
-    if not kernelsu_changed and kernelsu_base_changed:
-        raise RefreshError("one-sided KernelSU tuple is not a paired update")
     for index, (constant, item) in enumerate(COMPONENTS.items()):
         old = one_assignment(build_text, constant)
         new = live[constant]
@@ -3677,43 +2582,14 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             new = retain_kernel_patches_pin_if_semantically_current(
                 repository, item["url"], old, new, workspace
             )
-        official_sync_evidence = None
-        if constant == "KERNELSU_COMMIT":
-            official_sync_evidence = verify_official_kernelsu_base(
-                repository, live["KERNELSU_BASE_COMMIT"], new,
-                previous_head=official_freshness.prior_official_head(workspace / "reproducibility/latest-component-refresh.json"),
-            )
-            official_kernel_proof = official_sync_evidence.pop(official_freshness.FIELD)
-        if (
-            constant == "KERNELSU_COMMIT"
-            and (old, new)
-            == (REVIEWED_KERNELSU_REWRITE["old"], REVIEWED_KERNELSU_REWRITE["new"])
-        ):
-            relation, evidence = reviewed_kernelsu_rewrite_relation(
-                repository,
-                item["url"],
-                old,
-                new,
-                one_assignment(build_text, "KERNELSU_BASE_COMMIT"),
-                live["KERNELSU_BASE_COMMIT"],
-            )
-        elif constant == "KERNELSU_COMMIT" and kernelsu_changed:
-            relation, evidence = paired_forward_kernelsu_relation(
-                repository,
-                old,
-                new,
-                old_kernelsu_base,
-                live["KERNELSU_BASE_COMMIT"],
-            )
-            evidence.update(official_sync_evidence or {})
-        elif constant == "KERNEL_PATCHES_COMMIT" and old != new and not kernel_patches_freshness.forward_relation(repository, old, new):
+        if constant == "KERNEL_PATCHES_COMMIT" and old != new and not kernel_patches_freshness.forward_relation(repository, old, new):
             relation, evidence = kernel_patches_freshness.bridge_component_relation(repository, old, new, workspace, "android12-5.10")
         else:
             relation, evidence = relation_for(
                 repository,
                 old,
                 new,
-                constant == "KERNELSU_COMMIT",
+                False,
             )
         repositories[constant] = repository
         plan_components[constant] = {
@@ -3726,79 +2602,15 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             **evidence,
         }
 
+    validate_root(build_text, bakasu_contract.active_selection(workspace, 'android12'))
+    root_selection = discover_root_source(workspace, audit_root)
+    plan_components["KERNELSU_COMMIT"] = root_selection['component']
     source_inputs = refresh_source_contract.audit(workspace, repositories, plan_components, "android12-5.10", audit_root)
     atomic_write(audit_root / "source-input-contracts.json",
                  (json.dumps(source_inputs, indent=2, sort_keys=True) + "\n").encode())
-    application = susfs_patch_contract.verify_applicability(
-        patch_identity, workspace, repositories["SUSFS_COMMIT"], plan_components["SUSFS_COMMIT"]["new"])
-    atomic_write(audit_root / "susfs-patch-application.json",
-                 (json.dumps(application, indent=2, sort_keys=True) + "\n").encode())
-    ksu_repo = repositories["KERNELSU_COMMIT"]
-    ksu_source = plan_components["KERNELSU_COMMIT"]["new"]
-    ksu_base = plan_components["KERNELSU_BASE_COMMIT"]["new"]
-    current_tag = one_assignment(build_text, "KERNELSU_TAG")
-    current_tag_object = one_assignment(build_text, "KERNELSU_TAG_OBJECT")
-    current_tag_commit = one_assignment(build_text, "KERNELSU_TAG_COMMIT")
-    run_network(
-        [
-            "git",
-            f"--git-dir={ksu_repo}",
-            "fetch",
-            "--force",
-            COMPONENTS["KERNELSU_COMMIT"]["url"],
-            "+refs/tags/*:refs/tags/*",
-        ],
-        label="KernelSU tag audit fetch",
-    )
-    version_tag = git_text(ksu_repo, "describe", "--tags", "--abbrev=0", ksu_base)
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version_tag):
-        raise RefreshError(f"KernelSU derived version tag is malformed: {version_tag}")
-    version_tag_object = git_text(ksu_repo, "rev-parse", f"refs/tags/{version_tag}")
-    version_tag_commit = git_text(ksu_repo, "rev-parse", f"refs/tags/{version_tag}^{{commit}}")
-    remote_tag_object, remote_tag_commit = remote_tag_identity(
-        COMPONENTS["KERNELSU_COMMIT"]["url"], version_tag
-    )
-    if (version_tag_object, version_tag_commit) != (remote_tag_object, remote_tag_commit):
-        raise RefreshError("KernelSU local and live tag identities differ")
-    for commit in (ksu_base, version_tag_commit):
-        try:
-            run(["git", f"--git-dir={ksu_repo}", "cat-file", "-e", f"{commit}^{{commit}}"])
-        except RefreshError:
-            run_network(
-                [
-                    "git",
-                    f"--git-dir={ksu_repo}",
-                    "fetch",
-                    "--force",
-                    "--no-tags",
-                    COMPONENTS["KERNELSU_COMMIT"]["url"],
-                    commit,
-                ],
-                label="KernelSU commit audit fetch",
-            )
-    merge_base = git_text(ksu_repo, "merge-base", ksu_source, ksu_base)
-    if merge_base != ksu_base:
-        raise RefreshError(f"KernelSU source/base pair is incoherent: merge base {merge_base}")
-    if subprocess.run(
-        ["git", f"--git-dir={ksu_repo}", "merge-base", "--is-ancestor", version_tag_commit, ksu_base],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ).returncode != 0:
-        raise RefreshError("KernelSU version tag is not an ancestor of the version base")
-    expected_version = 30000 + int(git_text(ksu_repo, "rev-list", "--count", ksu_base))
-
     for constant, item in COMPONENTS.items():
         if ls_remote(item["url"], item["ref"]) != live[constant]:
             raise RefreshError(f"live component moved during deterministic review: {constant}")
-    official_url = KERNELSU_OFFICIAL_SYNC_FIXED["repository"]
-    official_ref = f"refs/heads/{KERNELSU_OFFICIAL_SYNC_FIXED['branch']}"
-    if ls_remote(official_url, official_ref) != official_kernel_proof["observed_official_head"]:
-        raise RefreshError("KernelSU official dev head moved during deterministic review")
-    if remote_tag_identity(COMPONENTS["KERNELSU_COMMIT"]["url"], version_tag) != (
-        version_tag_object,
-        version_tag_commit,
-    ):
-        raise RefreshError("KernelSU version tag moved during deterministic review")
     expected_source_head = (
         source_transition["new_head"]
         if source_transition is not None
@@ -3829,33 +2641,14 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         source_transition is not None
         or any(item["old"] != item["new"] for item in plan_components.values())
         or calibration_required
-        or str(expected_version) != one_assignment(build_text, "EXPECTED_KERNELSU_VERSION")
-        or current_tag != version_tag
-        or current_tag_object != version_tag_object
-        or current_tag_commit != version_tag_commit
     )
-    kernelsu_evidence = {
-        key: plan_components["KERNELSU_COMMIT"][key]
-        for key in (
-            INTEGRATION_ONLY_EQUIVALENT_TREE_EVIDENCE_KEYS
-            if plan_components["KERNELSU_COMMIT"]["relation"]
-            == INTEGRATION_ONLY_EQUIVALENT_TREE_RELATION
-            else (INTEGRATION_ONLY_EVIDENCE_KEYS
-                  if plan_components["KERNELSU_COMMIT"]["relation"]
-                  == INTEGRATION_ONLY_FORWARD_RELATION
-                  else (PAIRED_KERNELSU_EVIDENCE_KEYS
-                  if plan_components["KERNELSU_COMMIT"]["relation"]
-                  == PAIRED_KERNELSU_FORWARD_RELATION
-                  else ()))
-        )
-    }
     source_candidate_text = (
         retarget_build_contract(build_text, source_transition)
         if source_transition is not None
         else build_text
     )
     plan = {
-        "schema_version": 2,
+        "schema_version": 3,
         "host_contract": current_host_contract(build_text),
         "nomount": nomount_transition["new"],
         "nomount_transition": nomount_transition,
@@ -3874,19 +2667,9 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             "toolchain": CURRENT_TOOLCHAIN_POLICY,
         },
         "components": plan_components,
-        "susfs_patches": patch_identity,
-        official_freshness.FIELD: official_kernel_proof,
-        "kernelsu": {
-            "merge_base": merge_base,
-            "current_tag": current_tag,
-            "current_tag_object": current_tag_object,
-            "current_tag_commit": current_tag_commit,
-            "version_tag": version_tag,
-            "version_tag_object": version_tag_object,
-            "version_tag_commit": version_tag_commit,
-            "expected_version": expected_version,
-            **kernelsu_evidence,
-        },
+        "susfs_patches": bakasu_contract.patches(root_selection["identity"]),
+        **root_binding(root_selection),
+        "root_selection": root_selection,
         "selected_source": selected_source_identity(source_candidate_text),
         "resolved_manifest": resolved_manifest_identity(source_candidate_text),
         **(
@@ -3895,7 +2678,8 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
             else {}
         ),
     }
-    susfs_patch_contract.assert_live(patch_identity, susfs_patch_contract.remote_head(), workspace)
+    if susfs_patch_contract.load_contract(workspace) != patch_identity:
+        raise RefreshError("Baka auxiliary contract moved during discovery")
     nomount_refresh.assert_transition_live(nomount_transition, ls_remote)
     validate_plan(plan, build_text, workspace=workspace)
     atomic_write(output_path, (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode())
@@ -4039,7 +2823,6 @@ def main() -> int:
                 source_contract_paths=(
                     paths["release_resolver_test"],
                 ),
-                wild_upstream_contract_path=paths["wild_upstream_test"],
                 asset_dir=plan_path.parent,
             )
             print("changed" if changed else "unchanged")
@@ -4052,7 +2835,7 @@ def main() -> int:
                 paths["build"].read_text(),
                 expected_component_pins="new",
             )
-            official_freshness.reprove_plan(json.loads(plan_path.read_text()), previous_head=official_freshness.prior_official_head(paths["report"]))
+            reprove_root_source(root, selection=json.loads(plan_path.read_text()).get("root_selection"), applied=True)
         elif args.command == "freeze":
             result_path = args.result.resolve()
             plan_path = args.plan.resolve()

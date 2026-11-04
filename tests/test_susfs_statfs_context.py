@@ -189,23 +189,25 @@ class StatfsContextTests(unittest.TestCase):
             inputs = dict(manifest_sha256=hashlib.sha256(b'manifest').hexdigest(),
                           projects=[dict(path='build', commit='b'*40), dict(path='common', commit='c'*40)])
             (root / 'source-inputs.json').write_text(json.dumps(inputs))
-            for name in ('kernel/build', 'kernel/common', 'kernel/KernelSU-Next', 'susfs4ksu'):
+            for name in ('kernel/build', 'kernel/common', 'kernel/BakaSU', 'susfs4ksu'):
                 (root / name / '.git').mkdir(parents=True)
-            (root / 'kernelsu-official-freshness.json').write_text(json.dumps(dict(pre_build=dict(
-                identity=dict(version=33275, tag='v3.3.0')))))
+            from tests.bakasu_source_fixture import prepare_source
+            prepare_source(root)
+            from tests.bakasu_producer_fixture import historical_workspace
+            workspace = historical_workspace(root)
             def git(command, **kwargs):
                 if 'diff' in command: return b''
-                return {'build':'b','common':'c','KernelSU-Next':'d','susfs4ksu':'e'}[pathlib.Path(command[2]).name]*40
+                return ('9097b1a1c6c889756201bbc5713a84a9b23f7908' if pathlib.Path(command[2]).name == 'BakaSU'
+                        else {'build':'b','common':'c','susfs4ksu':'e'}[pathlib.Path(command[2]).name]*40)
             with mock.patch.object(source.subprocess, 'check_output', side_effect=git), \
-                    mock.patch('tools.kernelsu_kbuild_context.verify', return_value={}), \
                     mock.patch('tools.susfs_read_context.verify', return_value={}):
                 with mock.patch.object(adapter(), 'verify', return_value={'verified': True}) as verify:
-                    source.finish(manifest, root)
+                    source.finish(manifest, root, workspace=workspace)
                     verify.assert_called_once_with(root, 'e'*40, 'c'*40)
                     self.assertEqual(json.loads((root / 'source-integration.json').read_text())[
                         'susfs_statfs_context'], {'verified': True})
                 with mock.patch.object(adapter(), 'verify', side_effect=ValueError('tampered')):
-                    with self.assertRaisesRegex(ValueError, 'tampered'): source.finish(manifest, root)
+                    with self.assertRaisesRegex(ValueError, 'tampered'): source.finish(manifest, root, workspace=workspace)
 
     def test_normal_build_clean_flags_lineage_without_creating_commit(self):
         module = adapter()

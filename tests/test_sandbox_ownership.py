@@ -7,10 +7,75 @@ import subprocess
 import tempfile
 import unittest
 
+try:
+    from tests import _disk_scratch
+except ModuleNotFoundError:
+    import _disk_scratch
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class SandboxOwnershipTest(unittest.TestCase):
+    def test_explicit_github_file_binding(self):
+        for name in ('run-gki-5.10-sandbox.sh', 'run-gki-6.6-sandbox.sh'):
+            source = (ROOT / 'tools' / name).read_text()
+            block = source.split('# Explicit public-API credential:', 1)[1].split('PATCH_REJECT_ARGS=()', 1)[0]
+            block = block[block.index('GITHUB_CREDENTIAL_ARGS=()'):]
+            self.assertIn('"${GITHUB_CREDENTIAL_ARGS[@]}"', source)
+            self.assertGreater(source.index('"${GITHUB_CREDENTIAL_ENV_ARGS[@]}"'), source.index('--clearenv'))
+            self.assertIn('--unshare-all', source)
+            self.assertIn('--setenv GITHUB_TOKEN ""', source)
+            with tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / 'synthetic-token'
+                path.write_text('synthetic_token_123')
+                path.chmod(0o600)
+                env = dict(os.environ)
+                env.pop('GKI_GITHUB_TOKEN_FILE', None)
+                script = 'set -eu; fail(){ echo "invalid" >&2; exit 1; };\n' + block
+                show = '\nprintf "%s\n" "${GITHUB_CREDENTIAL_ARGS[@]}" "${GITHUB_CREDENTIAL_ENV_ARGS[@]}"'
+                def run():
+                    return subprocess.run(['bash', '-c', script + show], env=env, capture_output=True, text=True)
+                result = run()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), '')
+                env['GKI_GITHUB_TOKEN_FILE'] = str(path)
+                result = run()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), ['--ro-bind', str(path), '/run/gki-github-token',
+                    '--setenv', 'GKI_GITHUB_TOKEN_FILE', '/run/gki-github-token'])
+                self.assertNotIn('synthetic_token_123', result.stdout + result.stderr)
+                path.chmod(0o644)
+                self.assertNotEqual(run().returncode, 0)
+                env['GKI_GITHUB_TOKEN_FILE'] = ''
+                self.assertNotEqual(run().returncode, 0)
+
+    def test_synthetic_bwrap_readonly_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / 'synthetic-token'
+            path.write_text('synthetic_token_123')
+            path.chmod(0o600)
+            probe = """import os
+p = os.environ['GKI_GITHUB_TOKEN_FILE']
+assert open(p).read() == 'synthetic_token_123'
+assert 'GH_TOKEN' not in os.environ and 'GITHUB_TOKEN' not in os.environ
+try:
+    open(p, 'w')
+except OSError as error:
+    assert error.errno == 30
+else:
+    raise AssertionError('credential binding writable')
+"""
+            result = subprocess.run(['bwrap', '--die-with-parent', '--unshare-all', '--share-net',
+                '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib',
+                '--symlink', 'usr/lib', '/lib64', '--dir', '/run',
+                '--ro-bind', str(path), '/run/gki-github-token', '--clearenv',
+                '--setenv', 'GKI_GITHUB_TOKEN_FILE', '/run/gki-github-token',
+                '/usr/bin/python3', '-c', probe], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, '')
+
+    pass
+
     def test_existing_roots_and_partial_setup(self):
         sources = [ROOT / p for p in ('tools/run-gki-5.10-sandbox.sh',
                    'tools/run-gki-6.6-sandbox.sh', 'build-gki-5.10.sh', 'build-gki-6.6.sh')]

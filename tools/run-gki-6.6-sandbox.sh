@@ -8,6 +8,7 @@ readonly HOST_HOME="${HOME:?HOME must be set}"
 readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
 readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:-${HOST_CACHE_ROOT}/gki/sandbox-6.6-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}-$$}"
 readonly SANDBOX_KERNEL_CACHE="/home/gki/.cache/gki/kernel-6.6"
+readonly ZYC_TOOLCHAIN_CACHE="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain/zyc18}"
 readonly SANDBOX_HOMES="$SANDBOX_ROOT/homes"
 readonly SANDBOX_HOME="$SANDBOX_HOMES/gki"
 readonly SANDBOX_TMP="$SANDBOX_ROOT/tmp"
@@ -69,6 +70,23 @@ install -d -m 700 "$BUILD_OUTPUT_DIR"
 [[ -d "$BUILD_OUTPUT_DIR" && -O "$BUILD_OUTPUT_DIR" ]] || fail "unsafe build output"
 disk "$WORKSPACE"; disk "$(dirname "$SANDBOX_ROOT")"; disk "$BUILD_OUTPUT_DIR"
 disk "$KERNEL_CACHE"
+disk "$ZYC_TOOLCHAIN_CACHE"
+python3 "$WORKSPACE/tools/zyc18_toolchain.py" verify-cache "$ZYC_TOOLCHAIN_CACHE"
+
+# Explicit public-API credential: expose only this file, never its directory.
+GITHUB_CREDENTIAL_ARGS=()
+GITHUB_CREDENTIAL_ENV_ARGS=()
+if [[ "${GKI_GITHUB_TOKEN_FILE+x}" ]]; then
+  [[ "$GKI_GITHUB_TOKEN_FILE" = /* && -f "$GKI_GITHUB_TOKEN_FILE" && ! -L "$GKI_GITHUB_TOKEN_FILE" \
+     && -O "$GKI_GITHUB_TOKEN_FILE" && -r "$GKI_GITHUB_TOKEN_FILE" ]] ||
+    fail "NoMount explicit GitHub credential file is invalid"
+  credential_mode="$(stat -c %a -- "$GKI_GITHUB_TOKEN_FILE" 2>/dev/null)" ||
+    fail "NoMount explicit GitHub credential file is invalid"
+  (( (8#$credential_mode & 077) == 0 && (8#$credential_mode & 0400) != 0 )) ||
+    fail "NoMount explicit GitHub credential file is invalid"
+  GITHUB_CREDENTIAL_ARGS=(--ro-bind "$GKI_GITHUB_TOKEN_FILE" /run/gki-github-token)
+  GITHUB_CREDENTIAL_ENV_ARGS=(--setenv GKI_GITHUB_TOKEN_FILE /run/gki-github-token)
+fi
 
 PATCH_REJECT_ARGS=()
 PATCH_REJECT_ENV_ARGS=()
@@ -162,7 +180,9 @@ bwrap --die-with-parent --new-session --unshare-all --share-net \
   --ro-bind "$TRUST_ROOT/disk-attestation" /review/disk-attestation \
   "${PLAN_ARGS[@]}" "${RESULT_ARGS[@]}" "${CACHE_ARGS[@]}" \
   "${PATCH_REJECT_ARGS[@]}" \
+  "${GITHUB_CREDENTIAL_ARGS[@]}" \
   --ro-bind "$KERNEL_CACHE" "$SANDBOX_KERNEL_CACHE" \
+  --ro-bind "$ZYC_TOOLCHAIN_CACHE" /review/zyc-toolchain \
   --bind "$SANDBOX_TMP" /tmp --proc /proc --dev /dev \
   --ro-bind "$NOMOUNT_CACHE" /review/nomount-cache \
   --clearenv --setenv HOME /home/gki --setenv TMPDIR /tmp \
@@ -172,7 +192,9 @@ bwrap --die-with-parent --new-session --unshare-all --share-net \
   --setenv GITHUB_WORKSPACE "$WORKSPACE" \
   --setenv GITHUB_RUN_ID "${GITHUB_RUN_ID:-0}" --setenv GITHUB_RUN_ATTEMPT "${GITHUB_RUN_ATTEMPT:-1}" \
   --setenv GKI_NOMOUNT_CACHE_DIR /review/nomount-cache \
+  "${GITHUB_CREDENTIAL_ENV_ARGS[@]}" \
   --setenv GITHUB_TOKEN "" --setenv FORGEJO_TOKEN "" \
+  --setenv GKI_TOOLCHAIN_CACHE_DIR /review/zyc-toolchain \
   --setenv GKI_KERNEL_CACHE_DIR "$SANDBOX_KERNEL_CACHE" \
   --setenv GKI_OUTPUT_DIR /review/build-output \
   --setenv GKI_DISK_ATTESTATION_FILE /review/disk-attestation \

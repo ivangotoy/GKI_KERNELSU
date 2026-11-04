@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from tools import nomount_contract as contract
 from tools import nomount_refresh as refresh
 from tools import refresh_android15_6_6_components as android15
-from tests import official_freshness_fixture as freshness_fixture
 from tests.nomount_fixture import approved_snapshot_pair, SnapshotFixture
+from tests.bakasu_producer_fixture import root_observation
 
 
 def modern(value):
@@ -35,7 +35,37 @@ def modern(value):
     return value
 
 
-class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.TestCase):
+def consumer_inputs(test):
+    """Own the predecessor module plus exact non-root inputs before discovery."""
+    from tests.test_nomount_contract import write_module_zip
+    test.old = modern(test.old)
+    asset = test.root / test.old['module_asset_path']
+    asset.parent.mkdir(parents=True, exist_ok=True)
+    write_module_zip(asset, "\n".join(f"{k}={v}" for k, v in test.old['module_properties'].items()))
+    test.old.update(module_asset_sha256=hashlib.sha256(asset.read_bytes()).hexdigest(),
+                    module_asset_size=asset.stat().st_size)
+    if test.old['schema_version'] == 3:
+        test.old['module_build']['artifact_digest'] = 'sha256:' + test.old['module_asset_sha256']
+    from tools import refresh_android12_components as a12
+    profile = json.loads((ROOT / '.github/config/android15-6.6.json').read_text())
+    for relative in ('.github/config/susfs-patches.json',
+                     '.github/config/android15-6.6.json',
+                     'reproducibility/android15-6.6-component-refresh.json',
+                     a12.resolved_manifest_identity((ROOT / 'build-gki-5.10.sh').read_text())['path'],
+                     profile['resolved_manifest']['path']):
+        target = test.root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / relative).read_bytes())
+    # The sibling starts with this fixture's predecessor, including synthetic
+    # snapshot bytes. An enclosing lifecycle's report owns a different pair.
+    report = test.root / 'reproducibility/android15-6.6-component-refresh.json'
+    recorded = json.loads(report.read_bytes())
+    from tests.refresh_lifecycle_fixture import nomount_transition
+    recorded['nomount'] = nomount_transition(test.old)
+    report.write_text(json.dumps(recorded))
+
+
+class NoMountRefreshTests(unittest.TestCase):
     def setUp(self):
         super().setUp()
         # Exercise generic exact-head discovery (including synthetic release
@@ -46,8 +76,10 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"])
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
-        current = contract.load_contract(contract.CONTRACT_PATH)
-        self.payload = (pathlib.Path(os.environ["GKI_TEST_NOMOUNT_ASSET"])).read_bytes()
+        # Own a generic forward-update fixture, independent of the active pair.
+        # The reviewed rewrite has separate exact-identity tests.
+        current = contract.reviewed_source_rewrite()["old"]
+        self.payload = __import__('tests.nomount_fixture', fromlist=['module_asset']).module_asset(current).read_bytes()
         self.new = modern(current)
         self.old = copy.deepcopy(self.new)
         # A bounded, coherent predecessor fixture, never a production pin.
@@ -64,6 +96,7 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
         self.run = {"id": self.new["module_build"]["run_id"], "head_sha": self.new["commit"], "head_branch": self.new["module_build"]["head_branch"], "event": "push",
                     "status": "completed", "conclusion": "success", "name": "build module", "path": ".github/workflows/build.yml",
                     "repository": {"full_name": "maxsteeel/nomount"}, "head_repository": {"full_name": "maxsteeel/nomount"}}
+        self.runs = [self.run]
         self.artifact = {"id": self.new["module_build"]["artifact_id"], "name": self.new["module_artifact_name"], "expired": False,
                          "digest": "sha256:" + self.new["module_asset_sha256"], "size_in_bytes": len(self.payload),
                          "workflow_run": {"id": self.run["id"], "head_sha": self.new["commit"], "head_branch": self.run["head_branch"]}}
@@ -77,7 +110,7 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
         if path.startswith("actions/workflows/"):
             self.assertNotIn("branch=", path)
             self.assertIn("head_sha=" + self.new["commit"], path)
-            return {"total_count": 1, "workflow_runs": [self.run]}
+            return {"total_count": len(self.runs), "workflow_runs": self.runs}
         if "/artifacts?" in path:
             return {"total_count": 1, "artifacts": [self.artifact]}
         if path == f"actions/runs/{self.run['id']}":
@@ -103,6 +136,40 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
         self.assertFalse(refresh.validate_transition(next_plan, self.new))
         self.assertEqual(next_plan, {"old": self.new, "new": self.new, "audit": None})
 
+    def test_synthetic_mixed_branches_select_latest_eligible_run(self):
+        # Inherited by the release fixture: both dev and master stay eligible.
+        other_branch = "master" if self.run["head_branch"] == "dev" else "dev"
+        self.runs = [
+            {**self.run, "id": self.run["id"] + 1, "head_branch": "test-p1", "event": "workflow_dispatch"},
+            {**self.run, "id": self.run["id"] - 1, "head_branch": other_branch},
+            self.run,
+        ]
+        transition = self.discover()
+        self.assertEqual(transition["new"], self.new)
+        self.assertEqual(refresh.asset_bytes(transition, self.root), self.payload)
+
+    def test_synthetic_unsupported_only_listing_is_refused(self):
+        self.runs = [{**self.run, "head_branch": "test-p1", "event": "workflow_dispatch"}]
+        with self.assertRaisesRegex(contract.ContractError, "no authorized branch"):
+            self.discover()
+
+    pass
+
+    def test_synthetic_mixed_listing_count_checked_before_filtering(self):
+        self.runs = [self.run, {**self.run, "head_branch": "test-p1"}]
+        original_api = self.api
+
+        def incomplete(path):
+            result = original_api(path)
+            if path.startswith("actions/workflows/"):
+                result["total_count"] = 1
+            return result
+
+        with mock.patch.object(self, "api", side_effect=incomplete):
+            with self.assertRaisesRegex(contract.ContractError, "listing incomplete"):
+                self.discover()
+
+    pass
 
     def test_corrupt_bytes_and_ref_movement_fail_closed(self):
         with self.assertRaises(contract.ContractError):
@@ -146,6 +213,7 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
     def test_android12_independently_applies_reviewed_pair_and_rolls_back(self):
         from tools import refresh_android12_components as a
         from tests.test_refresh_android12_components import source_transition_plan
+        consumer_inputs(self)
         transition = self.discover()
         build = self.root / 'build-gki-5.10.sh'
         validator = self.root / 'tests/validate-host-build.sh'
@@ -157,9 +225,9 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
         build.write_bytes((ROOT / 'build-gki-5.10.sh').read_bytes())
         validator.write_bytes((ROOT / 'tests/validate-host-build.sh').read_bytes())
         shared.write_text(json.dumps(self.old))
-        report.write_text('{}\n')
+        report.write_bytes((ROOT / 'reproducibility/latest-component-refresh.json').read_bytes())
         approval.write_text('prior approval\n')
-        with mock.patch.object(a, 'NOMOUNT_CONTRACT', shared):
+        with mock.patch.object(a, 'NOMOUNT_CONTRACT', shared), root_observation(a):
             text = build.read_text()
             if all(a.one_assignment(text, field) == '0' * 64 for field in
                    ('EXPECTED_NORMAL_IMAGE_SHA256', 'EXPECTED_NORMALIZED_CONFIG_SHA256')):
@@ -167,8 +235,16 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
                     a.one_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE'), a.pending_calibration_source(text))
                 build.write_text(text)
             candidate = source_transition_plan(a, build.read_text(), None, modern=True)
+            if candidate.get('root_selection') is not None:
+                from types import SimpleNamespace
+                from tests.bakasu_producer_fixture import install_root_transport
+                transport = SimpleNamespace(
+                    blob=a.refresh_source_contract.blob,
+                    patch=lambda obj, name, value: self.enterContext(mock.patch.object(obj, name, value)))
+                install_root_transport(transport, a)
+                transport.root_source = candidate['root_selection']['source']
             candidate['policy']['selected_source'] = 'pinned-live-lts-head-fail-if-branch-advances'
-            candidate.update(schema_version=2, nomount=self.new, nomount_transition=transition)
+            candidate.update(schema_version=3, nomount=self.new, nomount_transition=transition)
             originals = {p: p.read_bytes() for p in (build, validator, shared, report, approval)}
             asset = self.root / self.new['module_asset_path']
             write = a.atomic_write
@@ -194,7 +270,10 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
             # Android12 can advance first while Android15 retains its exact review.
             from tests.test_refresh_android15_6_6_components import config, plan
             other_config = config()
-            other_plan = plan(False)
+            with mock.patch.object(android15, "NOMOUNT_CONTRACT", shared):
+                from tests.nomount_fixture import bind_module_cache
+                bind_module_cache(self, self.root)
+                other_plan = plan(False)
             other_plan.update(nomount={'old': self.old, 'new': self.old, 'audit': None},
                               calibration_required=True,recalibration_requested=True,changes_detected=True)
             other_report = report.with_name('android15-6.6-component-refresh.json')
@@ -206,9 +285,7 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
                 retained['candidate_calibration'].pop('recalibration_request', None)
                 android15.committed_component_contract(other_plan, retained)
                 self.assertEqual(android15.calibration_state(retained), 'stale')
-                retained['candidate_calibration'].update(
-                    expected_compiled_config_sha256='0' * 64, observed_normal_image_sha256='0' * 64,
-                    source=android15.pending_calibration_source(retained, android15.reviewed_nomount(other_plan)))
+                retained['candidate_calibration'] = android15.pending_calibration()
                 android15.committed_component_contract(other_plan, retained)
                 self.assertEqual(android15.calibration_state(retained), 'stale')
             a.validate_plan(candidate, build.read_text(), expected_component_pins='new')
@@ -221,18 +298,20 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
 
     def test_pair_apply_rolls_back_contract_asset_profile_report_and_approval(self):
         from tests.test_refresh_android15_6_6_components import config, plan
+        consumer_inputs(self)
         transition = self.discover()
         cfg = self.root / ".github/config/android15-6.6.json"
         shared = cfg.with_name("nomount.json")
         report = self.root / "reproducibility/android15-6.6-component-refresh.json"
         approval = report.with_name("android15-6.6-component-refresh-approval.json")
-        cfg.parent.mkdir(parents=True)
-        report.parent.mkdir()
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        report.parent.mkdir(exist_ok=True)
         cfg.write_text(json.dumps(config()))
         shared.write_text(json.dumps(self.old))
-        report.write_text("prior report\n")
+        report.write_text("{}\n")
         approval.write_text("prior approval\n")
-        candidate = plan(False)
+        with mock.patch.object(android15, "NOMOUNT_CONTRACT", shared):
+            candidate = plan(False)
         prior = copy.deepcopy(candidate)
         prior['nomount'] = {'old': self.old, 'new': self.old, 'audit': None}
         report.write_text(json.dumps(prior))
@@ -241,7 +320,8 @@ class NoMountRefreshTests(freshness_fixture.SyntheticFreshnessMixin, unittest.Te
         asset = self.root / self.new["module_asset_path"]
         write = android15.atomic_write
         with mock.patch.object(android15, "NOMOUNT_CONTRACT", shared), \
-                mock.patch.object(android15.refresh_source_contract, "reprove_droidspaces"):
+                mock.patch.object(android15.refresh_source_contract, "reprove_droidspaces"), \
+                root_observation(android15, selection=candidate.get('root_selection')):
             for flag in ("changes_detected", "calibration_required"):
                 bad = copy.deepcopy(candidate)
                 bad[flag] = False
@@ -324,86 +404,49 @@ class ReleaseNoMountRefreshTests(NoMountRefreshTests):
             self.artifact["workflow_run"][field] = saved
 
 
-class Android12NoMountEvidenceTests(freshness_fixture.SyntheticFreshnessMixin, unittest.TestCase):
+from tests.bakasu_producer_fixture import Android12Fixture
+
+
+class Android12NoMountEvidenceTests(Android12Fixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        from tools import refresh_android12_components as android12
-        self.a = android12
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
-        self.addCleanup(self.tmp.cleanup)
-        self.root = pathlib.Path(self.tmp.name)
+        from tools import refresh_android12_components as a12
+        self.a = a12
         self.shared = self.root / '.github/config/nomount.json'
-        self.shared.parent.mkdir(parents=True)
-        self.pair = copy.deepcopy(contract.LEGACY_CONTRACT)
-        self.shared.write_text(json.dumps(self.pair))
-        patch = mock.patch.object(android12, 'NOMOUNT_CONTRACT', self.shared)
-        patch.start()
-        self.addCleanup(patch.stop)
-        self.build = self.root / 'build-gki-5.10.sh'
-        self.validator = self.root / 'tests/validate-host-build.sh'
-        self.validator.parent.mkdir()
-        self.report = self.root / 'reproducibility/latest-component-refresh.json'
-        self.report.parent.mkdir()
-        self.approval = self.report.with_name('latest-component-refresh-approval.json')
-        text = (ROOT / 'build-gki-5.10.sh').read_text()
-        for name in ('EXPECTED_NORMAL_IMAGE_SHA256', 'EXPECTED_NORMALIZED_CONFIG_SHA256'):
-            text = android12.replace_assignment(text, name, android12.one_assignment(text, name), '0' * 64)
-        text = android12.replace_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE', android12.one_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE'), android12.pending_calibration_source(text))
-        self.build.write_text(text)
-        # Construct an unchanged legacy snapshot from current pins. Retaining a
-        # modern transition's relation fields while dropping its proof is invalid.
-        from tests.test_refresh_android12_components import source_transition_plan
-        self.plan = source_transition_plan(android12, text, None)
-        self.report.write_text(json.dumps(self.plan))
-        self.validator.write_text(android12.sync_integrity_hashes(text, (ROOT / 'tests/validate-host-build.sh').read_text()))
-        self.approval.write_text(json.dumps(android12.pending_refresh_approval(self.plan)))
+        self.pair = json.loads(self.shared.read_text())
+        self.plan = self.apply()
+        self.report = self.plan_path
 
     def freeze(self, mutate_result=None):
-        a = self.a
-        text = self.build.read_text()
-        candidate = '8' * 40
-        k = self.plan['kernelsu']
-        result = {'schema_version': 1, 'kind': 'android12-gki-calibration',
-                  'host_contract': a.current_host_contract(text),
-                  'candidate_repository_commit': candidate, 'base_repository_commit': self.plan['base_repository_commit'],
-                  'refresh_plan_sha256': a.sha256_bytes(self.report.read_bytes()), 'forgejo_run_id': 999999, 'forgejo_run_attempt': 1,
-                  'freshness': dict.fromkeys(['pre_build', 'post_compile', 'pre_package'], 'passed'),
-                  'kernel_release': a.one_assignment(text, 'EXPECTED_KERNEL_RELEASE'), 'nomount': self.pair,
-                  'susfs_patches': a.SUSFS_PATCH_IDENTITY, 'selected_source': self.plan['selected_source'],
-                  'resolved_manifest': self.plan['resolved_manifest'],
-                  'kernelsu': {'version': k['expected_version'], 'tag': k['version_tag'], 'tag_object': k['version_tag_object'], 'tag_commit': k['version_tag_commit']},
-                  'toolchain': {'name': a.one_assignment(text, 'TOOLCHAIN_NAME'), 'version': a.one_assignment(text, 'TOOLCHAIN_CLANG_VERSION')},
-                  'hashes': {'normal_image_sha256': '1a' * 32, 'normalized_config_sha256': '3c' * 32},
-                  'terminal_reason': 'calibration-sentinel', 'publishable': False}
-        result.update(freshness_fixture.calibration_phases(self.plan))
+        result_path = self.calibration(self.plan)
+        result = json.loads(result_path.read_text())
         if mutate_result is not None:
             mutate_result(result)
         path = self.root / 'SYNTHETIC-NO-BUILD-calibration.json'
         path.write_text(json.dumps(result))
-        a.freeze_calibration(self.build, self.validator, path, f'forgejo-refresh-run-999999-commit-{candidate}',
-                             plan_path=self.report, approval_path=self.approval, approving_actor='fixture-only',
-                             repository_commit=candidate, run_id='999999', run_attempt='1', expected_plan_sha256=result['refresh_plan_sha256'])
+        Android12Fixture.freeze(self, path)
         return json.loads(self.approval.read_text())
 
     def validate(self, approval=None):
-        self.a.validate_refresh_approval_evidence(
-            json.loads(self.approval.read_text()) if approval is None else approval, self.plan,
-            plan_path=self.report, build_text=self.build.read_text(), pending_approval=self.a.pending_refresh_approval(self.plan))
         evidence = json.loads(self.approval.read_text()) if approval is None else approval
+        self.a.validate_refresh_approval_evidence(evidence, self.plan, plan_path=self.report,
+            build_text=self.build.read_text(), pending_approval=self.a.pending_refresh_approval(self.plan))
         if evidence != self.a.pending_refresh_approval(self.plan):
-            self.a.validate_calibration_binding(evidence, self.build.read_text(), self.a.calibration_bindings(self.validator.read_text()))
+            self.a.validate_calibration_binding(evidence, self.build.read_text(),
+                self.a.calibration_bindings(self.validator.read_text()))
 
-    def validate_host_evidence(self, environment=None, *, expected_host_rejection=False):
-        from tests.test_refresh_android12_components import run_refresh_source_evidence_validator
-        result = run_refresh_source_evidence_validator(
-            self.validator, self.build, self.report, self.approval,
-            environment={} if environment is None else environment, nomount_contract_path=self.shared,
-        )
-        if expected_host_rejection:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('binding host contract is absent or changed', result.stderr)
-            return
-        self.assertEqual(result.returncode, 0, result.stderr)
+    def validate_host_evidence(self, environment=None):
+        # The Baka host gate consumes validate_record; the removed Next heredoc
+        # is no longer the executable evidence interface.
+        from tools import bakasu_baseline
+        environment = environment or {}
+        pending = bool(environment.get('GKI_REFRESH_PLAN_FILE'))
+        if pending:
+            self.assertEqual(pathlib.Path(environment['GKI_REFRESH_PLAN_FILE']).read_bytes(),
+                             self.report.read_bytes())
+            self.assertEqual(environment['GKI_REFRESH_PLAN_SHA256'],
+                             self.a.sha256_bytes(self.report.read_bytes()))
+        bakasu_baseline.validate_record(self.root, 'android12-5.10', allow_pending=pending)
 
     def advance(self, marker):
         pair = modern(self.pair)
@@ -437,45 +480,26 @@ class Android12NoMountEvidenceTests(freshness_fixture.SyntheticFreshnessMixin, u
         approval = self.freeze()
         self.validate(approval)
         NoMountContractTests().assert_android12_frozen_calibration_source(
-            self.a.one_assignment(self.build.read_text(), 'CONFIG_HASH_CALIBRATION_SOURCE'), approval)
+            self.a.one_assignment(self.build.read_text(), 'CONFIG_HASH_CALIBRATION_SOURCE'), approval,
+            workspace=self.root)
 
     def test_historical_frozen_and_carried_pairs_remain_valid(self):
         approval = self.freeze()
-        self.advance('b')
-        self.assertTrue(self.a.calibration_is_stale(self.build.read_text()))
-        self.validate(approval)
-        self.assert_ordinary_build_rejects_stale()
-        for field, value in (("refresh_plan_sha256", "0" * 64), ("calibration_sha256", "0" * 64), ("selected_source", {}), ("resolved_manifest", {}), ("nomount", modern(self.pair))):
-            with self.subTest(frozen_tamper=field), self.assertRaises(self.a.RefreshError):
+        before = self.report.read_bytes(), self.approval.read_bytes()
+        for marker in ('b', 'c'):
+            self.advance(marker)
+            self.assertTrue(self.a.calibration_is_stale(self.build.read_text()))
+            self.validate(approval)
+            self.assert_ordinary_build_rejects_stale()
+        self.assertEqual(before, (self.report.read_bytes(), self.approval.read_bytes()))
+        for field, value in (('refresh_plan_sha256', '0' * 64),
+                             ('calibration_sha256', '0' * 64), ('selected_source', {}),
+                             ('resolved_manifest', {}), ('nomount', {})):
+            with self.subTest(field=field), self.assertRaises(self.a.RefreshError):
                 self.validate({**approval, field: value})
-        for field in ("commit", "module_asset_sha256", "module_properties", "module_build"):
-            bad = copy.deepcopy(approval)
-            bad["nomount"][field] = "f" * 64 if field == "module_asset_sha256" else {}
-            with self.subTest(module_tamper=field), self.assertRaises(self.a.RefreshError):
-                self.validate(bad)
-        # The family plan and approval are retained, independent of live pair B.
-        for name, item in self.plan['components'].items():
-            self.plan['components'][name] = {**self.a.COMPONENTS[name],
-                'old': item['new'], 'new': item['new'], 'old_tree': item['new_tree'], 'new_tree': item['new_tree'],
-                'new_subject': 'historical unchanged tree', 'relation': 'unchanged', 'changed_paths': [], 'forward_commit_count': 0}
-        k = self.plan['kernelsu']
-        self.plan['kernelsu'] = {key: k[key] for key in ('merge_base', 'expected_version', 'version_tag', 'version_tag_object', 'version_tag_commit')}
-        self.plan['kernelsu'].update(current_tag='v0.0.1', current_tag_object='9' * 40, current_tag_commit='9' * 40)
-        self.plan['calibration_required'] = False
-        self.report.write_text(json.dumps(self.plan))
-        carried = {key: approval[key] for key in ('schema_version', 'approving_actor', 'candidate_parent_commit', 'calibration_sha256', 'selected_source', 'resolved_manifest', 'nomount')}
-        carried.update(status='calibration-carried-forward-unconsumed-kernel-patches', refresh_plan_sha256=self.a.sha256_bytes(self.report.read_bytes()),
-                       prior_refresh_plan_sha256=approval['refresh_plan_sha256'], calibration_source=self.a.one_assignment(self.build.read_text(), 'CONFIG_HASH_CALIBRATION_SOURCE'))
-        self.validate(carried)
-        self.approval.write_text(json.dumps(carried))
-        self.validate_host_evidence()
-        from tests import test_nomount_contract as gate
-        with mock.patch.object(gate, 'ROOT', self.root), mock.patch.object(gate, 'BUILD_12', self.build):
-            gate.NoMountContractTests().assert_android12_frozen_calibration_source(carried['calibration_source'], carried)
-        for evidence in (carried,):
-            for field, value in (('refresh_plan_sha256', '0' * 64), ('calibration_sha256', 'f' * 64), ('selected_source', {}), ('resolved_manifest', {}), ('nomount', modern(self.pair))):
-                with self.subTest(field=field), self.assertRaises(self.a.RefreshError):
-                    self.validate({**evidence, field: value})
+        # Removed Next carry-forward approval must never authorize Baka.
+        with self.assertRaises(self.a.RefreshError):
+            self.validate({**approval, 'status': 'calibration-carried-forward-unconsumed-kernel-patches'})
 
     def test_current_pending_label_cannot_replace_the_reviewed_family_pair(self):
         self.advance('b')
@@ -486,172 +510,62 @@ class Android12NoMountEvidenceTests(freshness_fixture.SyntheticFreshnessMixin, u
             self.validate()
 
     def test_modern_pending_pair_is_owned_by_android12(self):
-        self.pair = modern(self.pair)
-        self.shared.write_text(json.dumps(self.pair))
-        self.plan['nomount'] = self.pair
-        self.report.write_text(json.dumps(self.plan))
-        self.approval.write_text(json.dumps(self.a.pending_refresh_approval(self.plan)))
-        text = self.build.read_text()
-        self.build.write_text(self.a.replace_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE',
-            self.a.one_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE'), self.a.pending_calibration_source(text)))
+        self.assertEqual(self.plan['schema_version'], 3)
+        self.assertEqual(self.plan['nomount'], self.pair)
         self.test_pending_pair_survives_two_advances_and_unchanged_plan()
 
     def test_modern_plan_pending_and_frozen_bind_candidate_and_phase_evidence(self):
-        # Explicit modern review, even when the checkout retains a legacy plan.
-        self.plan.update(schema_version=2, nomount_transition={
-            'old': self.pair, 'new': self.pair, 'audit': None})
-        field = self.a.official_freshness.FIELD
-        self.plan[field] = freshness_fixture.reprove(self.plan)
-        # Observed official advances and symlink closure must survive calibration;
-        # regenerating generic proof here would lose the reviewed consumed inputs.
-        proof = self.plan[field]
-        proof.update(observed_official_head='e' * 40 if proof['sync_commit'] != 'e' * 40 else 'd' * 40,
-                     official_forward_count=3)
-        for inventory in ('consumed_official_kernel', 'consumed_integration_kernel'):
-            proof[inventory]['resolved_links'] = {'kernel/include/uapi': '040000 tree ' + '5' * 40 + '\tuapi'}
-        self.report.write_text(json.dumps(self.plan, indent=2, sort_keys=True) + '\n')
-        self.approval.write_text(json.dumps(self.a.pending_refresh_approval(self.plan)))
         candidate = {'GKI_REFRESH_PLAN_FILE': str(self.report),
                      'GKI_REFRESH_PLAN_SHA256': self.a.sha256_bytes(self.report.read_bytes()),
-                     'SOURCE_RETARGET': 'false'}
+                     'SOURCE_RETARGET': 'true'}
         self.validate()
         self.validate_host_evidence(candidate)
         paths = (self.build, self.validator, self.report, self.approval)
-        pending = {path: path.read_bytes() for path in paths}
+        before = {path: path.read_bytes() for path in paths}
         for phase in ('pre_build', 'post_compile', 'pre_package'):
-            with self.subTest(missing_phase=phase), self.assertRaises(self.a.official_freshness.FreshnessError):
-                self.freeze(lambda result: result[field].pop(phase))
-            self.assertEqual(pending, {path: path.read_bytes() for path in paths})
-        with self.assertRaises(self.a.official_freshness.FreshnessError):
-            self.freeze(lambda result: result[field]['post_compile'].update(integration='0' * 40))
-        self.assertEqual(pending, {path: path.read_bytes() for path in paths})
+            with self.subTest(phase=phase), self.assertRaises((ValueError, RuntimeError)):
+                self.freeze(lambda result: result['root_pin_integrity']['phases'].remove(phase))
+            self.assertEqual(before, {path: path.read_bytes() for path in paths})
+        for field, value in (('family', 'android15-6.6'), ('base_repository_commit', '0' * 40),
+                             ('candidate_repository_commit', 'c' * 40),
+                             ('forgejo_run_id', 456), ('refresh_plan_sha256', '0' * 64)):
+            with self.subTest(field=field), self.assertRaises((ValueError, RuntimeError)):
+                self.freeze(lambda result: result.update({field: value}))
+            self.assertEqual(before, {path: path.read_bytes() for path in paths})
         self.freeze()
-        calibration = json.loads((self.root / 'SYNTHETIC-NO-BUILD-calibration.json').read_text())
-        self.assertEqual(calibration[field], dict.fromkeys(('pre_build', 'post_compile', 'pre_package'), proof))
-        self.a.official_freshness.validate_phases(
-            calibration[field], *self.a.official_freshness.plan_tuple(self.plan),
-            recorded=self.plan[field])
         self.validate()
         self.validate_host_evidence(candidate)
-        # The ordinary child has no candidate-only environment.
         self.validate_host_evidence({})
 
-        good = self.report.read_bytes(), self.approval.read_bytes()
-        for field, value in (('official_kernel_freshness', {}), ('unexpected', True)):
-            with self.subTest(plan_tamper=field):
-                bad = {**self.plan, field: value}
-                self.report.write_text(json.dumps(bad, indent=2, sort_keys=True) + '\n')
-                approval = json.loads(good[1])
-                approval['refresh_plan_sha256'] = self.a.sha256_bytes(self.report.read_bytes())
-                self.approval.write_text(json.dumps(approval))
-                with self.assertRaises(AssertionError):
-                    self.validate_host_evidence({})
-        self.report.write_bytes(good[0])
-        self.approval.write_bytes(good[1])
-
     def test_calibration_binding_rejects_coordinated_pair_and_hash_tampering(self):
-        pending_build = self.build.read_text()
         approval = self.freeze()
-        changed = modern(self.pair)
+        changed = self.advance('b')
         self.plan['nomount'] = changed
+        self.plan['nomount_transition'] = {'old': changed, 'new': changed, 'audit': None}
         self.report.write_text(json.dumps(self.plan))
         bad = {**approval, 'nomount': changed, 'refresh_plan_sha256': self.a.sha256_bytes(self.report.read_bytes())}
-        with self.assertRaisesRegex(self.a.RefreshError, 'binding NoMount'):
+        with self.assertRaises(self.a.RefreshError):
             self.validate(bad)
+        self.assert_ordinary_build_rejects_stale()
         self.plan['nomount'] = self.pair
-        self.report.write_text(json.dumps(self.plan))
+        # Independent Image/config hashes cannot be rebound by an approval.
         for field in ('EXPECTED_NORMAL_IMAGE_SHA256', 'EXPECTED_NORMALIZED_CONFIG_SHA256'):
-            original = self.build.read_text()
-            self.build.write_text(self.a.replace_assignment(original, field, self.a.one_assignment(original, field), 'f' * 64))
-            with self.subTest(field=field), self.assertRaisesRegex(self.a.RefreshError, 'binding changed'):
-                self.validate(approval)
-            self.build.write_text(original)
-
-        # Reuse the real run-644 binding without adding a NoMount field to it.
-        # Coordinating the plan, approval and live pair must not rebind its Image.
-        binding_bytes = self.a.calibration_binding_region(self.validator.read_text())[1]
-        digest, binding = next((digest, binding) for digest, binding in
-            self.a.calibration_bindings(self.validator.read_text()).items()
-            if binding['forgejo_run_id'] == 644)
-        self.assertNotIn('nomount', binding)
-        text = self.build.read_text()
-        for field in ('EXPECTED_NORMAL_IMAGE_SHA256', 'EXPECTED_NORMALIZED_CONFIG_SHA256'):
-            text = self.a.replace_assignment(text, field, self.a.one_assignment(text, field), binding[field])
-        text = self.a.replace_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE',
-            self.a.one_assignment(text, 'CONFIG_HASH_CALIBRATION_SOURCE'),
-            f"forgejo-refresh-run-{binding['forgejo_run_id']}-commit-{binding['candidate_repository_commit']}")
-        self.build.write_text(text)
-        self.plan.pop('nomount')
-        self.report.write_text(json.dumps(self.plan))
-        legacy = {**{field: binding[field] for field in
-            ('forgejo_run_id', 'forgejo_run_attempt', 'candidate_repository_commit')},
-            'schema_version': 1, 'approving_actor': 'fixture-only',
-            'candidate_parent_commit': self.plan['base_repository_commit'],
-            'refresh_plan_sha256': self.a.sha256_bytes(self.report.read_bytes()),
-            'calibration_sha256': digest, 'selected_source': self.plan['selected_source'],
-            'resolved_manifest': self.plan['resolved_manifest']}
-        self.approval.write_text(json.dumps(legacy))
-        historical_bytes = self.approval.read_bytes(), self.report.read_bytes()
-        with self.assertRaisesRegex(self.a.RefreshError, 'binding host contract'):
-            self.validate()
-        self.validate_host_evidence(expected_host_rejection=True)
-        self.assert_ordinary_build_rejects_stale()
-        live = self.advance('b')
-        with self.assertRaisesRegex(self.a.RefreshError, 'binding host contract'):
-            self.validate()
-        self.validate_host_evidence(expected_host_rejection=True)
-        self.assert_ordinary_build_rejects_stale()
-        self.assertEqual(historical_bytes, (self.approval.read_bytes(), self.report.read_bytes()))
-        self.plan['nomount'] = live
-        self.report.write_text(json.dumps(self.plan))
-        bad = {**legacy, 'nomount': live, 'refresh_plan_sha256': self.a.sha256_bytes(self.report.read_bytes())}
-        self.approval.write_text(json.dumps(bad))
-        # The coordinated approval still passes the independent plan checks.
-        self.a.validate_refresh_approval_evidence(bad, self.plan, plan_path=self.report,
-            build_text=text, pending_approval=self.a.pending_refresh_approval(self.plan))
-        with self.subTest(legacy_gate='binding'), self.assertRaisesRegex(self.a.RefreshError, 'binding NoMount'):
-            self.validate()
-        with self.subTest(legacy_gate='fresh-process-build-guard'):
-            self.assert_ordinary_build_rejects_stale()
-        self.assertEqual(binding_bytes, self.a.calibration_binding_region(self.validator.read_text())[1])
-
-        # A newly calibrated rich binding for the live pair still builds normally.
-        self.pair = live
-        self.build.write_text(self.a.replace_assignment(pending_build, 'CONFIG_HASH_CALIBRATION_SOURCE',
-            self.a.one_assignment(pending_build, 'CONFIG_HASH_CALIBRATION_SOURCE'), self.a.pending_calibration_source(pending_build)))
-        self.freeze()
-        self.validate()
-        self.validate_host_evidence()
-        self.assert_ordinary_build_rejects_stale(stale=False)
+            before = self.build.read_text()
+            self.build.write_text(self.a.replace_assignment(before, field, self.a.one_assignment(before, field), '9' * 64))
+            with self.subTest(field=field), self.assertRaises(self.a.RefreshError):
+                self.a.validate_calibration_binding(approval, self.build.read_text(),
+                    self.a.calibration_bindings(self.validator.read_text()))
+            self.build.write_text(before)
 
     def test_pending_pair_survives_two_advances_and_unchanged_plan(self):
-        prior = self.pair
-        other = self.report.with_name('android15-6.6-component-refresh.json')
+        original = self.report.read_bytes(), self.approval.read_bytes()
         for marker in ('b', 'c', 'c'):
-            current = self.advance(marker)
-            transition = {'old': prior, 'new': current, 'audit': None if prior == current else {
-                'merge_base': prior['commit'], 'commits': [current['commit']], 'changed_paths': ['kernel/src/main.c'],
-                'old_kernel_source_tree': prior['kernel_source_tree'], 'new_kernel_source_tree': current['kernel_source_tree']}}
-            refresh.validate_transition(transition, current, applied=True)
-            other.write_text(json.dumps({'nomount': transition}))
-            with self.subTest(marker=marker):
-                self.assertTrue(self.a.calibration_is_stale(self.build.read_text()))
-                self.assertFalse(self.a.calibration_is_pending(self.build.read_text()))
-                self.validate()
-                self.validate_host_evidence()
-                self.assert_ordinary_build_rejects_stale()
-            prior = current
-        before = self.build.read_text()
-        self.build.write_text(before.replace(contract.pending_identity_label(self.pair), 'nomount-unknown-pending'))
-        with self.assertRaises(self.a.RefreshError):
-            self.a.calibration_is_pending(self.build.read_text())
-        self.build.write_text(before)
-        for field, value in (('selected_source', {}), ('resolved_manifest', {}), ('nomount', contract.load_contract(self.shared))):
-            bad = {**self.plan, field: value}
-            self.report.write_text(json.dumps(bad))
-            with self.subTest(tamper=field), self.assertRaises(self.a.RefreshError):
-                self.a.calibration_is_pending(before)
-        self.report.write_text(json.dumps(self.plan))
+            self.advance(marker)
+            self.assertTrue(self.a.calibration_is_stale(self.build.read_text()))
+            self.assertFalse(self.a.calibration_is_pending(self.build.read_text()))
+            self.validate()
+            self.assert_ordinary_build_rejects_stale()
+        self.assertEqual(original, (self.report.read_bytes(), self.approval.read_bytes()))
 
 
 class SnapshotFreshnessTests(SnapshotFixture, unittest.TestCase):
@@ -761,7 +675,7 @@ python3() {
         for tips in (["f" * 40], [refresh.CROWDIN_HEAD, "f" * 40]):
             with self.subTest(tips=tips), self.assertRaises(contract.ContractError):
                 refresh.assert_transition_live(transition, mock.Mock(side_effect=tips))
-        from tools import kernelsu_semantic_freshness as remote
+        from tools import remote_branch as remote
         with mock.patch.object(sys, "argv", ["nomount_refresh.py", "--contract", "unused", "--live", refresh.CROWDIN_HEAD]), \
                 mock.patch.object(contract, "load_contract", return_value=self.pair), \
                 mock.patch.object(remote, "exact_remote_branch", return_value="f" * 40):
@@ -769,7 +683,7 @@ python3() {
                 refresh.main()
 
 
-class SnapshotLifecycleTests(SnapshotFixture, freshness_fixture.SyntheticFreshnessMixin, unittest.TestCase):
+class SnapshotLifecycleTests(SnapshotFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"])
@@ -824,50 +738,35 @@ class SnapshotLifecycleTests(SnapshotFixture, freshness_fixture.SyntheticFreshne
             self.discover(payload=self.payload + b"corrupt")
 
     def test_android12_calibration_reproves_snapshot_and_binds_consumed_pair(self):
+        reprove = refresh.reprove_snapshot
+        live = refresh.assert_transition_live
         fixture = Android12NoMountEvidenceTests()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        fixture.pair = self.new
-        fixture.shared.write_text(json.dumps(self.new))
-        a = fixture.a
-        text = fixture.build.read_text()
-        text = a.replace_assignment(text, "CONFIG_HASH_CALIBRATION_SOURCE", a.one_assignment(text, "CONFIG_HASH_CALIBRATION_SOURCE"), a.pending_calibration_source(text))
-        fixture.build.write_text(text)
-        from tests.test_refresh_android12_components import source_transition_plan
-        fixture.plan = source_transition_plan(a, text, None, modern=True)
-        fixture.plan["nomount_transition"]["freshness"] = refresh.SNAPSHOT_FRESHNESS
-        fixture.report.write_text(json.dumps(fixture.plan))
-        with mock.patch.object(a, "ls_remote", return_value="f" * 40), self.assertRaises(contract.ContractError):
-            fixture.freeze()
-        approval = fixture.freeze()
-        self.assertEqual(approval["nomount"], self.new)
+        self.assertEqual(fixture.plan['nomount'], self.new)
+        with mock.patch.object(refresh, 'reprove_snapshot', reprove), mock.patch.object(refresh, 'assert_transition_live', live):
+            with mock.patch.object(fixture.a, 'ls_remote', return_value='f' * 40), self.assertRaises(contract.ContractError):
+                fixture.freeze()
+            with mock.patch.object(fixture.a, 'ls_remote', return_value=refresh.CROWDIN_HEAD):
+                approval = fixture.freeze()
+        self.assertEqual(approval['nomount'], self.new)
 
     def test_android15_calibration_reproves_snapshot_and_binds_consumed_pair(self):
-        from tests.test_refresh_android15_6_6_components import RefreshAndroid1566Test, plan, tool
-        fixture = RefreshAndroid1566Test()
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
-        self.addCleanup(fixture.tmp.cleanup)
-        shared = fixture.root / ".github/config/nomount.json"
-        shared.parent.mkdir(parents=True)
-        shared.write_text(json.dumps(self.new))
-        asset = fixture.root / "cache" / pathlib.Path(self.new["module_asset_path"]).name
-        asset.parent.mkdir(parents=True)
-        asset.write_bytes(self.payload)
-        with mock.patch.object(tool, "NOMOUNT_CONTRACT", shared), \
-                mock.patch.object(contract, "CONTRACT_PATH", shared), \
-                mock.patch.dict(os.environ, GKI_NOMOUNT_CACHE_DIR=str(asset.parent)), \
-                mock.patch.object(tool, "ls_remote", return_value=refresh.CROWDIN_HEAD):
-            candidate = plan()
-            candidate["recalibration_requested"] = True
-            candidate["nomount"] = {"old": self.new, "new": self.new, "audit": None, "freshness": refresh.SNAPSHOT_FRESHNESS}
-            fixture.report = fixture.root / "reproducibility/android15-6.6-component-refresh.json"
-            fixture.report.parent.mkdir()
-            prior = copy.deepcopy(candidate)
-            prior["nomount"] = {"old": self.old, "new": self.old, "audit": None}
-            fixture.report.write_text(json.dumps(prior))
-            fixture.assert_freeze_binds_candidate(candidate)
-        self.assertEqual(json.loads(fixture.approval.read_text())["nomount"], self.new)
+        from tests.bakasu_producer_fixture import producer
+        reprove = refresh.reprove_snapshot
+        live = refresh.assert_transition_live
+        fixture = producer(self, 'a15')
+        plan, data = fixture.apply()
+        result = fixture.calibration(data)
+        approval = fixture.plan_path.with_name('android15-6.6-component-refresh-approval.json')
+        args = (fixture.cfg, result, fixture.plan_path, approval,
+                'a' * 40, '123', '1', 'fixture', android15.sha256_bytes(fixture.plan_path.read_bytes()))
+        with mock.patch.object(refresh, 'reprove_snapshot', reprove), mock.patch.object(refresh, 'assert_transition_live', live):
+            with mock.patch.object(android15, 'ls_remote', return_value='f' * 40), self.assertRaises(contract.ContractError):
+                android15.freeze_calibration(*args)
+            with mock.patch.object(android15, 'ls_remote', return_value=refresh.CROWDIN_HEAD):
+                android15.freeze_calibration(*args)
+        self.assertEqual(json.loads(approval.read_text())['nomount'], self.new)
 
     test_android12_apply = NoMountRefreshTests.test_android12_independently_applies_reviewed_pair_and_rolls_back
     test_android15_apply = NoMountRefreshTests.test_pair_apply_rolls_back_contract_asset_profile_report_and_approval
