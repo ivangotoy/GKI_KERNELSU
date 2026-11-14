@@ -200,7 +200,7 @@ bwrap --die-with-parent --new-session --unshare-all --share-net \
   --setenv GKI_DISK_ATTESTATION_FILE /review/disk-attestation \
   "${PATCH_REJECT_ENV_ARGS[@]}" "${CALIBRATION_ARGS[@]}" \
   "${CACHE_ENV_ARGS[@]}" --chdir "$WORKSPACE" \
-  /usr/bin/bash -c 'set -Euo pipefail; reject(){ ! git config --show-origin --name-only --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null | grep .; }; reject || exit 97; /usr/bin/bash ./build-gki-6.6.sh; rc=$?; reject || exit 98; exit "$rc"'
+  /usr/bin/bash -c 'set -Euo pipefail; reject(){ local out rc; out="$(git config --show-origin --name-only --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null)"; rc=$?; [[ -n "$out" ]] && printf "%s\n" "$out"; (( rc <= 1 )) && [[ -z "$out" ]]; }; reject || exit 97; /usr/bin/bash ./build-gki-6.6.sh; rc=$?; reject || exit 98; exit "$rc"'
 STATUS=$?
 set -e
 reject_credentials

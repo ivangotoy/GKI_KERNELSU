@@ -99,6 +99,22 @@ class CredentialRedactionTests(unittest.TestCase):
                 self.assertEqual(inner.count('/usr/bin/bash ./' + build), 1)
                 self.assert_redacted(self.run_bash(inner.replace('/usr/bin/bash ./' + build, 'false')), 97)
 
+    def test_sandbox_inner_rejection_fails_closed_on_unreadable_config(self):
+        (self.repo / '.git/config').write_text('[core\n')
+        for name, build in (('tools/run-gki-5.10-sandbox.sh', 'build-gki-5.10.sh'),
+                            ('tools/run-gki-6.6-sandbox.sh', 'build-gki-6.6.sh')):
+            with self.subTest(name=name):
+                inner = re.search(r"/usr/bin/bash -c '([^']*)'", (ROOT / name).read_text()).group(1)
+                for placement, status in (('true', 97), ('false', 97)):
+                    result = self.run_bash(inner.replace('/usr/bin/bash ./' + build, placement))
+                    self.assertEqual(result.returncode, status, result.stderr)
+                (self.repo / '.git/config').write_text('[core]\n')
+                result = self.run_bash(inner.replace('/usr/bin/bash ./' + build, 'git config core.bare true'))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = self.run_bash(inner.replace('/usr/bin/bash ./' + build, 'printf "[core\\n" > .git/config'))
+                self.assertEqual(result.returncode, 98, result.stderr)
+                (self.repo / '.git/config').write_text('[core\n')
+
 
 class Android12ManifestInitializationTests(unittest.TestCase):
     """A failed repo init or manifest identity check never counts as initialized."""
