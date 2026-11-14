@@ -505,7 +505,7 @@ git_clone_once() {
   shift
 
   safe_remove_tree "$target"
-  git clone "$@" "$target"
+  timeout "$SYNC_TIMEOUT" git clone "$@" "$target" < /dev/null
 }
 
 clone_repository() {
@@ -866,7 +866,7 @@ setup_build_environment() {
   export GIT_CONFIG_GLOBAL="$git_config"
 
   retry_network "repo launcher download" \
-    curl --fail --location --silent --show-error \
+    curl --fail --location --silent --show-error --connect-timeout 30 --max-time 300 \
       https://storage.googleapis.com/git-repo-downloads/repo \
       --output "$REPO_BIN"
   chmod +x "$REPO_BIN"
@@ -1227,15 +1227,15 @@ CONFIGS
 baseband_guard_setup_once() {
   (
     cd "$KERNEL_DIR"
-    bash "$BASEBAND_GUARD_SETUP_SCRIPT" --cleanup || true
-    bash "$BASEBAND_GUARD_SETUP_SCRIPT"
+    timeout "$SYNC_TIMEOUT" bash "$BASEBAND_GUARD_SETUP_SCRIPT" --cleanup || true
+    timeout "$SYNC_TIMEOUT" bash "$BASEBAND_GUARD_SETUP_SCRIPT"
   )
 }
 
 setup_bbg() {
   stage "r7 bbg"
   retry_network "Baseband-guard setup script download" \
-    curl --fail --location --silent --show-error \
+    curl --fail --location --silent --show-error --connect-timeout 30 --max-time 300 \
       "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/${BASEBAND_GUARD_COMMIT}/setup.sh" \
       --output "$BASEBAND_GUARD_SETUP_SCRIPT"
   verify_file_sha256 "$BASEBAND_GUARD_SETUP_SCRIPT" \

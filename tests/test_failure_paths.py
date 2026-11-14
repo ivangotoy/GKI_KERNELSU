@@ -135,5 +135,45 @@ class Android12ManifestInitializationTests(unittest.TestCase):
         self.assertIn('ERROR: pinned resolved manifest identity check failed', result.stderr)
 
 
+def shell_commands(text, word):
+    """Logical shell commands (continuations joined) that invoke word."""
+    logical = text.replace('\\\n', ' ').splitlines()
+    return [line for line in logical if re.search(r'(^|[\s(|;&])' + word + r'\s+-', line)
+            and not line.lstrip().startswith('#')]
+
+
+class Android12NetworkBoundTests(unittest.TestCase):
+    """Every network transfer in the 5.10 builder has a deadline."""
+
+    def run_hanging(self, name, extra):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            env = clean_env(root, tool_dir(root, ('bash', 'sleep', 'timeout'), {'git': 'exec sleep 30\n'}))
+            (root / 'hang.sh').write_text('exec sleep 30\n')
+            text = (ROOT / 'build-gki-5.10.sh').read_text()
+            script = '\n'.join(('set -Eeuo pipefail', 'SYNC_TIMEOUT=1s', f'KERNEL_DIR={root}',
+                                 f'BASEBAND_GUARD_SETUP_SCRIPT={root}/hang.sh',
+                                 'safe_remove_tree() { :; }', function(text, name),
+                                 f'if {name} {extra}; then echo DONE; else echo "FAILED $?"; fi'))
+            return subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True,
+                                  timeout=20)
+
+    def test_stalled_clone_times_out(self):
+        result = self.run_hanging('git_clone_once', 'target https://example.org/repo.git')
+        self.assertEqual(result.stdout, 'FAILED 124\n', result.stderr)
+
+    def test_stalled_baseband_guard_setup_times_out(self):
+        result = self.run_hanging('baseband_guard_setup_once', '')
+        self.assertEqual(result.stdout, 'FAILED 124\n', result.stderr)
+
+    def test_every_curl_transfer_is_bounded(self):
+        for name in ('build-gki-5.10.sh', 'build-gki-6.6.sh'):
+            commands = shell_commands((ROOT / name).read_text(), 'curl')
+            self.assertTrue(commands, name)
+            for command in commands:
+                with self.subTest(name=name, command=command.strip()[:80]):
+                    self.assertTrue('--max-time' in command or re.search(r'timeout \S+ curl', command))
+
+
 if __name__ == '__main__':
     unittest.main()
