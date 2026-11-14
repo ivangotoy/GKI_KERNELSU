@@ -99,4 +99,19 @@ class WildOctober29Tests(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertEqual((tree/'fs/exec.c').read_bytes(),after)
 
+    def test_612_application_inside_enclosing_repository_changes_the_tree(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
+            outer=Path(d)
+            subprocess.run(['git','init','-q',str(outer)],check=True,capture_output=True)
+            tree=outer/'kernel';(tree/'fs/proc').mkdir(parents=True)
+            (tree/'fs/exec.c').write_text('#include <linux/dma-buf.h>\nint before;\nint end;\n')
+            (tree/'fs/proc/task_mmu.c').write_text('current source shape\n')
+            patch=outer/'fixture.patch'
+            patch.write_text('diff --git a/fs/exec.c b/fs/exec.c\n--- a/fs/exec.c\n+++ b/fs/exec.c\n@@ -1,3 +1,3 @@\n #include <linux/dma-buf.h>\n-int before;\n+int after;\n int end;\n')
+            command=['python3',str(ROOT/'.github/scripts/apply_susfs_compat.py'),str(tree),str(patch)]
+            result=subprocess.run(command,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual((tree/'fs/exec.c').read_text(),'#include <linux/dma-buf.h>\nint after;\nint end;\n')
+            self.assertNotEqual(subprocess.run(command,capture_output=True).returncode,0)
+
     pass

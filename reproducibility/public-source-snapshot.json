@@ -17,7 +17,7 @@
     ".github/patches/android12-5.10-fuse-bpf-v1.1-backport.patch": "2c87152ad3e9af5c9067a5bc167a0eeb29e41fa3f895aaef17dd5bbbdbf88a79",
     ".github/patches/android12-5.10-resolve-btfids-host-cflags.patch": "537976e21cb8e9e5fcd172be15952539d7870a740b415c4e641ca5f8917a69f9",
     ".github/patches/clang-r487747c-global-stackprotector.patch": "b92cc0641cce3f0ee970a679095b867392321aac7561a2ddb6619932b801870e",
-    ".github/scripts/apply_susfs_compat.py": "469be859f0304465d9353befe21441ecc114b07e77a05858557a62cb8ed4a59f",
+    ".github/scripts/apply_susfs_compat.py": "7a720bcfaf978901fdf10226b2af1bcc7924fed3388a56fdcc743cb562d7de19",
     ".github/scripts/susfs_fake_66_smaps.py": "ed84da27ad1272da2be356d0bf06ffa2e7c7860ca94a864f7ec119dc8d17032b",
     ".github/scripts/susfs_idmap_compat.py": "9954a10a8cf8b06810bb976e927d86ee42d632ee2953990ec268db4a0c20de16",
     "build-gki-5.10.sh": "b745139c29a756a34e5ae62d26911b78c5126b8697ea32425950caea54b72277",

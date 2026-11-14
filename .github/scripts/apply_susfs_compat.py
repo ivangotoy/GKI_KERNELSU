@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Apply the upstream SUSFS patch across pre-refactor and current GKI 6.12."""
 
+import os
 import re
 import subprocess
 import sys
@@ -94,14 +95,22 @@ def main():
     adapted, old_rollup = adapt_patch(
         patch_file.read_text(), exec_source, mmu_file.read_text()
     )
+    # Inside an unrelated enclosing repository git apply silently skips every
+    # path outside the current directory and still exits 0; never search above
+    # the kernel tree for a repository.
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")}
+    env["GIT_CEILING_DIRECTORIES"] = str(tree.resolve().parent)
     subprocess.run(
         ["git", "apply", "--check", "-p1"],
         cwd=tree,
         input=adapted,
         text=True,
         check=True,
+        env=env,
     )
-    subprocess.run(["git", "apply", "-p1"], cwd=tree, input=adapted, text=True, check=True)
+    subprocess.run(
+        ["git", "apply", "-p1"], cwd=tree, input=adapted, text=True, check=True, env=env
+    )
     if old_rollup:
         mmu_file.write_text(guard_old_rollup(mmu_file.read_text()))
 
