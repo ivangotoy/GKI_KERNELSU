@@ -1149,7 +1149,19 @@ python3 "$REPO_ROOT/tools/gki_archive_provenance.py" \
   --output "$ANYKERNEL_DIR/gki-provenance.json"
 export OUTPUT_ZIP
 python3 - "$ANYKERNEL_DIR" <<'PY'
-import binascii, os, pathlib, struct, time, zlib
+import binascii, contextlib, os, pathlib, struct, time, zlib
+
+
+@contextlib.contextmanager
+def replacing(path):
+    # Publish under the final name only after the whole file is written.
+    partial = path.with_name(path.name + ".partial")
+    try:
+        with partial.open("wb") as stream:
+            yield stream
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 ZIP_METHOD_DEFLATED = 8
 ZIP_COMPRESSION_LEVEL = 9
@@ -1169,7 +1181,7 @@ def canonical_mode(relative):
 
 files = sorted((p for p in root.rglob("*") if p.is_file() or p.is_symlink()), key=lambda p: p.relative_to(root).as_posix().encode())
 central = []
-with out.open("wb") as archive:
+with replacing(out) as archive:
     for path in files:
         relative = path.relative_to(root).as_posix()
         source = path.resolve() if path.is_symlink() else path
@@ -1271,7 +1283,19 @@ export REFRESH_PLAN_SHA256 REFRESH_APPROVAL_SHA256 CALIBRATION_EVIDENCE_SHA256
 NORMAL_IMAGE_SIZE="$(stat -c %s "$ANYKERNEL_DIR/Image")"
 export NORMAL_IMAGE_SIZE
 python3 - "$REPO_ROOT/tools" "$BUILD_ROOT" "$ANYKERNEL_DIR/gki-provenance.json" <<'PY'
-import json, os, pathlib, zipfile
+import contextlib, json, os, pathlib, zipfile
+
+
+@contextlib.contextmanager
+def replacing(path):
+    # Publish under the final name only after the whole file is written.
+    partial = path.with_name(path.name + ".partial")
+    try:
+        with partial.open("wb") as stream:
+            yield stream
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 out = pathlib.Path(os.environ["OUTPUT_PROVENANCE"])
 compiled_inventory = json.load(open(os.environ["OUTPUT_CONFIG"], encoding="utf-8"))
 with zipfile.ZipFile(os.environ["OUTPUT_ZIP"]) as z:
@@ -1412,7 +1436,8 @@ data = {
     "package_size": int(os.environ["PACKAGE_SIZE"]),
     "package_inventory": inventory,
 }
-out.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+with replacing(out) as stream:
+    stream.write((json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
 PY
 
 python3 "$CACHE_CORRECTNESS_TOOL" snapshot \

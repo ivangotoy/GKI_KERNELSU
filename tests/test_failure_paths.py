@@ -252,5 +252,71 @@ class Android12CcacheEvidenceTests(unittest.TestCase):
         self.assertFalse(output.exists(), 'a truncated record was left under the final name')
 
 
+def heredoc(text, opener):
+    return text.split(opener + " <<'PY'\n", 1)[1].split('\nPY\n', 1)[0] + '\n'
+
+
+class Android15OutputPublicationTests(unittest.TestCase):
+    """The 6.6 archive and provenance never appear partially written under their final names."""
+
+    BUILD = (ROOT / 'build-gki-6.6.sh').read_text()
+
+    def package(self, size_limit=None):
+        directory = tempfile.mkdtemp(dir=os.environ['TMPDIR'])
+        self.addCleanup(shutil.rmtree, directory)
+        root = pathlib.Path(directory)
+        (root / 'package').mkdir()
+        (root / 'package/Image').write_bytes(os.urandom(256 * 1024))
+        (root / 'package/anykernel.sh').write_text('# synthetic\n')
+        output = root / 'gki-a15-test.zip'
+        writer = root / 'writer.py'
+        writer.write_text(heredoc(self.BUILD, 'python3 - "$ANYKERNEL_DIR"'))
+
+        def limit():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (size_limit, size_limit))
+
+        result = subprocess.run([shutil.which('python3'), '-I', str(writer), str(root / 'package')],
+                                env={'OUTPUT_ZIP': str(output), 'SOURCE_DATE_EPOCH': '1787585936'},
+                                capture_output=True, text=True, timeout=60,
+                                preexec_fn=limit if size_limit else None)
+        return result, root, output
+
+    def test_complete_archive_is_published(self):
+        import zipfile
+        result, root, output = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(output) as archive:
+            self.assertIsNone(archive.testzip())
+            self.assertEqual(archive.namelist(), ['Image', 'anykernel.sh'])
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ['gki-a15-test.zip', 'package', 'writer.py'])
+
+    def test_failed_archive_write_leaves_nothing_under_output_names(self):
+        result, root, output = self.package(size_limit=64 * 1024)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ['package', 'writer.py'])
+
+    def test_provenance_is_written_through_the_same_replacement(self):
+        body = heredoc(self.BUILD, 'python3 - "$REPO_ROOT/tools" "$BUILD_ROOT" "$ANYKERNEL_DIR/gki-provenance.json"')
+        self.assertNotIn('out.write_text', body)
+        self.assertNotIn('out.open', body)
+        self.assertIn('with replacing(out) as stream:', body)
+        end = 'partial.unlink(missing_ok=True)'
+        helper = body[body.index('@contextlib.contextmanager'):body.index(end) + len(end)]
+        namespace = {}
+        exec('import contextlib, os\n' + helper, namespace)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            target = pathlib.Path(directory) / 'record.json'
+            with self.assertRaises(OSError):
+                with namespace['replacing'](target) as stream:
+                    stream.write(b'{"partial":')
+                    raise OSError('synthetic write failure')
+            self.assertEqual(list(pathlib.Path(directory).iterdir()), [])
+            with namespace['replacing'](target) as stream:
+                stream.write(b'{}\n')
+            self.assertEqual(target.read_bytes(), b'{}\n')
+            self.assertEqual(list(pathlib.Path(directory).iterdir()), [target])
+
+
 if __name__ == '__main__':
     unittest.main()
