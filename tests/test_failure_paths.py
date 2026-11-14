@@ -85,5 +85,55 @@ class CredentialRedactionTests(unittest.TestCase):
                 self.assert_redacted(self.run_bash(inner.replace('/usr/bin/bash ./' + build, 'false')), 97)
 
 
+class Android12ManifestInitializationTests(unittest.TestCase):
+    """A failed repo init or manifest identity check never counts as initialized."""
+
+    COMMON = 'a' * 40
+
+    def run_initialize(self, repo_status, common_revision):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            stubs = {'repo': f'exit {repo_status}\n'}
+            env = clean_env(root, tool_dir(root, ('bash', 'python3', 'timeout', 'sha256sum', 'awk', 'cp', 'cmp'), stubs))
+            manifest = root / 'pinned.xml'
+            manifest.write_text(
+                '<manifest><superproject name="kernel/superproject" revision="common-android12-5.10"/>'
+                f'<project name="kernel/common" path="common" revision="{common_revision}" '
+                'upstream="android12-5.10-lts" dest-branch="android12-5.10-lts"/></manifest>\n')
+            (root / 'kernel/.repo/manifests').mkdir(parents=True)
+            text = (ROOT / 'build-gki-5.10.sh').read_text()
+            digest = subprocess.run(['sha256sum', str(manifest)], capture_output=True, text=True,
+                                    check=True).stdout.split()[0]
+            script = '\n'.join((
+                'set -Eeuo pipefail',
+                f'REPO_BIN={root}/bin/repo INIT_TIMEOUT=10s MANIFEST_URL=https://example.org/manifest',
+                'MANIFEST_BRANCH=common-android12-5.10 MANIFEST_HEAD=unused',
+                f'KERNEL_DIR={root}/kernel PINNED_MANIFEST={manifest} RESOLVED_MANIFEST_SHA256={digest}',
+                f'RESOLVED_MANIFEST_PROJECT_COUNT=1 SELECTED_HEAD_COMMIT={self.COMMON}',
+                'SOURCE_BRANCH_REF=refs/heads/android12-5.10-lts',
+                function(text, 'die'), function(text, 'require_file'),
+                'assert_git_head() { :; }',
+                function(text, 'install_pinned_manifest'), function(text, 'initialize_manifest'),
+                f'cd {root}/kernel',
+                'if initialize_manifest; then echo INITIALIZED; else echo "NOT-INITIALIZED $?"; fi',
+            ))
+            return subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=30)
+
+    def test_valid_initialization_is_accepted(self):
+        result = self.run_initialize(0, self.COMMON)
+        self.assertEqual((result.returncode, result.stdout), (0, 'INITIALIZED\n'), result.stderr)
+
+    def test_failed_repo_init_is_retryable_failure(self):
+        result = self.run_initialize(1, self.COMMON)
+        self.assertEqual((result.returncode, result.stdout), (0, 'NOT-INITIALIZED 1\n'), result.stderr)
+
+    def test_manifest_identity_mismatch_stops_the_build(self):
+        result = self.run_initialize(0, 'b' * 40)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('kernel/common resolved manifest identity mismatch', result.stderr)
+        self.assertIn('ERROR: pinned resolved manifest identity check failed', result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

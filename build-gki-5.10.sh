@@ -910,7 +910,7 @@ install_pinned_manifest() {
   EXPECTED_COMMON_COMMIT="$SELECTED_HEAD_COMMIT" \
   EXPECTED_COMMON_BRANCH="${SOURCE_BRANCH_REF#refs/heads/}" \
   EXPECTED_MANIFEST_BRANCH="$MANIFEST_BRANCH" \
-    python3 <<'PY'
+    python3 <<'PY' || die "pinned resolved manifest identity check failed"
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -985,7 +985,7 @@ initialize_manifest() {
     -u "$MANIFEST_URL" \
     -b "$MANIFEST_BRANCH" \
     --depth=1 \
-    --config-name < /dev/null
+    --config-name < /dev/null || return
   assert_git_head "$KERNEL_DIR/.repo/manifests" "$MANIFEST_HEAD" kernel/manifest
   install_pinned_manifest
 }
