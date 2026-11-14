@@ -485,5 +485,42 @@ class SourceRewriteAtomicityTests(unittest.TestCase):
             self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), ('rewritten\n', 0o640))
 
 
+class Android12FileScanTests(unittest.TestCase):
+    """A failed find never reads as "no reject" or "no residue" in the 5.10 gates."""
+
+    TEXT = (ROOT / 'build-gki-5.10.sh').read_text()
+
+    def run_gate(self, body, quit_status):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            find = shutil.which('find')
+            fail = f'{{ echo "find: synthetic failure" >&2; exit {quit_status}; }}' if quit_status else ':'
+            stubs = {'find': f'for a in "$@"; do [[ "$a" == -quit ]] && {fail}; done\nexec {find} "$@"\n',
+                     'python3': 'exit 0\n', 'zip': 'exit 0\n'}
+            env = clean_env(root, tool_dir(root, ('bash', 'cp', 'sort', 'touch'), stubs))
+            for name in ('build', 'anykernel'):
+                (root / name).mkdir()
+            (root / 'Image').write_bytes(b'synthetic')
+            script = '\n'.join(('set -Eeuo pipefail', f'BUILD_DIR={root}/build ANYKERNEL_DIR={root}/anykernel',
+                                 f'NORMAL_IMAGE={root}/Image WORKSPACE={root} OUTPUT_ZIP={root}/out.zip OUTPUT_NAME=out.zip',
+                                 'SOURCE_DATE_EPOCH=1', 'stage() { :; }', 'require_file() { :; }',
+                                 'safe_remove_tree() { :; }', 'mv() { :; }', function(self.TEXT, 'die'), body))
+            return subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=30)
+
+    def test_reject_gate(self):
+        gate = function(self.TEXT, 'assert_no_rejects') + 'assert_no_rejects\necho PASSED\n'
+        self.assertEqual(self.run_gate(gate, 0).stdout, 'PASSED\n')
+        result = self.run_gate(gate, 1)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('ERROR: patch reject scan failed', result.stderr)
+
+    def test_packaging_residue_gate(self):
+        gate = function(self.TEXT, 'package_anykernel') + 'package_anykernel\necho PASSED\n'
+        self.assertEqual(self.run_gate(gate, 0).stdout, 'PASSED\n')
+        result = self.run_gate(gate, 1)
+        self.assertEqual((result.returncode, result.stdout), (1, ''))
+        self.assertIn('ERROR: packaging residue scan failed', result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

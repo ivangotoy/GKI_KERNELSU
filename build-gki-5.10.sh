@@ -794,10 +794,10 @@ apply_patch_required() {
 }
 
 assert_no_rejects() {
-  local reject=""
-  if IFS= read -r reject < <(find "$BUILD_DIR" -type f -name '*.rej' -print -quit); then
-    die "patch reject found: $reject"
-  fi
+  local reject
+  reject="$(find "$BUILD_DIR" -type f -name '*.rej' -print -quit)" ||
+    die "patch reject scan failed"
+  [[ -z "$reject" ]] || die "patch reject found: $reject"
 }
 
 assert_config_enabled() {
@@ -2326,12 +2326,9 @@ package_anykernel() {
   safe_remove_tree "$ANYKERNEL_DIR/.git"
   find "$ANYKERNEL_DIR" -type f \
     \( -name '*.patch' -o -name '*.rej' \) -delete
-  if IFS= read -r unwanted < <(
-    find "$ANYKERNEL_DIR" -type f \( -name '*.patch' -o -name '*.rej' \) \
-      -print -quit
-  ); then
-    die "forbidden packaging file remains: $unwanted"
-  fi
+  unwanted="$(find "$ANYKERNEL_DIR" -type f \( -name '*.patch' -o -name '*.rej' \) \
+    -print -quit)" || die "packaging residue scan failed"
+  [[ -z "$unwanted" ]] || die "forbidden packaging file remains: $unwanted"
 
   local root_payloads
   root_payloads="$(find "$ANYKERNEL_DIR" -maxdepth 1 -type f \
