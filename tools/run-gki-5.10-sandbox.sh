@@ -206,9 +206,6 @@ if [[ -n "${GKI_CCACHE_DIR:-}" ]]; then
     --setenv GKI_CCACHE_DIR /review/ccache
     --setenv GKI_CCACHE_EXPECT_EMPTY "$GKI_CCACHE_EXPECT_EMPTY"
   )
-else
-  [[ -z "${GKI_CCACHE_EXPECT_EMPTY:-}" ]] ||
-    fail "compiler cache state supplied without a cache directory"
 fi
 
 ETC_ARGS=(--dir /etc)

@@ -85,14 +85,13 @@ def bakasu_snapshot(repository, old, new, family, git_text, scratch):
         hashes = {}
         modes = {}
         paths = bakasu_source.SOURCE_PATHS
-        if family in ('android12-5.10', 'android15-6.6'):
-            try:
-                from . import android12_bakasu_source as a12
-            except ImportError:
-                import android12_bakasu_source as a12
-            kbuild, _ = blob(repository, new, 'kernel/Kbuild')
-            if hashlib.sha256(kbuild).hexdigest() == a12.HASHES['kernel/Kbuild']:
-                paths = tuple(a12.HASHES)
+        try:
+            from . import android12_bakasu_source as a12
+        except ImportError:
+            import android12_bakasu_source as a12
+        kbuild, _ = blob(repository, new, 'kernel/Kbuild')
+        if hashlib.sha256(kbuild).hexdigest() == a12.HASHES['kernel/Kbuild']:
+            paths = tuple(a12.HASHES)
         for name in paths:
             if name == 'kernel/include/uapi':
                 # Capture link text, never dereference a Git symlink.

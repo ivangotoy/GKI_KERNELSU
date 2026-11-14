@@ -193,15 +193,6 @@ def replace_assignment(text: str, name: str, expected: str, replacement: str) ->
     return text.replace(old, new, 1)
 
 
-def replace_validator_literal(text: str, name: str, old: str, new: str) -> str:
-    if old == new:
-        return text
-    needle = f'{name}="{old}"'
-    if needle not in text:
-        raise RefreshError(f"validator does not pin current {name}")
-    return text.replace(needle, f'{name}="{new}"')
-
-
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -1759,8 +1750,6 @@ def validate_plan(
     validate_source_identity(selected_source_identity(build_text))
     if expected_component_pins not in {"old", "new"}:
         raise RefreshError("refresh plan component pin state is invalid")
-    if type(plan.get("schema_version")) is not int or plan["schema_version"] != 3:
-        raise RefreshError("Android12 Baka refresh plan schema must be 3")
     if (not HEX40.fullmatch(str(plan.get("base_repository_commit", "")))
             or plan["base_repository_commit"] == "0" * 40):
         raise RefreshError("refresh plan base repository commit is malformed")
@@ -2460,7 +2449,7 @@ def retain_kernel_patches_pin_if_semantically_current(
         raise RefreshError(str(error)) from error
 
 
-def relation_for(repository: pathlib.Path, old: str, new: str, allow_kernel_equivalence: bool) -> tuple[str, dict]:
+def relation_for(repository: pathlib.Path, old: str, new: str) -> tuple[str, dict]:
     old_tree = git_text(repository, "rev-parse", f"{old}^{{tree}}")
     new_tree = git_text(repository, "rev-parse", f"{new}^{{tree}}")
     changed_paths = []
@@ -2590,12 +2579,7 @@ def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pa
         if constant == "KERNEL_PATCHES_COMMIT" and old != new and not kernel_patches_freshness.forward_relation(repository, old, new):
             relation, evidence = kernel_patches_freshness.bridge_component_relation(repository, old, new, workspace, "android12-5.10")
         else:
-            relation, evidence = relation_for(
-                repository,
-                old,
-                new,
-                False,
-            )
+            relation, evidence = relation_for(repository, old, new)
         repositories[constant] = repository
         plan_components[constant] = {
             "name": item["name"],

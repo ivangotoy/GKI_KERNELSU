@@ -307,7 +307,7 @@ def validate_phases(phases, profile):
         raise ValueError("BakaSU pinned-source phase evidence mismatch")
 
 
-def validate_artifact_phases(phases, workspace, family, *, expected_commit=None):
+def validate_artifact_phases(phases, workspace, family):
     """Calibration uses root phases; frozen releases retain their repository input binding."""
     profile = workspace_profile(workspace, family)
     validate_phases(phases, profile)

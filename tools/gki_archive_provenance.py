@@ -60,22 +60,18 @@ def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path, source
         }
     else:
         raise ValueError("unsupported Android family")
-    phases = None
     profile = bakasu_contract.workspace_profile(workspace, family)
-    baka = True
     identity["kernelsu_identity"] = profile["kernelsu_identity"]
-    if kernelsu_freshness is not None:
-        phases = json.loads(kernelsu_freshness.read_text())
-        bakasu_contract.validate_artifact_phases(phases, workspace, family,
-                                                 expected_commit=None)
+    phases = json.loads(kernelsu_freshness.read_text())
+    bakasu_contract.validate_artifact_phases(phases, workspace, family)
     digest = hashlib.sha256()
     with image.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return {
         **({"susfs_source_context": source_context} if family == "android15" else {}),
-        **({"root_pin_integrity": phases} if phases is not None else {}),
-        **({"bakasu_source": bakasu_contract.load_source_evidence(source_root, source=bakasu_contract.selected_source(workspace, family), family=family)} if baka else {}),
+        "root_pin_integrity": phases,
+        "bakasu_source": bakasu_contract.load_source_evidence(source_root, source=bakasu_contract.selected_source(workspace, family), family=family),
         "schema_version": 1,
         "kind": "gki-archive-provenance",
         "family": family,
@@ -86,8 +82,7 @@ def provenance(family: str, workspace: pathlib.Path, image: pathlib.Path, source
         "identity": identity,
         "payload": {"name": "Image", "size": image.stat().st_size, "sha256": digest.hexdigest()},
         "nomount": json.loads((workspace / ".github/config/nomount.json").read_text()),
-        "susfs_patches": (bakasu_contract.patches(profile["kernelsu_identity"]) if baka else
-                          json.loads((workspace / ".github/config/susfs-patches.json").read_text())),
+        "susfs_patches": bakasu_contract.patches(profile["kernelsu_identity"]),
         "runtime_validation": "not established by this build",
         "archive_hash_policy": "The external provenance records the final ZIP hash to avoid self-reference.",
     }

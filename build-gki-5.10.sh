@@ -2122,8 +2122,7 @@ assert_dependency_pins() {
 }
 
 assert_component_identities() {
-  local repository base_commit commits_count expected_ksu_version actual_susfs_version
-  local actual_bbg_version kbuild
+  local actual_susfs_version actual_bbg_version
 
   python3 "$WORKSPACE/tools/bakasu_source.py" --workspace "$WORKSPACE" --family android12 --verify "$KERNEL_DIR/BakaSU"
 
@@ -2667,20 +2666,18 @@ refresh_plan = json.loads(refresh_plan_bytes)
 if refresh_plan.get("selected_source") != selected_source:
     raise SystemExit("tracked refresh plan selected-source identity mismatch")
 refresh_approval_path = pathlib.Path(os.environ["PROV_REFRESH_APPROVAL"])
-refresh_approval = None
-if refresh_approval_path.exists():
-    refresh_approval = json.loads(refresh_approval_path.read_text())
-    if (
-        refresh_approval.get("schema_version") != 1
-        or not refresh_approval.get("approving_actor")
-        or not refresh_approval.get("refresh_plan_sha256")
-        or not refresh_approval.get("calibration_sha256")
-        or refresh_approval.get("refresh_plan_sha256")
-        != hashlib.sha256(refresh_plan_bytes).hexdigest()
-        or refresh_approval.get("selected_source") != selected_source
-        or refresh_approval.get("resolved_manifest") != refresh_plan.get("resolved_manifest")
-    ):
-        raise SystemExit("invalid tracked refresh approval evidence")
+refresh_approval = json.loads(refresh_approval_path.read_text())
+if (
+    refresh_approval.get("schema_version") != 1
+    or not refresh_approval.get("approving_actor")
+    or not refresh_approval.get("refresh_plan_sha256")
+    or not refresh_approval.get("calibration_sha256")
+    or refresh_approval.get("refresh_plan_sha256")
+    != hashlib.sha256(refresh_plan_bytes).hexdigest()
+    or refresh_approval.get("selected_source") != selected_source
+    or refresh_approval.get("resolved_manifest") != refresh_plan.get("resolved_manifest")
+):
+    raise SystemExit("invalid tracked refresh approval evidence")
 manifest = {
     "root_pin_integrity": json.loads(pathlib.Path(os.environ["PROV_KERNELSU_FRESHNESS"]).read_text()),
     "schema_version": 3,

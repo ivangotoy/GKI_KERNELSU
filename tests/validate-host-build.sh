@@ -3,14 +3,10 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly ROOT
-readonly EXPECTED_BUILD_SCRIPT_SHA256="52fe0b473bca614ad8c3defdb207843a6fd19f914f7f7b6391318b8f91174fe7"
+readonly EXPECTED_BUILD_SCRIPT_SHA256="1f9e566f379a6063b0ef2fb44ade08a09a16a2036bf692818345cfaf3fceff7c"
 readonly BUILD_510="$ROOT/build-gki-5.10.sh"
 readonly BUILD_66="$ROOT/build-gki-6.6.sh"
-readonly CONFIG_510="$ROOT/.github/config/android12-5.10.json"
 readonly CONFIG_66="$ROOT/.github/config/android15-6.6.json"
-readonly MANIFEST_510="$ROOT/.github/config/manifests/android12-5.10.272-lts-head.xml"
-readonly MANIFEST_66="$ROOT/.github/config/manifests/android15-6.6.144-lts-head.xml"
-readonly NOMOUNT="$ROOT/.github/config/nomount.json"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 require_file() { [[ -f "$1" && ! -L "$1" ]] || fail "required regular file is missing or unsafe: $1"; }
