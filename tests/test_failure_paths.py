@@ -1,8 +1,11 @@
 """Offline regressions for build and refresh failure paths."""
+import json
 import os
 import pathlib
 import re
+import resource
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -14,7 +17,19 @@ SECRET = 'c3ludGhldGljLWZpeHR1cmUtdG9rZW4='
 
 
 def function(text, name):
-    return name + '() {\n' + text.split('\n' + name + '() {\n', 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+    """Exact shell function definition, skipping here-document bodies."""
+    lines = text.split('\n' + name + '() {\n', 1)[1].split('\n')
+    body, terminator = [], None
+    for line in lines:
+        if terminator is None and line == '}':
+            return name + '() {\n' + '\n'.join(body) + '\n}\n'
+        body.append(line)
+        if terminator is not None:
+            terminator = None if line == terminator else terminator
+        else:
+            heredoc = re.search(r"<<-?\s*['\"]?([A-Za-z_]+)['\"]?", line)
+            terminator = heredoc.group(1) if heredoc else None
+    raise ValueError(f'unterminated shell function: {name}')
 
 
 def tool_dir(root, tools, stubs=None):
@@ -188,6 +203,53 @@ class RefreshCommandTimeoutTests(unittest.TestCase):
                 with mock.patch.object(module, 'COMMAND_TIMEOUT', 0.2, create=True), \
                         self.assertRaisesRegex(module.RefreshError, 'timed out'):
                     module.run([sleep, '5'])
+
+
+class Android12CcacheEvidenceTests(unittest.TestCase):
+    """The 5.10 compiler-cache record is published whole or not at all."""
+
+    def run_writer(self, size_limit=None):
+        directory = tempfile.mkdtemp(dir=os.environ['TMPDIR'])
+        self.addCleanup(shutil.rmtree, directory)
+        root = pathlib.Path(directory)
+        ccache = root / 'ccache'
+        ccache.write_text('#!' + shutil.which('bash') + '\ncase "$1" in\n'
+                          '--version) echo "ccache version 4.0";;\n'
+                          '--print-stats) printf "cache_miss\\t7\\ndirect_cache_hit\\t0\\npreprocessed_cache_hit\\t0\\n";;\n'
+                          '--show-config) printf "(environment) cache_dir = %s\\n(environment) temporary_dir = %s\\n'
+                          '(environment) base_dir = %s\\n(default) compiler_check = content\\n(default) hash_dir = false\\n" '
+                          '"$CCACHE_DIR" "$EXPECTED_TEMP" "$HOME";;\nesac\n')
+        ccache.chmod(0o700)
+        for name in ('build', 'cache', 'cache-tmp', 'workspace'):
+            (root / name).mkdir()
+        env = clean_env(root, tool_dir(root, ('bash', 'python3')))
+        env.update(CCACHE_DIR=str(root / 'cache'), EXPECTED_TEMP=str(root / 'cache-tmp'))
+        output = root / 'workspace/gki-a12-test.ccache.json'
+        text = (ROOT / 'build-gki-5.10.sh').read_text()
+        writer = function(text, 'write_ccache_evidence').replace('/usr/bin/ccache', str(ccache))
+        script = '\n'.join(('set -Eeuo pipefail', f'GKI_CCACHE_DIR={root}/cache BUILD_DIR={root}/build',
+                             f'WORKSPACE={ROOT} CLANG_BIN={root}/clang CCACHE_INITIAL_STATE=empty',
+                             f'CCACHE_EVIDENCE_OUTPUT={output}', function(text, 'die'),
+                             function(text, 'publish_file_no_clobber'), writer,
+                             f'write_ccache_evidence {root}/cache-tmp'))
+
+        def limit():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (size_limit, size_limit))
+
+        result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=60,
+                                preexec_fn=limit if size_limit else None)
+        return result, output
+
+    def test_complete_record_is_published(self):
+        result, output = self.run_writer()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(output.read_text())['stats']['cache_miss'], 7)
+
+    def test_failed_write_leaves_no_final_record(self):
+        result, output = self.run_writer(size_limit=512)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(output.exists(), 'a truncated record was left under the final name')
 
 
 if __name__ == '__main__':

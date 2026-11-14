@@ -1882,9 +1882,10 @@ write_ccache_evidence() {
   local ccache_temp_dir="$1"
   [[ -n "$ccache_temp_dir" ]] || die "compiler-cache evidence requires CCACHE_TEMPDIR"
   local stats="$BUILD_DIR/ccache-stats.txt" config="$BUILD_DIR/ccache-config.txt"
+  local staged="$BUILD_DIR/ccache-evidence.json"
   /usr/bin/ccache --print-stats > "$stats" || die "ccache stats collection failed"
   /usr/bin/ccache --show-config > "$config" || die "ccache config collection failed"
-  CCACHE_INITIAL_STATE="$CCACHE_INITIAL_STATE" CCACHE_OUTPUT="$CCACHE_EVIDENCE_OUTPUT" \
+  CCACHE_INITIAL_STATE="$CCACHE_INITIAL_STATE" CCACHE_OUTPUT="$staged" \
     CCACHE_STATS="$stats" CCACHE_CONFIG="$config" CCACHE_REAL_CLANG="$CLANG_BIN/clang" \
     CCACHE_TEMP_DIR="$ccache_temp_dir" \
     python3 - "$WORKSPACE/tools" <<'PY'
@@ -1919,6 +1920,7 @@ pathlib.Path(os.environ["CCACHE_OUTPUT"]).write_text(
     json.dumps(data, indent=2, sort_keys=True) + "\n"
 )
 PY
+  publish_file_no_clobber "$staged" "$CCACHE_EVIDENCE_OUTPUT"
 }
 
 prepare_legacy_source_config() {
