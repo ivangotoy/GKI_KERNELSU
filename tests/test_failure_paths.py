@@ -719,5 +719,42 @@ class SourceIntegrationRecordTests(unittest.TestCase):
             self.assertEqual(set(changed), {'commit', 'diff_sha256', 'untracked_sha256'})
 
 
+class Android12RepoLauncherTests(unittest.TestCase):
+    """5.10 runs only the pinned repo launcher that the 6.6 profile pins."""
+
+    TEXT = (ROOT / 'build-gki-5.10.sh').read_text()
+
+    def test_pin_matches_the_android15_profile(self):
+        from tools import refresh_android12_components as android12
+        profile = json.loads((ROOT / '.github/config/android15-6.6.json').read_text())['repo_launcher']
+        self.assertEqual(android12.one_assignment(self.TEXT, 'REPO_LAUNCHER_COMMIT'), profile['commit'])
+        self.assertEqual(android12.one_assignment(self.TEXT, 'REPO_LAUNCHER_SHA256'), profile['sha256'])
+        self.assertIn('retry_network "repo launcher download" download_repo_launcher\n', function(self.TEXT, 'setup_build_environment'))
+        self.assertNotIn('git-repo-downloads', self.TEXT)
+
+    def download(self, payload, pinned):
+        import base64
+        import hashlib
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            encoded = base64.b64encode(payload).decode()
+            env = clean_env(root, tool_dir(root, ('bash', 'base64', 'sha256sum', 'awk', 'chmod', 'mv', 'rm', 'timeout'),
+                                           {'curl': f'printf %s {encoded}\n'}))
+            digest = hashlib.sha256(payload).hexdigest() if pinned else 'f' * 64
+            script = '\n'.join(('set -Eeuo pipefail', f'REPO_BIN={root}/repo REPO_LAUNCHER_COMMIT={"a" * 40}',
+                                 f'REPO_LAUNCHER_SHA256={digest}', function(self.TEXT, 'download_repo_launcher'),
+                                 'if download_repo_launcher; then echo VERIFIED; else echo "REJECTED $?"; fi'))
+            result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=30)
+            repo = root / 'repo'
+            return result.stdout, repo.exists() and repo.read_bytes(), sorted(p.name for p in root.iterdir())
+
+    def test_only_a_launcher_matching_the_pin_is_installed(self):
+        stdout, installed, names = self.download(b'#!/bin/sh\n# synthetic launcher\n', True)
+        self.assertEqual((stdout, installed), ('VERIFIED\n', b'#!/bin/sh\n# synthetic launcher\n'))
+        stdout, installed, names = self.download(b'#!/bin/sh\n# substituted launcher\n', False)
+        self.assertEqual((stdout, installed), ('REJECTED 1\n', False))
+        self.assertNotIn('repo.download', names)
+
+
 if __name__ == '__main__':
     unittest.main()

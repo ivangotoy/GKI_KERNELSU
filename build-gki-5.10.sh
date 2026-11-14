@@ -84,6 +84,9 @@ readonly MAX_NETWORK_ATTEMPTS="5"
 readonly NETWORK_RETRY_DELAY="5"
 readonly MAX_SYNC_ATTEMPTS="5"
 readonly INIT_TIMEOUT="5m"
+# Same pinned repo launcher as the 6.6 profile (repo_launcher in android15-6.6.json).
+readonly REPO_LAUNCHER_COMMIT="97dc5c1bd9527c2abe2183b16a4b7ef037dc34a7"
+readonly REPO_LAUNCHER_SHA256="6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e4d7fef688833b5"
 readonly SYNC_TIMEOUT="15m"
 readonly SYNC_RETRY_DELAY="5"
 readonly HOST_CLANG_SHA256="b53890006355553d68159ddeafd47586f74d9bf8febee4132763fa0ec84e3b44"
@@ -513,6 +516,34 @@ retry_network_capture() {
   return "$rc"
 }
 
+download_repo_launcher() {
+  local encoded candidate="${REPO_BIN}.download"
+  if encoded="$(timeout 90s curl --fail --silent --show-error --location --retry 3 --retry-delay 3 \
+      --proto '=https' --proto-redir '=https' \
+      "https://gerrit.googlesource.com/git-repo/+/${REPO_LAUNCHER_COMMIT}/repo?format=TEXT")"; then
+    if ! printf '%s' "$encoded" | base64 --decode > "$candidate"; then
+      rm -f -- "$candidate"
+      echo "ERROR: malformed repo launcher download" >&2
+      return 1
+    fi
+  else
+    echo "Primary repo launcher transport failed; trying pinned GitHub mirror" >&2
+    if ! timeout 90s curl --fail --silent --show-error --location --retry 3 --retry-delay 3 \
+        --proto '=https' --proto-redir '=https' \
+        "https://raw.githubusercontent.com/GerritCodeReview/git-repo/${REPO_LAUNCHER_COMMIT}/repo" > "$candidate"; then
+      rm -f -- "$candidate"
+      echo "ERROR: both repo launcher transports failed" >&2
+      return 1
+    fi
+  fi
+  if [[ "$(sha256sum "$candidate" | awk '{print $1}')" != "$REPO_LAUNCHER_SHA256" ]]; then
+    rm -f -- "$candidate"
+    echo "ERROR: repo launcher hash mismatch" >&2
+    return 1
+  fi
+  chmod 700 "$candidate" && mv -- "$candidate" "$REPO_BIN"
+}
+
 git_clone_once() {
   local target="$1"
   shift
@@ -878,11 +909,7 @@ setup_build_environment() {
   git config --file "$git_config" user.email "github-actions[bot]@users.noreply.github.com"
   export GIT_CONFIG_GLOBAL="$git_config"
 
-  retry_network "repo launcher download" \
-    curl --fail --location --silent --show-error --connect-timeout 30 --max-time 300 \
-      https://storage.googleapis.com/git-repo-downloads/repo \
-      --output "$REPO_BIN"
-  chmod +x "$REPO_BIN"
+  retry_network "repo launcher download" download_repo_launcher
 
   clone_repository kernel_patches "$KERNEL_PATCHES_DIR" \
     https://github.com/WildKernels/kernel_patches.git
