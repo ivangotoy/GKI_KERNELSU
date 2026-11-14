@@ -1226,7 +1226,7 @@ CONFIGS
 
 baseband_guard_setup_once() {
   (
-    cd "$KERNEL_DIR"
+    cd "$KERNEL_DIR" || exit
     timeout "$SYNC_TIMEOUT" bash "$BASEBAND_GUARD_SETUP_SCRIPT" --cleanup || true
     timeout "$SYNC_TIMEOUT" bash "$BASEBAND_GUARD_SETUP_SCRIPT"
   )

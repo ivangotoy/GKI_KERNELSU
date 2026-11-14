@@ -197,6 +197,20 @@ class Android12NetworkBoundTests(unittest.TestCase):
         result = self.run_hanging('baseband_guard_setup_once', '')
         self.assertEqual(result.stdout, 'FAILED 124\n', result.stderr)
 
+    def test_baseband_guard_setup_never_runs_outside_the_kernel_tree(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            env = clean_env(root, tool_dir(root, ('bash', 'pwd', 'timeout')))
+            (root / 'setup.sh').write_text('pwd >> ' + str(root / 'ran-in') + '\n')
+            text = (ROOT / 'build-gki-5.10.sh').read_text()
+            script = '\n'.join(('set -Eeuo pipefail', 'SYNC_TIMEOUT=10s', f'KERNEL_DIR={root}/absent',
+                                 f'BASEBAND_GUARD_SETUP_SCRIPT={root}/setup.sh',
+                                 function(text, 'baseband_guard_setup_once'),
+                                 'if baseband_guard_setup_once; then echo DONE; else echo FAILED; fi'))
+            result = subprocess.run(['bash', '-c', script], cwd=root, env=env, capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.stdout, 'FAILED\n', result.stderr)
+            self.assertFalse((root / 'ran-in').exists())
+
     def test_every_curl_transfer_is_bounded(self):
         for name in ('build-gki-5.10.sh', 'build-gki-6.6.sh'):
             commands = shell_commands((ROOT / name).read_text(), 'curl')
