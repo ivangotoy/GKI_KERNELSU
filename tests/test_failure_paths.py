@@ -647,5 +647,49 @@ class VerifiedPublicationTests(unittest.TestCase):
                 self.assertTrue((root / 'created.zip').exists())
 
 
+class Android15RepeatBuildTests(unittest.TestCase):
+    """A second direct 6.6 build into the same output directory is not blocked by the first one's outputs."""
+
+    OUTPUTS = ('gki-a15-6.6.144.zip', 'gki-a15-6.6.144.provenance.json', 'gki-a15-6.6.144.compiled-config.json',
+               'gki-a15-6.6.144.resolved-manifest.xml', 'gki-a15-6.6.144.cache-correctness.json',
+               'gki-a15-6.6.144.zip.partial', 'source-integration/bakasu-source.json')
+
+    def test_previous_outputs_are_ignored_by_git(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            env = clean_env(root, tool_dir(root, ('git',)))
+            subprocess.run(['git', 'init', '-q', str(root / 'repo')], check=True, env=env)
+            shutil.copyfile(ROOT / '.gitignore', root / 'repo/.gitignore')
+            for name in self.OUTPUTS:
+                (root / 'repo' / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / 'repo' / name).write_text('previous run\n')
+            status = subprocess.run(['git', '-C', str(root / 'repo'), 'status', '--porcelain', '--untracked-files=all'],
+                                    check=True, env=env, capture_output=True, text=True).stdout
+            self.assertEqual(status, '?? .gitignore\n')
+
+    def test_previous_outputs_are_removed_before_a_new_build(self):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        start = text.index('rm -f -- "$OUTPUT_ZIP"')
+        block = text[start:text.index('\n[[ -f "$CACHE_CORRECTNESS_TOOL"', start)]
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            out = root / 'out'
+            for name in self.OUTPUTS[:5] + ('source-integration/bakasu-source.json', 'unrelated.txt'):
+                (out / name).parent.mkdir(parents=True, exist_ok=True)
+                (out / name).write_text('previous run\n')
+            names = {'OUTPUT_ZIP': 'zip', 'OUTPUT_PROVENANCE': 'provenance.json', 'OUTPUT_CONFIG': 'compiled-config.json',
+                     'OUTPUT_MANIFEST': 'resolved-manifest.xml', 'CACHE_CORRECTNESS_OUTPUT': 'cache-correctness.json',
+                     'RUNTIME_VALIDATION_TEMPLATE': 'runtime-validation-template.json',
+                     'PSTORE_AUDIT_TEMPLATE': 'pstore-audit-template.json', 'BBG_SOURCE_CONTRACT': 'bbg-source-contract.json',
+                     'BBG_RUNTIME_TEMPLATE': 'bbg-runtime-template.json'}
+            assignments = ' '.join(f'{k}={out}/gki-a15-6.6.144.{v}' for k, v in names.items())
+            script = f'set -Eeuo pipefail\nOUTPUT_DIR={out} {assignments}\n{block}\nmkdir -m 700 "$OUTPUT_DIR/source-integration"\n'
+            result = subprocess.run(['bash', '-c', script], env=clean_env(root, tool_dir(root, ('bash', 'rm', 'mkdir'))),
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob('*')),
+                             ['source-integration', 'unrelated.txt'])
+
+
 if __name__ == '__main__':
     unittest.main()
