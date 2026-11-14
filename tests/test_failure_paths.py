@@ -402,5 +402,58 @@ class NoMountDiscoveryCleanupTests(unittest.TestCase):
         self.assertEqual(self.refresh.asset_bytes(transition, self.output), self.payload)
 
 
+class SourceRewriteAtomicityTests(unittest.TestCase):
+    """The SUSFS source rewrite helpers never leave a truncated kernel source file."""
+
+    PADDING = '/* synthetic padding */\n' * 8192
+
+    def rewrite(self, script, source, mode, size_limit):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            path = pathlib.Path(directory) / 'source.c'
+            path.write_text(source)
+
+            def limit():
+                signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+                resource.setrlimit(resource.RLIMIT_FSIZE, (size_limit, size_limit))
+
+            result = subprocess.run([shutil.which('python3'), '-I', str(ROOT / '.github/scripts' / script), str(path)] + mode,
+                                    capture_output=True, text=True, timeout=60, preexec_fn=limit)
+            return result, path.read_text(), sorted(p.name for p in pathlib.Path(directory).iterdir())
+
+    def test_failed_rewrite_keeps_the_original(self):
+        cases = (
+            ('susfs_fake_66_smaps.py', '\t\tif (vma->vm_end > last_vma_end)\n\t\t\tsmap_gather_stats(vma, &mss, last_vma_end);\n', ['apply']),
+            ('susfs_idmap_compat.py', 'i_uid_into_mnt(i_user_ns(inode), inode);\n', []),
+        )
+        for script, body, mode in cases:
+            with self.subTest(script=script):
+                source = self.PADDING + body
+                result, after, names = self.rewrite(script, source, mode, 64 * 1024)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(after, source)
+                self.assertEqual(names, ['source.c'])
+
+    def test_old_rollup_guard_uses_the_same_replacement(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('apply_susfs_compat', ROOT / '.github/scripts/apply_susfs_compat.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        main = (ROOT / '.github/scripts/apply_susfs_compat.py').read_text().split('def main():', 1)[1]
+        self.assertNotIn('write_text', main)
+        self.assertIn('replace_text(mmu_file, guard_old_rollup(mmu_file.read_text()))', main)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            path = pathlib.Path(directory) / 'task_mmu.c'
+            path.write_text('original\n')
+            path.chmod(0o640)
+            from unittest import mock
+            with mock.patch.object(module.os, 'replace', side_effect=OSError('synthetic failure')), \
+                    self.assertRaises(OSError):
+                module.replace_text(path, 'rewritten\n')
+            self.assertEqual((path.read_text(), [p.name for p in pathlib.Path(directory).iterdir()]),
+                             ('original\n', ['task_mmu.c']))
+            module.replace_text(path, 'rewritten\n')
+            self.assertEqual((path.read_text(), path.stat().st_mode & 0o777), ('rewritten\n', 0o640))
+
+
 if __name__ == '__main__':
     unittest.main()

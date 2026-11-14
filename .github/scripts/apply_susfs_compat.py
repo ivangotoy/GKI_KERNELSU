@@ -3,6 +3,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -85,6 +86,17 @@ def guard_old_rollup(mmu_source):
     return mmu_source[:start] + rollup + mmu_source[end:]
 
 
+def replace_text(path, text):
+    """Replace path's contents whole; a failed write leaves the original intact."""
+    partial = path.with_name(path.name + ".partial")
+    try:
+        partial.write_text(text)
+        shutil.copymode(path, partial)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit("usage: apply_susfs_compat.py <kernel/common> <upstream.patch>")
@@ -112,7 +124,7 @@ def main():
         ["git", "apply", "-p1"], cwd=tree, input=adapted, text=True, check=True, env=env
     )
     if old_rollup:
-        mmu_file.write_text(guard_old_rollup(mmu_file.read_text()))
+        replace_text(mmu_file, guard_old_rollup(mmu_file.read_text()))
 
 
 if __name__ == "__main__":

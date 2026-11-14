@@ -13,8 +13,10 @@ silently never happened and hunk #6 failed).
 
 Idempotent. Usage: susfs_fake_66_smaps.py <fs/proc/task_mmu.c> [apply|revert]
 """
+import os
 import pathlib
 import re
+import shutil
 import sys
 
 BRACED = re.compile(
@@ -27,6 +29,17 @@ BARE = re.compile(
     r'(?P<i>\t+)if \(vma->vm_end > last_vma_end\)\n'
     r'(?P=i)\tsmap_gather_stats\(vma, &mss, last_vma_end\);\n'
 )
+
+
+def replace_text(path, text):
+    """Replace path's contents whole; a failed write leaves the original intact."""
+    partial = path.with_name(path.name + '.partial')
+    try:
+        partial.write_text(text)
+        shutil.copymode(path, partial)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def main():
@@ -48,7 +61,7 @@ def main():
                 f'{ind}\tsmap_gather_stats(vma, &mss, last_vma_end);\n'
                 f'{ind}\tlast_vma_end = vma->vm_end;\n'
                 f'{ind}}}\n')
-        path.write_text(src[:m.start()] + repl + src[m.end():])
+        replace_text(path, src[:m.start()] + repl + src[m.end():])
         print('braced show_smaps_rollup Case 4 block (6.6 <= 30)')
         return 0
 
@@ -60,7 +73,7 @@ def main():
         ind = m.group('i')
         repl = (f'{ind}if (vma->vm_end > last_vma_end)\n'
                 f'{ind}\tsmap_gather_stats(vma, &mss, last_vma_end);\n')
-        path.write_text(src[:m.start()] + repl + src[m.end():])
+        replace_text(path, src[:m.start()] + repl + src[m.end():])
         print('reverted show_smaps_rollup Case 4 block')
         return 0
 

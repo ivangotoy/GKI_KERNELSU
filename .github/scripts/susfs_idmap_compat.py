@@ -22,11 +22,24 @@ the whole match, which mangled the file when the rewrite was first attempted.
 
 Usage: susfs_idmap_compat.py <path/to/fs/susfs.c>
 """
+import os
 import pathlib
 import re
+import shutil
 import sys
 
 CALL = re.compile(r'i_uid_into_mnt\(i_user_ns\(([^()]*)\),')
+
+
+def replace_text(path, text):
+    """Replace path's contents whole; a failed write leaves the original intact."""
+    partial = path.with_name(path.name + '.partial')
+    try:
+        partial.write_text(text)
+        shutil.copymode(path, partial)
+        os.replace(partial, path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def main():
@@ -43,7 +56,7 @@ def main():
     left = out.count('i_user_ns')
     if left:
         raise SystemExit(f'ERROR: {left} i_user_ns reference(s) still present after rewrite')
-    path.write_text(out)
+    replace_text(path, out)
     print(f'rewrote {n} i_uid_into_mnt(i_user_ns(...)) call(s) to &init_user_ns')
     return 0
 
