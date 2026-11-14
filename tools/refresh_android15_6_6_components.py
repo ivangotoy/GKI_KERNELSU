@@ -635,18 +635,6 @@ def relation_for(repository, old, new):
     )
 
 
-def committed_component_contract(plan: dict, data: dict, *, nomount=None) -> dict:
-    pair = reviewed_nomount(plan) if nomount is None else nomount
-    validate_plan(plan, data, applied=True, nomount=pair)
-    expected = {"dependencies": {name: plan["components"][name]["new"] for name in COMPONENTS},
-                "kernelsu_identity": plan["kernelsu"]}
-    if {key: data.get(key) for key in expected} != expected:
-        raise RefreshError("committed component tuple differs from reviewed refresh evidence")
-    if selected_source_identity(data) != plan.get("selected_source") or data.get("resolved_manifest") != plan.get("resolved_manifest"):
-        raise RefreshError("committed source/manifest differs from reviewed refresh evidence")
-    return expected
-
-
 def calibration_required_for_components(components):
     return any(item["old"] != item["new"] for item in components.values())
 
