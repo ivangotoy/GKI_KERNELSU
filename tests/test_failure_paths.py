@@ -674,7 +674,8 @@ class Android15RepeatBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
             root = pathlib.Path(directory)
             out = root / 'out'
-            for name in self.OUTPUTS[:5] + ('source-integration/bakasu-source.json', 'unrelated.txt'):
+            for name in self.OUTPUTS[:5] + ('gki-a15-6.6.144.cache-correctness.comparison.json',
+                                            'source-integration/bakasu-source.json', 'unrelated.txt'):
                 (out / name).parent.mkdir(parents=True, exist_ok=True)
                 (out / name).write_text('previous run\n')
             names = {'OUTPUT_ZIP': 'zip', 'OUTPUT_PROVENANCE': 'provenance.json', 'OUTPUT_CONFIG': 'compiled-config.json',
