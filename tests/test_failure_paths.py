@@ -318,5 +318,89 @@ class Android15OutputPublicationTests(unittest.TestCase):
             self.assertEqual(list(pathlib.Path(directory).iterdir()), [target])
 
 
+class NoMountDiscoveryCleanupTests(unittest.TestCase):
+    """A failed NoMount review removes the module ZIP it downloaded."""
+
+    def setUp(self):
+        import copy
+        import hashlib
+        from unittest import mock
+        from tools import nomount_contract as contract
+        from tools import nomount_refresh as refresh
+        from tests.test_nomount_contract import write_module_zip
+        self.contract, self.refresh, self.mock = contract, refresh, mock
+        patch = mock.patch.object(refresh, 'APPROVED_COMMIT', 'e' * 40)
+        patch.start()
+        self.addCleanup(patch.stop)
+        scratch = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(scratch.cleanup)
+        self.root = pathlib.Path(scratch.name)
+        new = copy.deepcopy(contract.reviewed_source_rewrite()['old'])
+        new['schema_version'] = 3
+        module = self.root / 'synthetic-module.zip'
+        write_module_zip(module, '\n'.join(f'{k}={v}' for k, v in new['module_properties'].items()))
+        self.payload = module.read_bytes()
+        digest = hashlib.sha256(self.payload).hexdigest()
+        new.update(module_asset_sha256=digest, module_asset_size=len(self.payload))
+        new['module_build'].update(workflow_path='.github/workflows/build.yml', workflow_name='build module',
+                                   artifact_digest='sha256:' + digest)
+        old = copy.deepcopy(new)
+        old['commit'] = ('0' if new['commit'][0] != '0' else '1') + new['commit'][1:]
+        old['kernel_source_tree'] = ('0' if new['kernel_source_tree'][0] != '0' else '1') + new['kernel_source_tree'][1:]
+        code = str(int(new['module_properties']['versionCode']) - 1)
+        version = new['module_properties']['version'].split(' ')[0]
+        name = f"NoMount-{version}-dev-{old['commit'][:7]}-{code}"
+        old['module_properties'].update(version=f"{version} ({code}-{old['commit'][:7]}-dev)", versionCode=code)
+        old['module_build'].update(head_sha=old['commit'], head_branch='dev', run_id=new['module_build']['run_id'] - 1,
+                                   run_url=f"https://github.com/maxsteeel/nomount/actions/runs/{new['module_build']['run_id'] - 1}")
+        old['module_artifact_name'] = name
+        old['module_asset_path'] = f'resources/nomount/{name}.zip'
+        old['module_asset_url'] = f"https://nightly.link/maxsteeel/nomount/actions/runs/{old['module_build']['run_id']}/{name}.zip"
+        self.old, self.new = old, new
+        self.run = {'id': new['module_build']['run_id'], 'head_sha': new['commit'], 'head_branch': new['module_build']['head_branch'],
+                    'event': 'push', 'status': 'completed', 'conclusion': 'success', 'name': 'build module',
+                    'path': '.github/workflows/build.yml', 'repository': {'full_name': 'maxsteeel/nomount'},
+                    'head_repository': {'full_name': 'maxsteeel/nomount'}}
+        self.artifact = {'id': new['module_build']['artifact_id'], 'name': new['module_artifact_name'], 'expired': False,
+                         'digest': 'sha256:' + digest, 'size_in_bytes': len(self.payload),
+                         'workflow_run': {'id': self.run['id'], 'head_sha': new['commit'], 'head_branch': self.run['head_branch']}}
+        self.comparison = {'status': 'ahead', 'ahead_by': 1, 'behind_by': 0, 'total_commits': 1,
+                           'base_commit': {'sha': old['commit']}, 'merge_base_commit': {'sha': old['commit']},
+                           'commits': [{'sha': new['commit']}], 'files': [{'filename': 'kernel/src/main.c'}]}
+        self.output = self.root / 'plan'
+
+    def api(self, path):
+        if path.startswith('compare/'):
+            return self.comparison
+        if path.startswith('actions/workflows/'):
+            return {'total_count': 1, 'workflow_runs': [self.run]}
+        if '/artifacts?' in path:
+            return {'total_count': 1, 'artifacts': [self.artifact]}
+        if path == f"actions/runs/{self.run['id']}":
+            return self.run
+        raise AssertionError(path)
+
+    def discover(self, live):
+        mock, contract, refresh = self.mock, self.contract, self.refresh
+        with mock.patch.object(contract, 'load_contract', return_value=self.old), \
+                mock.patch.object(contract, 'cached_asset'), \
+                mock.patch.object(refresh, 'api', side_effect=self.api), \
+                mock.patch.object(refresh, 'kernel_tree', side_effect=[self.old['kernel_source_tree'], self.new['kernel_source_tree']]), \
+                mock.patch.object(refresh, 'request_bytes', return_value=self.payload):
+            return refresh.discover(ROOT, self.output, mock.Mock(side_effect=live))
+
+    def test_reviewed_asset_is_kept_for_the_returned_transition(self):
+        transition = self.discover([self.new['commit']] * 2)
+        self.assertEqual(transition['new'], self.new)
+        self.assertEqual(self.refresh.asset_bytes(transition, self.output), self.payload)
+
+    def test_source_movement_after_download_removes_the_asset(self):
+        with self.assertRaises(self.contract.ContractError):
+            self.discover([self.new['commit'], self.old['commit']])
+        self.assertEqual(list(self.output.iterdir()), [])
+        transition = self.discover([self.new['commit']] * 2)
+        self.assertEqual(self.refresh.asset_bytes(transition, self.output), self.payload)
+
+
 if __name__ == '__main__':
     unittest.main()

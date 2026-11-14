@@ -55,7 +55,7 @@
     "tools/gki_archive_provenance.py": "471278220e4d141a6cb5796345d8a259d9a8672552fca8bb1c983bb93659ea2f",
     "tools/kernel_patches_semantic_freshness.py": "600cb3aed64e327f0a488ffc7c1244967d545cf036e2b76fee2e3e335711f049",
     "tools/nomount_contract.py": "b4a6ab285be3c70edfd638eea44329b65aa7ba1c861404812322279c7a8bbef2",
-    "tools/nomount_refresh.py": "d7511c80c227979a475a4f2cfaf6c00553bf1e79b035886ec0ee9ca3e5371f0a",
+    "tools/nomount_refresh.py": "f3ebb4bbcef755806fccf104e1cc2a29d859af27afc6b54ec49ab3cbd29daa96",
     "tools/pstore-audit.py": "d5f5c920d52d89016ec529034895380c6e61d1639ee6c9c3026664f4aedcefe9",
     "tools/refresh_android12_components.py": "170d3f351ac754d7df9cfa1c3cef52a8b58e5d9b9d66db3660bb10cb8533bb8c",
     "tools/refresh_android15_6_6_components.py": "633bb255e6e1df0d97f8669932e71a590b213240dd39b5a8e8487a21d891b63d",

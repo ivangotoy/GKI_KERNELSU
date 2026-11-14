@@ -459,17 +459,24 @@ def discover(workspace, output_dir, ls_remote):
         raise contract.ContractError("NoMount upstream module bytes differ from artifact digest/size")
     output_dir.mkdir(parents=True, exist_ok=True)
     asset = output_dir / (name + ".zip")
-    with asset.open("xb") as stream:
-        stream.write(payload)
+    stream = asset.open("xb")
+    # The asset is kept only for a returned transition; a failed review must
+    # not leave it behind to block the next refresh into this directory.
     try:
-        contract.verify_module_asset(new, asset)
-    except contract.ContractError:
-        raise contract.ContractError("NoMount upstream module contents failed validation") from None
-    # Close source/run/artifact movement races before producing a review plan.
-    check_run(api(f"actions/runs/{run_id}"), head, run_id, branch)
-    if select_artifact(run_id, head, branch) != artifact:
-        raise contract.ContractError("NoMount source/module pair moved during review")
-    assert_transition_live(transition, ls_remote)
+        with stream:
+            stream.write(payload)
+        try:
+            contract.verify_module_asset(new, asset)
+        except contract.ContractError:
+            raise contract.ContractError("NoMount upstream module contents failed validation") from None
+        # Close source/run/artifact movement races before producing a review plan.
+        check_run(api(f"actions/runs/{run_id}"), head, run_id, branch)
+        if select_artifact(run_id, head, branch) != artifact:
+            raise contract.ContractError("NoMount source/module pair moved during review")
+        assert_transition_live(transition, ls_remote)
+    except BaseException:
+        asset.unlink(missing_ok=True)
+        raise
     return transition
 
 
