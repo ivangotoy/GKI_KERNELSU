@@ -324,7 +324,7 @@ PY
 reject_git_credentials() {
   local output status
   set +e
-  output="$(git config --show-origin --get-regexp '(^credential\..*helper$|^http\..*extraheader$|^includeif\.)' </dev/null)"
+  output="$(git config --show-origin --name-only --get-regexp '(^credential\..*helper$|^http\..*extraheader$|^includeif\.)' </dev/null)"
   status=$?
   set -e
   if (( status != 0 && status != 1 )); then

@@ -273,7 +273,7 @@ bwrap \
   --setenv GKI_TOOLCHAIN_CACHE_DIR /home/gki/.cache/gki/toolchain/zyc17 \
   "${CCACHE_ENV_ARGS[@]}" \
   --chdir "$WORKSPACE" \
-  /usr/bin/bash -c 'set -Euo pipefail; reject(){ ! git config --show-origin --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null | grep .; }; reject || exit 97; /usr/bin/bash ./build-gki-5.10.sh; rc=$?; reject || exit 98; exit "$rc"'
+  /usr/bin/bash -c 'set -Euo pipefail; reject(){ ! git config --show-origin --name-only --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null | grep .; }; reject || exit 97; /usr/bin/bash ./build-gki-5.10.sh; rc=$?; reject || exit 98; exit "$rc"'
 STATUS=$?
 set -e
 reject_credentials
