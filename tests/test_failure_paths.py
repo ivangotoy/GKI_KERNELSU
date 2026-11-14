@@ -514,6 +514,25 @@ class Android12FileScanTests(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, ''))
         self.assertIn('ERROR: patch reject scan failed', result.stderr)
 
+    def test_reject_preserver_reports_a_failed_scan(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            (root / 'tree/fs').mkdir(parents=True)
+            (root / 'tree/fs/exec.c.rej').write_text('synthetic reject\n')
+            find = shutil.which('find')
+            for status, expected in ((0, (0, '1\n')), (1, (1, ''))):
+                with self.subTest(status=status):
+                    case = root / f'case-{status}'
+                    case.mkdir()
+                    fail = 'echo "find: synthetic failure" >&2; exit 1' if status else ':'
+                    path = tool_dir(case, ('bash', 'sort', 'install', 'dirname', 'basename'),
+                                    {'find': f'[[ "$*" == *-print0* ]] && {{ {fail}; }}\nexec {find} "$@"\n'})
+                    output = case / 'out'
+                    result = subprocess.run(['bash', str(ROOT / '.github/actions/scan-patch-rejects/scan.sh'),
+                                             str(root / 'tree'), str(output)], env=clean_env(root, path),
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertEqual((result.returncode, result.stdout), expected, result.stderr)
+
     def test_packaging_residue_gate(self):
         gate = function(self.TEXT, 'package_anykernel') + 'package_anykernel\necho PASSED\n'
         self.assertEqual(self.run_gate(gate, 0).stdout, 'PASSED\n')

@@ -42,6 +42,10 @@ fi
 mapfile -d '' -t REJECTS < <(
   find "$SEARCH_ROOT" -type f -name '*.rej' -print0 | sort -z
 )
+wait "$!" || {
+  printf 'ERROR: patch-reject scan failed: %s\n' "$SEARCH_ROOT" >&2
+  exit 1
+}
 if [[ "$IGNORE_I2C_NOMADIK" == true ]]; then
   FILTERED_REJECTS=()
   for reject in "${REJECTS[@]}"; do

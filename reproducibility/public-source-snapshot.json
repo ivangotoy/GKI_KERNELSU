@@ -7,7 +7,7 @@
     ".github/actions/btf/patches/0004-resolve_btfids-elf-word.patch": "dd0006e9f4663fd1e23cea08fc62532fb66b054bba26088e3d435736bfd56d31",
     ".github/actions/networking/patches/0001-net-tcp-backport-BBRv3-to-android16-6.12.patch": "33e70aaa68f541ec859b6274e034310acf2020cfc52c15b520691377949e056f",
     ".github/actions/networking/patches/0002-net-tcp-add-tcp_snd_cwnd-and-tcp_snd_cwnd_set-helper-functions.patch": "b3dfeec06287dc32372d88f141f5e377d40f019ddc59a9d2bf6395ff4b5ad308",
-    ".github/actions/scan-patch-rejects/scan.sh": "e02389bd0c9a2aca3cca494c5053f7d22c1fbd44dea5fb29fe36b6792442e0de",
+    ".github/actions/scan-patch-rejects/scan.sh": "1bea53420c2c5ff70b038fa40233d1a0294c912ab915379d1fc1bf741675cb92",
     ".github/config/android12-5.10.json": "274223dcd8f294a3bd2d38a6218563c4b28b298594fe464b4b8bcebf6b69226a",
     ".github/config/android15-6.6.json": "4c1e3fe98c54cd96f6552f2208fe44bea8a0fbf9b7ae8eada9d896270ed47e8e",
     ".github/config/manifests/android12-5.10.272-lts-head.xml": "4b8dc75f491e8c4d8bfee9fb9a2320e260a6142f1fb3c1843e80992bd5373b27",
