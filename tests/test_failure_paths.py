@@ -785,5 +785,22 @@ class Android15CacheSeedTests(unittest.TestCase):
             self.assertFalse((kernel / 'stale.txt').exists())
 
 
+class Android15PreflightTests(unittest.TestCase):
+    """Every host tool the 6.6 builder runs before compiling is required at preflight."""
+
+    def test_missing_rsync_fails_at_preflight(self):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        loop = re.search(r'\nfor tool in ([a-z0-9 ]+); do\n  require_command "\$tool"\ndone\n', text)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            stubs = {name: 'exit 0\n' for name in loop.group(1).split() if name != 'rsync'}
+            stubs.pop('bash', None)
+            env = clean_env(root, tool_dir(root, ('bash',), stubs))
+            script = 'set -Eeuo pipefail\n' + function(text, 'require_command') + loop.group(0) + 'echo PREFLIGHT-PASSED\n'
+            result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn('required command is missing: rsync', result.stderr)
+
+
 if __name__ == '__main__':
     unittest.main()

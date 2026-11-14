@@ -644,7 +644,7 @@ prepare_frozen_zyc_toolchain() {
   python3 "$REPO_ROOT/tools/zyc18_toolchain.py" overlay "$ZYC_TOOLCHAIN_ROOT" "$toolchain_root"
 }
 
-for tool in awk base64 chmod cmp cp curl df findmnt flock git grep install ln mkdir mv openssl patch perl python3 realpath rm sed sha256sum stat timeout unzip; do
+for tool in awk base64 chmod cmp cp curl df findmnt flock git grep install ln mkdir mv openssl patch perl python3 realpath rm rsync sed sha256sum stat timeout unzip; do
   require_command "$tool"
 done
 [[ -f "$TARGET_CONFIG" && -f "$PINNED_MANIFEST" ]] || { echo "ERROR: missing target config or pinned manifest" >&2; exit 1; }
