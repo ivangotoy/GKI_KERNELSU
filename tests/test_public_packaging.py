@@ -39,7 +39,10 @@ class PublicPackagingTests(unittest.TestCase):
                 (workspace / 'tools').mkdir()
                 for tool in (ROOT / 'tools').glob('*.py'):
                     shutil.copyfile(tool, workspace / 'tools' / tool.name)
-                shutil.copytree(ROOT / '.github/patches/susfs', workspace / '.github/patches/susfs')
+                # Git does not track an empty directory: a fresh clone has no
+                # .github/patches/susfs while susfs-patches.json lists no patches.
+                if (ROOT / '.github/patches/susfs').is_dir():
+                    shutil.copytree(ROOT / '.github/patches/susfs', workspace / '.github/patches/susfs')
                 shutil.copytree(ROOT / 'reproducibility', workspace / 'reproducibility')
                 (workspace / '.github/config').mkdir(parents=True)
                 for name in ('nomount.json', 'susfs-patches.json'):
