@@ -126,11 +126,24 @@ fi
 BUILD_LOCK="${BUILD_DIR}.lock"
 readonly BUILD_LOCK
 BUILD_DIR_OWNED="0"
+# Workspace outputs created by this run; a failed run removes exactly these.
+CREATED_OUTPUTS=()
+
+claim_output() {
+  [[ ! -e "$1" && ! -L "$1" ]] || die "refusing to overwrite existing output: $1"
+  CREATED_OUTPUTS+=("$1")
+}
 
 cleanup_build_dir() {
   local rc=$?
   local cleanup_target="${BUILD_DIR:-}"
-  local reject_count
+  local reject_count output
+
+  if [[ "$rc" -ne 0 ]]; then
+    for output in "${CREATED_OUTPUTS[@]}"; do
+      rm -f -- "$output"
+    done
+  fi
 
   if [[ "$rc" -ne 0 && "$BUILD_DIR_OWNED" == "1" \
         && -n "${GKI_PATCH_REJECTS_DIR:-}" && -d "$BUILD_DIR" ]]; then
@@ -1920,6 +1933,7 @@ pathlib.Path(os.environ["CCACHE_OUTPUT"]).write_text(
     json.dumps(data, indent=2, sort_keys=True) + "\n"
 )
 PY
+  claim_output "$CCACHE_EVIDENCE_OUTPUT"
   publish_file_no_clobber "$staged" "$CCACHE_EVIDENCE_OUTPUT"
 }
 
@@ -2337,8 +2351,6 @@ package_anykernel() {
   [[ "$root_payloads" == "Image" ]] ||
     die "AnyKernel payload contract is not exactly one Image"
 
-  [[ ! -e "$OUTPUT_ZIP" ]] ||
-    die "refusing to overwrite existing output: $OUTPUT_ZIP"
   local staged_zip="${BUILD_DIR}/${OUTPUT_NAME}"
   local entry_list="${BUILD_DIR}/anykernel-entries.txt"
   (
@@ -2349,15 +2361,14 @@ package_anykernel() {
     find . -mindepth 1 -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
     zip -X -q "$staged_zip" -@ < "$entry_list"
   )
-
-  mv "$staged_zip" "$OUTPUT_ZIP"
 }
 
 verify_flash_archive() {
+  local archive="$1"
   stage "fail-closed post-build archive gates"
-  require_file "$OUTPUT_ZIP"
+  require_file "$archive"
 
-  python3 - "$OUTPUT_ZIP" "$NORMAL_IMAGE" <<'PY'
+  python3 - "$archive" "$NORMAL_IMAGE" <<'PY'
 import hashlib
 import pathlib
 import re
@@ -2415,6 +2426,11 @@ with zipfile.ZipFile(archive_path) as archive:
     if data != payload_path.read_bytes():
         fail("ZIP payload differs from preserved build output: Image")
 PY
+}
+
+publish_flash_archive() {
+  claim_output "$OUTPUT_ZIP"
+  mv -- "${BUILD_DIR}/${OUTPUT_NAME}" "$OUTPUT_ZIP"
 }
 
 write_provenance_manifest() {
@@ -2881,26 +2897,31 @@ manifest = {
 output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 PY
 
-  [[ ! -e "$OUTPUT_PROVENANCE" ]] ||
-    die "refusing to overwrite existing output: $OUTPUT_PROVENANCE"
+  claim_output "$OUTPUT_PROVENANCE"
   mv "$staged_manifest" "$OUTPUT_PROVENANCE"
   [[ -s "$OUTPUT_PROVENANCE" ]] || die "provenance manifest is empty"
+  claim_output "$BBG_SOURCE_CONTRACT"
   publish_file_no_clobber "$BBG_SOURCE_CONTRACT_STAGED" "$BBG_SOURCE_CONTRACT"
+  claim_output "$CACHE_CORRECTNESS_OUTPUT"
   python3 "$CACHE_CORRECTNESS_TOOL" snapshot \
     "$compiled_config_inventory" "$OUTPUT_PROVENANCE" "$OUTPUT_ZIP" \
     "$CACHE_CORRECTNESS_OUTPUT"
   if [[ -n "${GKI_CACHE_REFERENCE_SNAPSHOT:-}" ]]; then
     require_file "$GKI_CACHE_REFERENCE_SNAPSHOT"
+    claim_output "${CACHE_CORRECTNESS_OUTPUT%.json}.comparison.json"
     python3 "$CACHE_CORRECTNESS_TOOL" compare \
       "$GKI_CACHE_REFERENCE_SNAPSHOT" "$CACHE_CORRECTNESS_OUTPUT" \
       --output "${CACHE_CORRECTNESS_OUTPUT%.json}.comparison.json"
   fi
+  claim_output "$RUNTIME_VALIDATION_TEMPLATE"
   python3 "$RUNTIME_VALIDATION_TOOL" template \
     "$compiled_config_inventory" "$OUTPUT_PROVENANCE" \
     "$RUNTIME_VALIDATION_TEMPLATE"
+  claim_output "$PSTORE_AUDIT_TEMPLATE"
   python3 "$PSTORE_AUDIT_TOOL" template \
     "$compiled_config_inventory" "$OUTPUT_PROVENANCE" \
     "$PSTORE_AUDIT_TEMPLATE"
+  claim_output "$BBG_RUNTIME_TEMPLATE"
   python3 "$BBG_CONTRACT_TOOL" runtime-template \
     "$compiled_config_inventory" "$OUTPUT_PROVENANCE" \
     "$BBG_SOURCE_CONTRACT" "$BBG_RUNTIME_TEMPLATE"
@@ -3022,7 +3043,8 @@ main() {
   assert_latest_component_refs pre_package
   verify_compiled_outputs
   package_anykernel
-  verify_flash_archive
+  verify_flash_archive "${BUILD_DIR}/${OUTPUT_NAME}"
+  publish_flash_archive
   write_provenance_manifest
 }
 

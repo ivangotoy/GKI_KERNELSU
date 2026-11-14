@@ -60,9 +60,22 @@ case "$BUILD_ROOT" in
 esac
 fi
 
+# Release outputs created by this run after packaging; a failed run removes exactly these.
+CREATED_OUTPUTS=()
+
+claim_output() {
+  [[ ! -e "$1" && ! -L "$1" ]] || { echo "ERROR: refusing to overwrite existing output: $1" >&2; exit 1; }
+  CREATED_OUTPUTS+=("$1")
+}
+
 cleanup() {
   local rc=$?
-  local reject_count
+  local reject_count output
+  if [[ "$rc" -ne 0 ]]; then
+    for output in "${CREATED_OUTPUTS[@]}"; do
+      rm -f -- "$output"
+    done
+  fi
   if [[ "$rc" -ne 0 && "$BUILD_OWNED" == 1 \
         && -n "${GKI_PATCH_REJECTS_DIR:-}" && -d "$BUILD_ROOT" ]]; then
     if reject_count="$(bash "$REPO_ROOT/.github/actions/scan-patch-rejects/scan.sh" \
@@ -678,6 +691,7 @@ BUILD_IDENTITY_LABEL="$(json_value build_identity.label)"
 BUILD_IDENTITY_SOURCE_SHORT="$(json_value build_identity.source_short)"
 KERNEL_RELEASE="$(json_value build_identity.kernel_release)"
 OUTPUT_ZIP="$OUTPUT_DIR/$ARTIFACT.zip"
+PACKAGE_ZIP="$BUILD_ROOT/$ARTIFACT.zip"
 OUTPUT_PROVENANCE="$OUTPUT_DIR/$ARTIFACT.provenance.json"
 OUTPUT_CONFIG="$OUTPUT_DIR/$ARTIFACT.compiled-config.json"
 OUTPUT_MANIFEST="$OUTPUT_DIR/$ARTIFACT.resolved-manifest.xml"
@@ -1147,7 +1161,7 @@ python3 "$REPO_ROOT/tools/gki_archive_provenance.py" \
   --source-root "$BUILD_ROOT" \
   --kernelsu-freshness "$BUILD_ROOT/bakasu-pin-integrity.json" \
   --output "$ANYKERNEL_DIR/gki-provenance.json"
-export OUTPUT_ZIP
+export OUTPUT_ZIP PACKAGE_ZIP
 python3 - "$ANYKERNEL_DIR" <<'PY'
 import binascii, contextlib, os, pathlib, struct, time, zlib
 
@@ -1169,7 +1183,7 @@ UTF8_FLAG = 0x0800
 VERSION_NEEDED = 20
 VERSION_MADE_BY_UNIX = 0x0314
 root = pathlib.Path(os.sys.argv[1]).resolve()
-out = pathlib.Path(os.environ["OUTPUT_ZIP"])
+out = pathlib.Path(os.environ["PACKAGE_ZIP"])
 date_time = time.gmtime(int(os.environ["SOURCE_DATE_EPOCH"]))[:6]
 year, month, day, hour, minute, second = date_time
 dos_time = (hour << 11) | (minute << 5) | (second // 2)
@@ -1224,8 +1238,8 @@ with replacing(out) as archive:
 PY
 
 cd "$REPO_ROOT"
-unzip -t "$OUTPUT_ZIP"
-python3 - "$OUTPUT_ZIP" <<'PY'
+unzip -t "$PACKAGE_ZIP"
+python3 - "$PACKAGE_ZIP" <<'PY'
 import pathlib, stat, sys, zipfile
 path = pathlib.Path(sys.argv[1])
 with zipfile.ZipFile(path) as z:
@@ -1256,6 +1270,18 @@ with zipfile.ZipFile(path) as z:
         if actual_mode != expected_mode:
             raise SystemExit(f"non-canonical ZIP mode: {info.filename}: {actual_mode:o} != {expected_mode:o}")
 PY
+# Publish only the verified archive, under its final name in one rename.
+claim_output "$OUTPUT_ZIP"
+python3 - "$PACKAGE_ZIP" "$OUTPUT_ZIP" <<'PY'
+import os, pathlib, shutil, sys
+source, target = map(pathlib.Path, sys.argv[1:])
+partial = target.with_name(target.name + ".partial")
+try:
+    shutil.copyfile(source, partial)
+    os.replace(partial, target)
+finally:
+    partial.unlink(missing_ok=True)
+PY
 
 PACKAGE_SHA256="$(sha256sum "$OUTPUT_ZIP" | awk '{print $1}')"
 PACKAGE_SIZE="$(python3 -c 'import os,sys; print(os.path.getsize(sys.argv[1]))' "$OUTPUT_ZIP")"
@@ -1282,6 +1308,7 @@ export PINNED_MANIFEST_SHA256 RESOLVED_MANIFEST_SHA256 REPO_LAUNCHER_COMMIT REPO
 export REFRESH_PLAN_SHA256 REFRESH_APPROVAL_SHA256 CALIBRATION_EVIDENCE_SHA256
 NORMAL_IMAGE_SIZE="$(stat -c %s "$ANYKERNEL_DIR/Image")"
 export NORMAL_IMAGE_SIZE
+claim_output "$OUTPUT_PROVENANCE"
 python3 - "$REPO_ROOT/tools" "$BUILD_ROOT" "$ANYKERNEL_DIR/gki-provenance.json" <<'PY'
 import contextlib, json, os, pathlib, zipfile
 
@@ -1440,19 +1467,24 @@ with replacing(out) as stream:
     stream.write((json.dumps(data, indent=2, sort_keys=True) + "\n").encode())
 PY
 
+claim_output "$CACHE_CORRECTNESS_OUTPUT"
 python3 "$CACHE_CORRECTNESS_TOOL" snapshot \
   "$OUTPUT_CONFIG" "$OUTPUT_PROVENANCE" "$OUTPUT_ZIP" \
   "$CACHE_CORRECTNESS_OUTPUT"
 if [[ -n "${GKI_CACHE_REFERENCE_SNAPSHOT:-}" ]]; then
   [[ -f "$GKI_CACHE_REFERENCE_SNAPSHOT" && ! -L "$GKI_CACHE_REFERENCE_SNAPSHOT" ]]
+  claim_output "${CACHE_CORRECTNESS_OUTPUT%.json}.comparison.json"
   python3 "$CACHE_CORRECTNESS_TOOL" compare \
     "$GKI_CACHE_REFERENCE_SNAPSHOT" "$CACHE_CORRECTNESS_OUTPUT" \
     --output "${CACHE_CORRECTNESS_OUTPUT%.json}.comparison.json"
 fi
+claim_output "$RUNTIME_VALIDATION_TEMPLATE"
 python3 "$RUNTIME_VALIDATION_TOOL" template \
   "$OUTPUT_CONFIG" "$OUTPUT_PROVENANCE" "$RUNTIME_VALIDATION_TEMPLATE"
+claim_output "$PSTORE_AUDIT_TEMPLATE"
 python3 "$PSTORE_AUDIT_TOOL" template \
   "$OUTPUT_CONFIG" "$OUTPUT_PROVENANCE" "$PSTORE_AUDIT_TEMPLATE"
+claim_output "$BBG_RUNTIME_TEMPLATE"
 python3 "$BBG_CONTRACT_TOOL" runtime-template \
   "$OUTPUT_CONFIG" "$OUTPUT_PROVENANCE" "$BBG_SOURCE_CONTRACT" \
   "$BBG_RUNTIME_TEMPLATE"

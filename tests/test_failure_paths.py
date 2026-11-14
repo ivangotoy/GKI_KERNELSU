@@ -260,7 +260,8 @@ class Android12CcacheEvidenceTests(unittest.TestCase):
         script = '\n'.join(('set -Eeuo pipefail', f'GKI_CCACHE_DIR={root}/cache BUILD_DIR={root}/build',
                              f'WORKSPACE={ROOT} CLANG_BIN={root}/clang CCACHE_INITIAL_STATE=empty',
                              f'CCACHE_EVIDENCE_OUTPUT={output}', function(text, 'die'),
-                             function(text, 'publish_file_no_clobber'), writer,
+                             function(text, 'publish_file_no_clobber'), 'CREATED_OUTPUTS=()',
+                             function(text, 'claim_output'), writer,
                              f'write_ccache_evidence {root}/cache-tmp'))
 
         def limit():
@@ -307,7 +308,7 @@ class Android15OutputPublicationTests(unittest.TestCase):
             resource.setrlimit(resource.RLIMIT_FSIZE, (size_limit, size_limit))
 
         result = subprocess.run([shutil.which('python3'), '-I', str(writer), str(root / 'package')],
-                                env={'OUTPUT_ZIP': str(output), 'SOURCE_DATE_EPOCH': '1787585936'},
+                                env={'PACKAGE_ZIP': str(output), 'SOURCE_DATE_EPOCH': '1787585936'},
                                 capture_output=True, text=True, timeout=60,
                                 preexec_fn=limit if size_limit else None)
         return result, root, output
@@ -539,6 +540,111 @@ class Android12FileScanTests(unittest.TestCase):
         result = self.run_gate(gate, 1)
         self.assertEqual((result.returncode, result.stdout), (1, ''))
         self.assertIn('ERROR: packaging residue scan failed', result.stderr)
+
+
+class VerifiedPublicationTests(unittest.TestCase):
+    """Archives are verified before publication; a failed run removes only what it created."""
+
+    def scratch(self):
+        directory = tempfile.mkdtemp(dir=os.environ['TMPDIR'])
+        self.addCleanup(shutil.rmtree, directory)
+        return pathlib.Path(directory)
+
+    def android12(self, image_bytes):
+        root = self.scratch()
+        tree = root / 'anykernel'
+        for name in ('anykernel.sh', 'tools/ak3-core.sh'):
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            (tree / name).write_text('# synthetic\n')
+        (root / 'build').mkdir()
+        (root / 'workspace').mkdir()
+        (root / 'Image').write_bytes(b'synthetic kernel image')
+        text = (ROOT / 'build-gki-5.10.sh').read_text()
+        main = function(text, 'main')
+        sequence = main[main.index('  package_anykernel\n'):main.index('  write_provenance_manifest\n')]
+        names = [n for n in ('claim_output', 'publish_flash_archive') if '\n' + n + '() {' in text]
+        script = '\n'.join(['set -Eeuo pipefail', 'CREATED_OUTPUTS=()',
+                             f'BUILD_DIR={root}/build ANYKERNEL_DIR={tree} NORMAL_IMAGE={root}/Image WORKSPACE={root}/workspace',
+                             f'OUTPUT_NAME=gki-a12-test.zip OUTPUT_ZIP={root}/workspace/gki-a12-test.zip',
+                             'SOURCE_DATE_EPOCH=1787585936', 'stage() { :; }',
+                             'safe_remove_tree() { rm -rf -- "$1"; }', 'python3() { if [[ "$1" == */gki_archive_provenance.py ]]; then return 0; fi; command python3 "$@"; }',
+                             function(text, 'die'), function(text, 'require_file'),
+                             function(text, 'package_anykernel'), function(text, 'verify_flash_archive')]
+                            + [function(text, n) for n in names] + [sequence, 'echo PUBLISHED'])
+        # Replace the image after packaging so the archive payload check fails.
+        script = script.replace('verify_flash_archive "${BUILD_DIR}/${OUTPUT_NAME}"',
+                                f'printf %s {image_bytes!r} > {root}/Image\n  verify_flash_archive "${{BUILD_DIR}}/${{OUTPUT_NAME}}"')
+        script = script.replace('  verify_flash_archive\n', f'  printf %s {image_bytes!r} > {root}/Image\n  verify_flash_archive\n')
+        env = clean_env(root, tool_dir(root, ('bash', 'cp', 'find', 'sort', 'touch', 'zip', 'mv', 'rm', 'python3')))
+        result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=60)
+        return result, root / 'workspace/gki-a12-test.zip'
+
+    def test_android12_publishes_only_a_verified_archive(self):
+        result, output = self.android12('synthetic kernel image')
+        self.assertEqual(result.stdout, 'PUBLISHED\n', result.stderr)
+        self.assertTrue(output.is_file())
+        result, output = self.android12('changed after packaging')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('ZIP payload differs', result.stderr)
+        self.assertFalse(output.exists(), 'an unverified archive was published')
+
+    def android15(self, complete):
+        root = self.scratch()
+        tree = root / 'anykernel'
+        names = ['Image', 'anykernel.sh', 'META-INF/com/google/android/update-binary',
+                 'META-INF/com/google/android/updater-script', 'tools/ak3-core.sh', 'tools/busybox', 'tools/magiskboot']
+        for name in names if complete else names[:2]:
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            (tree / name).write_text('# synthetic\n')
+        (root / 'build').mkdir()
+        (root / 'out').mkdir()
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        segment = text[text.index('export OUTPUT_ZIP'):text.index('\nPACKAGE_SHA256=')]
+        claim = function(text, 'claim_output') if '\nclaim_output() {' in text else ''
+        script = '\n'.join(('set -Eeuo pipefail', 'CREATED_OUTPUTS=()', claim,
+                             f'ANYKERNEL_DIR={tree} REPO_ROOT={root} SOURCE_DATE_EPOCH=1787585936',
+                             f'OUTPUT_ZIP={root}/out/gki-a15-test.zip PACKAGE_ZIP={root}/build/gki-a15-test.zip',
+                             'export SOURCE_DATE_EPOCH', segment, 'echo PUBLISHED'))
+        env = clean_env(root, tool_dir(root, ('bash', 'python3', 'unzip')))
+        result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=60)
+        return result, root / 'out/gki-a15-test.zip'
+
+    def test_android15_publishes_only_a_verified_archive(self):
+        result, output = self.android15(True)
+        self.assertEqual(result.stdout.splitlines()[-1], 'PUBLISHED', result.stderr)
+        self.assertTrue(output.is_file())
+        result, output = self.android15(False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('package entries missing', result.stderr)
+        self.assertFalse(output.exists(), 'an unverified archive was published')
+
+    def run_cleanup(self, script_name, cleanup_name, extra):
+        root = self.scratch()
+        (root / 'pre-existing.json').write_text('kept\n')
+        text = (ROOT / script_name).read_text()
+        script = '\n'.join(('set -Eeuo pipefail', 'BUILD_OWNED=0 BUILD_DIR_OWNED=0 BUILD_DIR= BUILD_ROOT=',
+                             'CREATED_OUTPUTS=()', function(text, 'die') if 'die() {' in text else '',
+                             function(text, 'claim_output'), function(text, cleanup_name),
+                             f'trap {cleanup_name} EXIT',
+                             f'claim_output {root}/created.zip', f'echo partial > {root}/created.zip',
+                             f'claim_output {root}/created.json', extra))
+        result = subprocess.run(['bash', '-c', script], env=clean_env(root, tool_dir(root, ('bash', 'rm'))),
+                                cwd=root, capture_output=True, text=True, timeout=30)
+        return result, root
+
+    def test_failed_run_removes_only_its_own_outputs(self):
+        for script_name, cleanup_name in (('build-gki-5.10.sh', 'cleanup_build_dir'), ('build-gki-6.6.sh', 'cleanup')):
+            with self.subTest(script=script_name):
+                result, root = self.run_cleanup(script_name, cleanup_name, 'false')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(sorted(p.name for p in root.iterdir() if p.is_file()), ['pre-existing.json'])
+                result, root = self.run_cleanup(script_name, cleanup_name, 'claim_output "${PWD}/pre-existing.json"')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('refusing to overwrite existing output', result.stderr)
+                self.assertEqual((root / 'pre-existing.json').read_text(), 'kept\n')
+                result, root = self.run_cleanup(script_name, cleanup_name, 'true')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((root / 'created.zip').exists())
 
 
 if __name__ == '__main__':

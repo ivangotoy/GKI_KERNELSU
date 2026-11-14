@@ -103,12 +103,15 @@ class PublicPackagingTests(unittest.TestCase):
                 env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
                            REPO_ROOT=str(workspace), WORKSPACE=str(workspace), ANYKERNEL_DIR=str(tree),
                            NORMAL_IMAGE=str(image), BUILD_DIR=str(build), BUILD_ROOT=str(build), OUTPUT_NAME=filename,
-                           OUTPUT_ZIP=str(output), SOURCE_DATE_EPOCH='1787585936')
+                           OUTPUT_ZIP=str(output), PACKAGE_ZIP=str(output), SOURCE_DATE_EPOCH='1787585936')
                 if family == 'android12':
-                    body = script.split('package_anykernel() {\n', 1)[1].split('\n}\n', 1)[0]
-                    command = ('stage(){ :; }; require_file(){ test -f "$1"; }; '
+                    functions = ''.join(
+                        name + '() {\n' + script.split('\n' + name + '() {\n', 1)[1].split('\n}\n', 1)[0] + '\n}\n'
+                        for name in ('claim_output', 'package_anykernel', 'verify_flash_archive', 'publish_flash_archive'))
+                    command = ('CREATED_OUTPUTS=(); stage(){ :; }; require_file(){ test -f "$1"; }; '
                                'safe_remove_tree(){ rm -rf -- "$1"; }; die(){ echo "$*" >&2; exit 1; };\n'
-                               'package_anykernel(){\n' + body + '\n}\npackage_anykernel\n')
+                               + functions + 'package_anykernel\n'
+                               'verify_flash_archive "$BUILD_DIR/$OUTPUT_NAME"\npublish_flash_archive\n')
                 else:
                     command = script[script.index('python3 "$REPO_ROOT/tools/gki_archive_provenance.py"'):].split('\ncd "$REPO_ROOT"', 1)[0]
                 result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command], env=env,
