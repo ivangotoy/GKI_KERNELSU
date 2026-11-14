@@ -756,5 +756,33 @@ class Android12RepoLauncherTests(unittest.TestCase):
         self.assertNotIn('repo.download', names)
 
 
+class Android15CacheSeedTests(unittest.TestCase):
+    """Seeding from the kernel cache keeps the repo tool revision chosen by repo init."""
+
+    def test_cache_seed_keeps_the_pinned_repo_tool(self):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        start = text.index('if [[ -d "$KERNEL_CACHE/.repo"')
+        block = text[start:text.index('\nfi\n', start) + 4]
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            cache, kernel = root / 'cache', root / 'kernel'
+            for base, marker in ((cache, 'cache'), (kernel, 'pinned')):
+                (base / '.repo/repo').mkdir(parents=True)
+                (base / '.repo/repo/repo').write_text(marker + ' repo tool\n')
+                (base / '.repo/manifests').mkdir(parents=True)
+            (cache / '.repo/manifests/default.xml').write_text('<manifest/>\n')
+            (cache / 'common').mkdir()
+            (cache / 'common/Makefile').write_text('cached\n')
+            (kernel / 'stale.txt').write_text('stale\n')
+            script = f'set -Eeuo pipefail\nKERNEL_CACHE={cache} KERNEL_DIR={kernel}\n{block}'
+            result = subprocess.run(['bash', '-c', script], env=clean_env(root, tool_dir(root, ('bash', 'rsync'))),
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((kernel / '.repo/repo/repo').read_text(), 'pinned repo tool\n')
+            self.assertEqual((kernel / 'common/Makefile').read_text(), 'cached\n')
+            self.assertEqual((kernel / '.repo/manifests/default.xml').read_text(), '<manifest/>\n')
+            self.assertFalse((kernel / 'stale.txt').exists())
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -601,7 +601,7 @@ sys.exit(18 if mode == "interrupted" else 0)
         text = SCRIPT.read_text()
         cache_seed = text.index("CACHE_SEED")
         restore = text.index("install_pinned_manifest", cache_seed)
-        self.assertLess(text.index('rsync -a --delete "$KERNEL_CACHE/" "$KERNEL_DIR/"'), restore)
+        self.assertLess(text.index('rsync -a --delete --exclude=/.repo/repo/ "$KERNEL_CACHE/" "$KERNEL_DIR/"'), restore)
         self.assertLess(restore, text.index("if verify_resolved_manifest; then"))
 
     def test_script_builds_and_packages_exactly_one_image(self):

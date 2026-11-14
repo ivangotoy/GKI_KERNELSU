@@ -841,7 +841,8 @@ timeout 3m repo init \
   --depth=1 --no-clone-bundle --config-name < /dev/null
 if [[ -d "$KERNEL_CACHE/.repo" && -f "$KERNEL_CACHE/.repo/manifests/default.xml" ]]; then
   echo "CACHE_SEED: seeding kernel tree from persistent cache $KERNEL_CACHE"
-  rsync -a --delete "$KERNEL_CACHE/" "$KERNEL_DIR/"
+  # Keep the repo tool checked out by repo init --repo-rev; provenance records that revision.
+  rsync -a --delete --exclude=/.repo/repo/ "$KERNEL_CACHE/" "$KERNEL_DIR/"
 fi
 # Cache seeding may carry the prior target's manifest; restore this candidate's
 # immutable manifest after the copy and before any checkout verification or sync.
