@@ -175,5 +175,20 @@ class Android12NetworkBoundTests(unittest.TestCase):
                     self.assertTrue('--max-time' in command or re.search(r'timeout \S+ curl', command))
 
 
+class RefreshCommandTimeoutTests(unittest.TestCase):
+    """A stalled refresh command fails as RefreshError instead of hanging."""
+
+    def test_stalled_command_raises_refresh_error(self):
+        from unittest import mock
+        from tools import refresh_android12_components as android12
+        from tools import refresh_android15_6_6_components as android15
+        sleep = shutil.which('sleep')
+        for module in (android12, android15):
+            with self.subTest(module=module.__name__):
+                with mock.patch.object(module, 'COMMAND_TIMEOUT', 0.2, create=True), \
+                        self.assertRaisesRegex(module.RefreshError, 'timed out'):
+                    module.run([sleep, '5'])
+
+
 if __name__ == '__main__':
     unittest.main()

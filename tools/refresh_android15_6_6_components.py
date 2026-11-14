@@ -58,6 +58,8 @@ COMPONENTS = OrderedDict([
 ])
 ROOT_COMPONENT = "bakasu"
 PLAN_SCHEMA = 3
+# Upper bound for one git invocation; a stalled transfer becomes a retryable failure.
+COMMAND_TIMEOUT = 1800
 class RefreshError(RuntimeError): pass
 
 
@@ -97,11 +99,13 @@ def run(command: list[str], *, cwd: pathlib.Path | None = None, input_bytes: byt
     for attempt in range(1, attempts + 1):
         try:
             return subprocess.run(command, cwd=cwd, input=input_bytes, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, check=True, env=clean_env)
-        except subprocess.CalledProcessError as error:
+                                  stderr=subprocess.PIPE, check=True, env=clean_env,
+                                  timeout=COMMAND_TIMEOUT)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             if attempt == attempts:
                 command_text = " ".join(command)
-                detail = error.stderr.decode(errors="replace").strip()
+                detail = (f"timed out after {COMMAND_TIMEOUT}s" if isinstance(error, subprocess.TimeoutExpired)
+                          else error.stderr.decode(errors="replace").strip())
                 raise RefreshError(
                     f"command failed ({command_text}): {detail}"
                 ) from error

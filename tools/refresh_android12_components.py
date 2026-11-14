@@ -48,6 +48,8 @@ COMMON_URL = "https://android.googlesource.com/kernel/common"
 MANIFEST_URL = "https://android.googlesource.com/kernel/manifest"
 NETWORK_ATTEMPTS = 5
 NETWORK_RETRY_DELAY = 5
+# Upper bound for one git invocation; a stalled transfer becomes a retryable failure.
+COMMAND_TIMEOUT = 1800
 MAX_SOURCE_FORWARD_COMMITS = 1024
 CURRENT_TOOLCHAIN_POLICY = (
     "immutable-experimental-zyc-clang-17.0.0-20230725-fulllto"
@@ -128,10 +130,13 @@ def run(command: list[str], *, cwd: pathlib.Path | None = None, input_bytes: byt
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             check=True,
+            timeout=COMMAND_TIMEOUT,
         )
     except subprocess.CalledProcessError as error:
         stderr = error.stderr.decode(errors="replace").strip()
         raise RefreshError(f"command failed ({' '.join(command)}): {stderr}") from error
+    except subprocess.TimeoutExpired as error:
+        raise RefreshError(f"command timed out after {COMMAND_TIMEOUT}s ({' '.join(command)})") from error
 
 
 def run_network(
