@@ -196,7 +196,7 @@ class StatfsContextTests(unittest.TestCase):
             from tests.bakasu_producer_fixture import historical_workspace
             workspace = historical_workspace(root)
             def git(command, **kwargs):
-                if 'diff' in command: return b''
+                if 'diff' in command or 'ls-files' in command: return b''
                 return ('9097b1a1c6c889756201bbc5713a84a9b23f7908' if pathlib.Path(command[2]).name == 'BakaSU'
                         else {'build':'b','common':'c','susfs4ksu':'e'}[pathlib.Path(command[2]).name]*40)
             with mock.patch.object(source.subprocess, 'check_output', side_effect=git), \

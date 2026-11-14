@@ -285,6 +285,25 @@ def prepare(manifest, root):
         indent=2, sort_keys=True) + '\n')
 
 
+def repository_state(path):
+    """Commit, tracked delta and untracked files of one integrated repository.
+
+    diff_sha256 keeps its recorded meaning (git diff --binary HEAD, tracked
+    files only); untracked_sha256 covers files added by integration, such as
+    copied SUSFS sources, as sorted paths with their content digests.
+    """
+    directory = str(path)
+    head = subprocess.check_output(['git', '-C', directory, 'rev-parse', 'HEAD'], text=True).strip()
+    delta = subprocess.check_output(['git', '-C', directory, 'diff', '--binary', 'HEAD'])
+    listing = subprocess.check_output(['git', '-C', directory, 'ls-files', '--others', '--exclude-standard', '-z'])
+    untracked = hashlib.sha256()
+    for name in sorted(item for item in listing.split(b'\0') if item and not item.endswith(b'/')):
+        entry = path / os.fsdecode(name)
+        content = (b'symlink:' + os.fsencode(os.readlink(entry))) if entry.is_symlink() else entry.read_bytes()
+        untracked.update(name + b'\0' + hashlib.sha256(content).hexdigest().encode() + b'\n')
+    return dict(commit=head, diff_sha256=hashlib.sha256(delta).hexdigest(), untracked_sha256=untracked.hexdigest())
+
+
 def finish(manifest, root, *, workspace=None, family=None):
     inputs = json.loads((root / 'source-inputs.json').read_text())
     if inputs['manifest_sha256'] != hashlib.sha256(manifest.read_bytes()).hexdigest():
@@ -298,9 +317,7 @@ def finish(manifest, root, *, workspace=None, family=None):
         if '.git' in names:
             names.remove('.git')
             path = pathlib.Path(directory)
-            head = subprocess.check_output(['git', '-C', directory, 'rev-parse', 'HEAD'], text=True).strip()
-            delta = subprocess.check_output(['git', '-C', directory, 'diff', '--binary', 'HEAD'])
-            repositories[str(path.relative_to(root))] = dict(commit=head, diff_sha256=hashlib.sha256(delta).hexdigest())
+            repositories[str(path.relative_to(root))] = repository_state(path)
         for name in files:
             if not name.endswith('.rej'):
                 continue

@@ -149,7 +149,7 @@ class Run830IntegrationTests(unittest.TestCase):
             # fixture. Integration and every source-evidence validator are real.
             def transport(command, **kwargs):
                 if command[0] == 'git':
-                    if command[3] == 'diff':
+                    if command[3] in ('diff', 'ls-files'):
                         return b''
                     if Path(command[2]) == root/'kernel/build/kernel':
                         return next(p['commit'] for p in projects if p['path'] == 'build/kernel')
@@ -161,6 +161,9 @@ class Run830IntegrationTests(unittest.TestCase):
                 refresh_source_contract.finish(manifest, root, workspace=workspace, family='android15')
                 finished = json.loads((root/'source-integration.json').read_text())
                 self.assertFalse(finished['compilation_performed'])
+                self.assertTrue(finished['repositories'])
+                self.assertTrue(all(set(item) == {'commit', 'diff_sha256', 'untracked_sha256'}
+                                    for item in finished['repositories'].values()))
                 self.assertEqual(finished['susfs_read_context'], record)
                 worker = root/'kernel/common/fs/susfs.c'
                 worker.write_text(worker.read_text() + '/* incompatible */')

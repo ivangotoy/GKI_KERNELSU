@@ -691,5 +691,33 @@ class Android15RepeatBuildTests(unittest.TestCase):
                              ['source-integration', 'unrelated.txt'])
 
 
+class SourceIntegrationRecordTests(unittest.TestCase):
+    """The source-integration record covers files the integration added without changing diff_sha256."""
+
+    def test_untracked_sources_are_recorded_beside_the_unchanged_diff(self):
+        from tools import refresh_source_contract as contract
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1', GIT_AUTHOR_NAME='Fixture',
+                       GIT_AUTHOR_EMAIL='fixture@example.org', GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.org')
+            repo = root / 'common'
+            subprocess.run(['git', 'init', '-q', str(repo)], check=True, env=env)
+            (repo / 'Makefile').write_text('all:\n')
+            subprocess.run(['git', '-C', str(repo), 'add', 'Makefile'], check=True, env=env)
+            subprocess.run(['git', '-C', str(repo), 'commit', '-q', '-m', 'base'], check=True, env=env)
+            from unittest import mock
+            with mock.patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1'}):
+                clean = contract.repository_state(repo)
+                (repo / 'fs').mkdir()
+                (repo / 'fs/susfs.c').write_text('/* synthetic */\n')
+                added = contract.repository_state(repo)
+                (repo / 'fs/susfs.c').write_text('/* synthetic, changed */\n')
+                changed = contract.repository_state(repo)
+            self.assertEqual(clean['diff_sha256'], added['diff_sha256'])
+            self.assertEqual(added['diff_sha256'], changed['diff_sha256'])
+            self.assertEqual(len({clean['untracked_sha256'], added['untracked_sha256'], changed['untracked_sha256']}), 3)
+            self.assertEqual(set(changed), {'commit', 'diff_sha256', 'untracked_sha256'})
+
+
 if __name__ == '__main__':
     unittest.main()
