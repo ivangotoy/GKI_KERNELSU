@@ -43,17 +43,48 @@ validate_public_layout() {
   fi
 
   python3 - "$ROOT" <<'PY'
-import pathlib
 import gzip
+import os
+import pathlib
 import re
+import stat
 import sys
 
 root = pathlib.Path(sys.argv[1])
-terms = (
-    "nothing" + " phone", "nothing_" + "phone" + "3", "nothing-" + "phone" + "3",
-    "phone" + "3", "n" + "p3", "metro" + "id", "sm" + "8735",
-    "/home/" + "ivan", "ai" + "max",
-)
+# Owner-specific identities stay out of this public file: an optional private
+# list (one lowercase term per line, matched as a whole word) is named by
+# GKI_PRIVACY_TERMS_FILE; it must be an absolute, owned regular file that only
+# its owner can read or write. Generic shapes below are always checked.
+terms_path = os.environ.get("GKI_PRIVACY_TERMS_FILE")
+terms = ()
+if terms_path is not None:
+    try:
+        if not os.path.isabs(terms_path):
+            raise ValueError
+        fd = os.open(terms_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise ValueError
+            terms = tuple(line.strip().lower() for line in stream.read().decode("utf-8").splitlines() if line.strip())
+    except (OSError, ValueError, UnicodeDecodeError):
+        raise SystemExit("GKI_PRIVACY_TERMS_FILE is not a private readable file") from None
+term_pattern = re.compile("|".join(r"(?<![a-z])" + re.escape(term) + r"(?![a-z])" for term in terms)) if terms else None
+home_pattern = re.compile(r"/home/(?!gki(?![a-z0-9_-])|public-builder(?![a-z0-9_-]))[a-z_][a-z0-9_-]*")
+ipv4_pattern = re.compile(r"(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w.])")
+documentation_ipv4 = ((192, 0, 2), (198, 51, 100), (203, 0, 113))
+
+
+def private_shape(text):
+    if home_pattern.search(text):
+        return True
+    for match in ipv4_pattern.finditer(text):
+        octets = tuple(int(value) for value in match.groups())
+        if max(octets) <= 255 and octets[:3] not in documentation_ipv4:
+            return True
+    return False
+
+
 bypass_markers = ("bypass" + ".patch", "bypass" + "-image", "bypass" + "_image")
 violations = []
 for path in root.rglob("*"):
@@ -73,7 +104,7 @@ for path in root.rglob("*"):
             text = raw.decode("utf-8").lower()
         except UnicodeDecodeError:
             continue
-    if any(term in relative or term in text for term in terms) or re.search(r"(?<![a-z])" + "dit" + r"ing(?![a-z])", relative + "\n" + text):
+    if (term_pattern is not None and term_pattern.search(relative + "\n" + text)) or private_shape(relative + "\n" + text):
         violations.append(f"{relative}: forbidden private/device identity")
     if any(marker in relative or marker in text for marker in bypass_markers):
         violations.append(f"{relative}: forbidden alternate payload path")
