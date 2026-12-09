@@ -2,6 +2,19 @@
 set -Eeuo pipefail
 umask 077
 
+usage() {
+  printf '%s\n' \
+    'Usage: tools/run-gki-6.6-sandbox.sh' \
+    '       tools/run-gki-6.6-sandbox.sh --help' \
+    'Run from the repository root. Runs ./build-gki-6.6.sh in a disk-isolated bubblewrap sandbox.' \
+    'Requirements and environment variables: BUILDING.md.'
+}
+case "$#:${1:-}" in
+  0:) ;;
+  1:--help|1:-h) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
 WORKSPACE="${GITHUB_WORKSPACE:-$(pwd -P)}"
 readonly WORKSPACE
 readonly HOST_HOME="${HOME:?HOME must be set}"

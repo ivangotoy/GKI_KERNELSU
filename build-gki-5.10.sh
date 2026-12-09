@@ -6,6 +6,21 @@ umask 022
 export LC_ALL=C
 export TZ=UTC
 
+usage() {
+  printf '%s\n' \
+    'Usage: ./build-gki-5.10.sh' \
+    '       ./build-gki-5.10.sh --source-only NEW_DISK_DIRECTORY' \
+    '       ./build-gki-5.10.sh --help' \
+    'Run from the repository root. Without arguments, builds the pinned Android 12 GKI 5.10 kernel.' \
+    '--source-only integrates the pinned sources into a new disk directory without compiling.' \
+    'Requirements and environment variables: BUILDING.md.'
+}
+case "$#:${1:-}" in
+  0:|*:--source-only) ;;
+  1:--help|1:-h) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
 readonly HOST_HOME="${HOME:?HOME must be set}"
 readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
 

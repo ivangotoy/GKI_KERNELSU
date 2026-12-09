@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+usage() {
+  printf '%s\n' \
+    'Usage: ./build-gki-6.6.sh' \
+    '       ./build-gki-6.6.sh --source-only NEW_DISK_DIRECTORY' \
+    '       ./build-gki-6.6.sh --help' \
+    'Run from the repository root. Without arguments, builds the pinned Android 15 GKI 6.6 kernel.' \
+    '--source-only integrates the pinned sources into a new disk directory without compiling.' \
+    'Requirements and environment variables: BUILDING.md.'
+}
+case "$#:${1:-}" in
+  0:|*:--source-only) ;;
+  1:--help|1:-h) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
 REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd -P)}"
 HOST_HOME="${HOME:?HOME must be set}"
 HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"

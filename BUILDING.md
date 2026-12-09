@@ -5,6 +5,8 @@ This snapshot has exactly two direct build entry points:
 - `./build-gki-5.10.sh` builds the pinned Android 12 GKI 5.10 source.
 - `./build-gki-6.6.sh` builds the pinned Android 15 GKI 6.6 source.
 
+Both also accept `--source-only NEW_DISK_DIRECTORY` (described below) and `--help`, which prints the usage and exits 0. Any other argument prints the usage to stderr and exits 2 before any check, download or build step. The sandbox launchers accept only `--help`.
+
 Run either script from the repository root on a Linux host with the required Android kernel build tools. Builds are large; `HOME` and `XDG_CACHE_HOME` must resolve to disk-backed storage. The scripts reject unsupported or RAM-backed storage. Use the family-neutral `GKI_BUILD_ROOT`, `GKI_KERNEL_CACHE_DIR`, `GKI_TOOLCHAIN_CACHE_DIR`, `GKI_BAZEL_CACHE_DIR`, `GKI_LOCK_DIR`, and `GKI_OUTPUT_DIR` overrides where applicable to select explicit disk-backed locations.
 
 The 5.10 entry point downloads and validates the pinned ZyC Clang 17 archive in `GKI_TOOLCHAIN_CACHE_DIR`. The 6.6 entry point requires the extracted pinned ZyC Clang 18 cache at `GKI_TOOLCHAIN_CACHE_DIR` (default `${XDG_CACHE_HOME:-$HOME/.cache}/gki/toolchain/zyc18`). See `tools/zyc18_toolchain.py` for the immutable archive URL and hashes. It checks the pinned `clang` and `ld.lld` hashes and versions, then overlays the cached payload at the manifest clang path, retaining the pinned Kleaf selectors. Only the 6.6 sandbox launcher verifies every cached file against the pinned archive, which it expects beside the cache directory (`tools/zyc18_toolchain.py verify-cache`). Both families retain Full LTO.
