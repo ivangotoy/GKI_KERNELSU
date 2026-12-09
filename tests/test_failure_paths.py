@@ -805,10 +805,10 @@ class Android15PreflightTests(unittest.TestCase):
 class Android12PreflightTests(unittest.TestCase):
     """5.10 host tools needed later in the build are required before the build directory exists."""
 
-    TOOLS = ('awk', 'base64', 'chmod', 'cmake', 'cmp', 'cp', 'curl', 'date', 'df', 'find', 'findmnt',
-             'flock', 'gcc', 'git', 'grep', 'head', 'install', 'ln', 'make', 'mkdir', 'mktemp', 'mv',
-             'nproc', 'patch', 'python3', 'realpath', 'rm', 'rsync', 'sed', 'sha256sum', 'sort', 'stat',
-             'tail', 'tee', 'timeout', 'touch', 'zip')
+    TOOLS = ('awk', 'base64', 'chmod', 'cmake', 'cmp', 'cp', 'curl', 'date', 'dd', 'df', 'dirname', 'env',
+             'find', 'findmnt', 'flock', 'gcc', 'git', 'grep', 'head', 'install', 'ln', 'make', 'mkdir',
+             'mktemp', 'mv', 'nproc', 'patch', 'python3', 'readlink', 'realpath', 'rm', 'rsync', 'sed',
+             'sha256sum', 'sleep', 'sort', 'stat', 'tail', 'tee', 'timeout', 'touch', 'zip')
 
     def run_main(self, missing):
         text = (ROOT / 'build-gki-5.10.sh').read_text()
@@ -840,7 +840,7 @@ class Android12PreflightTests(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), 'BUILD-DIR-REACHED')
 
     def test_missing_late_tools_fail_before_the_build_directory(self):
-        for tool in ('cmake', 'gcc', 'make', 'nproc', 'rsync', 'zip', 'patch', 'curl'):
+        for tool in ('cmake', 'gcc', 'make', 'nproc', 'rsync', 'zip', 'patch', 'curl', 'dd'):
             with self.subTest(tool=tool):
                 result = self.run_main(tool)
                 self.assertEqual(result.returncode, 1, result.stdout)
