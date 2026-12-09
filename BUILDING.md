@@ -86,4 +86,32 @@ Size: `491972` bytes. SHA-256: `4f45b9dafc3fdd53741aa1c0b04428225153c92c0fad75bb
 Source commit: `ab8c05775122e1363e6cd7809f9ac8375da5092c`; kernel source tree: `49d57aa94105e74102686892b1c27950c2d0a2ca`.
 The contract's `module_asset_path` records the canonical source-layout locator; the public helper resolves its filename under the user cache. This source distribution and both kernel ZIPs exclude the module ZIP and `lkmloader`. Only the pinned NoMount kernel source is integrated into the kernel.
 
-Tests can use a read-only upstream artifact through `GKI_TEST_NOMOUNT_ASSET`, with `TMPDIR` and `GKI_TEST_DISK_ROOT` pointing to task-owned disk scratch. Populate a scratch `GKI_NOMOUNT_CACHE_DIR` with an exact copy for the host validator; no persistent build caches are needed for tests.
+Tests use read-only upstream artifacts and task-owned disk scratch; no persistent build caches are needed. See [Running the tests](#running-the-tests).
+
+## Running the tests
+
+The tests run offline with Python 3, bash, git and the usual command-line tools. `tests/test_wild_oct29.py` also imports PyYAML. No kernel is built.
+
+Scratch: `TMPDIR` must be an absolute, existing or creatable directory owned by you, without group or other write permission, on disk-backed storage, and not under `/tmp` or `/dev` (`tests/_disk_scratch.py`). `TMP`, `TEMP`, `GKI_TEST_DISK_ROOT`, `GKI_TEST_TMPDIR` and `PYTHONPYCACHEPREFIX` default to `TMPDIR` (the cache prefix to `$TMPDIR/pycache`); when set, they must meet the same rules.
+
+Run the three parts from the repository root:
+
+```sh
+python3 -m unittest discover -s tests
+python3 tests/test-compiled-config-inventory.py
+bash tests/validate-host-build.sh
+```
+
+NoMount artifacts (upstream module ZIPs, verified by size and SHA-256 against the contracts and fixtures that name them):
+
+- `GKI_TEST_NOMOUNT_ASSET`: the current pinned ZIP from the NoMount validation prerequisite above.
+- `GKI_TEST_NOMOUNT_ASSET_DIR`: a directory holding every NoMount ZIP named by a contract or fixture `module_asset_path` (the current one and the historical ones). Most component-refresh lifecycle tests need it; without these two variables they fail.
+- `GKI_NOMOUNT_CACHE_DIR`: for `tests/validate-host-build.sh`, a scratch cache holding an exact copy of the current ZIP.
+
+Optional inputs; the tests that need them skip without them:
+
+- `NOMOUNT_REWRITE_MODULE`, `NOMOUNT_REWRITE_49BE79A_MODULE`, `NOMOUNT_REWRITE_E5FE8A7_MODULE`: the NoMount v2.1.1 ZIPs for commits 2ef0b15, 49be79a and e5fe8a7 (`tests/test_nomount_source_rewrite.py`, `tests/test_nomount_transport.py`).
+- `GKI_RUN830_ASSET`: the ZIP named by `nomount.new.module_asset_path` in `tests/fixtures/android15-run830-source.json.gz` (`tests/test_android15_run830_integration.py`).
+- `GKI_BAKASU_AUDIT_REPOSITORY`: an upstream BakaSU audit repository for the retained-objects test in `tests/test_android15_bakasu_expanded.py`.
+- `GKI_TEST_SOURCE_REVIEW_FILE`, `GKI_TEST_SOURCE_REVIEW_SHA256`: a hash-bound original refresh review, read by `tests/test_bakasu_root_core.py` only when a refresh controller reruns it on a rebound plan that has no source transition. Ordinary runs leave them unset.
+- `GKI_PRIVACY_TERMS_FILE`: an optional private list of extra terms (one per line) that `tests/validate-host-build.sh` rejects in the tree, in addition to its built-in private-path and address checks. The file must be an absolute path to a regular file owned by you with no group or other permissions.

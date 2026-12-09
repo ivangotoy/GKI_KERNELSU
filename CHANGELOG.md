@@ -10,3 +10,4 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 
 ### Documentation
 - BUILDING.md lists the host requirements both builders enforce (commands, the pinned 5.10 host compiler, storage, free space, network) and documents every environment variable the builders and sandbox launchers read.
+- BUILDING.md has a Running the tests section: the commands, the scratch-directory rules, and every artifact and optional variable the tests read (including `GKI_TEST_NOMOUNT_ASSET_DIR`, which most refresh lifecycle tests need).
