@@ -1276,6 +1276,7 @@ setup_bbg() {
   stage "r7 bbg"
   retry_network "Baseband-guard setup script download" \
     curl --fail --location --silent --show-error --connect-timeout 30 --max-time 300 \
+      --proto '=https' --proto-redir '=https' \
       "https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/${BASEBAND_GUARD_COMMIT}/setup.sh" \
       --output "$BASEBAND_GUARD_SETUP_SCRIPT"
   verify_file_sha256 "$BASEBAND_GUARD_SETUP_SCRIPT" \
@@ -1746,6 +1747,7 @@ prepare_experimental_toolchain() {
     rm -f -- "$archive_part"
     retry_network "experimental toolchain archive download" \
       curl --fail --location --connect-timeout 30 --max-time 1200 \
+        --proto '=https' --proto-redir '=https' \
         --output "$archive_part" "$TOOLCHAIN_ARCHIVE_URL"
     archive_source="$archive_part"
     downloaded_part="1"
