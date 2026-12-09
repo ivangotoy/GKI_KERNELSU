@@ -21,6 +21,41 @@ Public direct builds validate three ordered BakaSU pin-integrity phases, source-
 
 The optional disk-isolated launchers are `tools/run-gki-5.10-sandbox.sh` and `tools/run-gki-6.6-sandbox.sh`. Their sandbox home is `/home/gki`; their temporary directory is a bind from verified disk-backed storage.
 
+## Host requirements
+
+Both builders run on Linux. They check the storage, command and compiler requirements below before they create a build directory:
+
+- Storage: `HOME`, the repository and the cache, lock and output locations must be on disk-backed storage (ext4 or xfs). RAM-backed and other unsupported filesystems are rejected.
+- 5.10 host commands: `awk`, `base64`, `chmod`, `cmake`, `cmp`, `cp`, `curl`, `date`, `df`, `find`, `findmnt`, `flock`, `gcc`, `git`, `grep`, `head`, `install`, `ln`, `make`, `mkdir`, `mktemp`, `mv`, `nproc`, `patch`, `python3`, `realpath`, `rm`, `rsync`, `sed`, `sha256sum`, `sort`, `stat`, `tail`, `tee`, `timeout`, `touch` and `zip`, plus the `/usr/bin/ccache` described below.
+- 5.10 host compiler: `/usr/bin/clang`, `/usr/bin/clang++` and `/usr/bin/ld.lld` must match the SHA-256 values and the version strings pinned in `build-gki-5.10.sh` (`HOST_CLANG_SHA256`, `HOST_CLANGXX_SHA256`, `HOST_LLD_SHA256`, `clang version 23.1.4`, `LLD 23.1.4`). The preflight also compiles, links (`-lelf`, compiler-rt) and runs a small C and C++ probe. A host with another clang build is rejected.
+- 6.6 host commands: `awk`, `base64`, `chmod`, `cmp`, `cp`, `curl`, `df`, `findmnt`, `flock`, `git`, `grep`, `install`, `ln`, `mkdir`, `mv`, `openssl`, `patch`, `perl`, `python3`, `realpath`, `rm`, `rsync`, `sed`, `sha256sum`, `stat`, `timeout` and `unzip`.
+- 6.6 free space: at least 120 GiB free on the file systems holding `HOME`, the repository and the Bazel cache. The repository worktree must be clean, including untracked files that are not ignored.
+- Sandbox launchers: `bwrap` (bubblewrap) and `findmnt`; the 6.6 launcher also needs `git`, `install`, `python3`, `realpath` and `sha256sum`.
+- Network: the builders fetch every pinned source and compare the pinned components with their live upstream references before the build, after compiling and before packaging. If an upstream has moved in a way the reviewed contracts do not accept, the build stops instead of using an unreviewed source.
+
+## Environment variables
+
+| Variable | Read by | Effect |
+|---|---|---|
+| `HOME`, `XDG_CACHE_HOME` | all | Base of the default cache, build, lock and sandbox locations (`${XDG_CACHE_HOME:-$HOME/.cache}/gki/...`). |
+| `GITHUB_WORKSPACE` | all | Repository root; defaults to the current directory, which must be the exact repository root. |
+| `GKI_BUILD_ROOT` | builders | Build directory. It must not exist yet and must keep the canonical build basename. |
+| `GKI_KERNEL_CACHE_DIR` | builders, launchers | Existing kernel source cache. |
+| `GKI_TOOLCHAIN_CACHE_DIR` | builders, launchers | ZyC Clang cache (5.10: archive download cache; 6.6: extracted toolchain). |
+| `GKI_BAZEL_CACHE_DIR` | 6.6 builder, 6.6 launcher | Bazel disk cache and run-scoped signing-key cache. |
+| `GKI_LOCK_DIR` | 6.6 builder | Directory of the build lock file. |
+| `GKI_OUTPUT_DIR` | 6.6 builder | Output directory; defaults to the repository root. 5.10 always writes to the repository root. |
+| `GKI_CCACHE_DIR`, `GKI_CCACHE_EXPECT_EMPTY` | 5.10 builder, 5.10 launcher | Required compiler cache and its expected initial state; see below. |
+| `GKI_NOMOUNT_CACHE_DIR` | builders, launchers, `tools/nomount_contract.py` | Verified NoMount module cache; see below. |
+| `GKI_CACHE_REFERENCE_SNAPSHOT` | builders, launchers | Optional earlier `*.cache-correctness.json`. The build compares its own cache-correctness snapshot with it and writes `*.cache-correctness.comparison.json`. |
+| `GKI_PATCH_REJECTS_DIR` | builders | Optional directory. When a build fails, its `*.rej` patch rejects are copied there before the build directory is removed. |
+| `GKI_PATCH_REJECTS_ROOT` | launchers | Optional empty host directory, bound into the sandbox as `GKI_PATCH_REJECTS_DIR`. |
+| `GKI_GITHUB_TOKEN_FILE` | `tools/nomount_refresh.py`, launchers | Optional owned regular file, readable only by its owner, with a GitHub token for the public NoMount API lookups. The launchers bind only this file into the sandbox. |
+| `GKI_SANDBOX_ROOT` | launchers | Sandbox directory. It must not exist and is removed when the launcher exits. |
+| `GKI_BUILD_OUTPUT_DIR` | 6.6 launcher | Host output directory, bound into the sandbox as `GKI_OUTPUT_DIR`; defaults to `<sandbox root>-output`. The 5.10 launcher writes to the repository root. |
+| `GKI_CALIBRATION_RESULT_FILE`, `GKI_REFRESH_PLAN_FILE`, `GKI_REFRESH_PLAN_SHA256` | builders, launchers | Component-refresh calibration only: a new result path, the reviewed refresh plan and its SHA-256. Ordinary builds must leave them unset. |
+| `GKI_DISK_ATTESTATION_FILE` | 6.6 builder | Set only by the 6.6 launcher inside its sandbox. |
+
 ## 5.10 compiler cache setup
 
 Both the 5.10 entry point and its sandbox launcher require `GKI_CCACHE_DIR` to name an absolute, existing, user-owned directory, not a symlink, on ext4 or xfs. For first use, select an empty directory and run:
