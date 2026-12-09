@@ -6,3 +6,4 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 
 ### Changed
 - `build-gki-5.10.sh`, `build-gki-6.6.sh`, `tools/run-gki-5.10-sandbox.sh` and `tools/run-gki-6.6-sandbox.sh` accept `--help` (or `-h`), which prints the usage and exits 0. Any other unknown argument now prints the usage to stderr and exits 2 before any check, download or build step; previously it was ignored and a full build started. `--source-only NEW_DISK_DIRECTORY` and running without arguments are unchanged.
+- `build-gki-5.10.sh` checks every host command its full build runs (including `cmake`, `gcc`, `make`, `nproc`, `rsync`, `zip`, `patch` and `curl`) before it creates the build directory or contacts the network, as `build-gki-6.6.sh` already did. A missing tool now fails in seconds with `required command is missing: <tool>` instead of after the kernel source sync.

@@ -802,5 +802,51 @@ class Android15PreflightTests(unittest.TestCase):
             self.assertIn('required command is missing: rsync', result.stderr)
 
 
+class Android12PreflightTests(unittest.TestCase):
+    """5.10 host tools needed later in the build are required before the build directory exists."""
+
+    TOOLS = ('awk', 'base64', 'chmod', 'cmake', 'cmp', 'cp', 'curl', 'date', 'df', 'find', 'findmnt',
+             'flock', 'gcc', 'git', 'grep', 'head', 'install', 'ln', 'make', 'mkdir', 'mktemp', 'mv',
+             'nproc', 'patch', 'python3', 'realpath', 'rm', 'rsync', 'sed', 'sha256sum', 'sort', 'stat',
+             'tail', 'tee', 'timeout', 'touch', 'zip')
+
+    def run_main(self, missing):
+        text = (ROOT / 'build-gki-5.10.sh').read_text()
+        defined = re.findall(r'^([a-z_][a-z0-9_]*)\(\) [{(]$', text, re.M)
+        stubs = ''.join(f'{name}() {{ :; }}\n' for name in defined
+                        if name not in ('die', 'require_command', 'main', 'prepare_build_dir'))
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            ccache = root / 'ccache'
+            ccache.mkdir(mode=0o700)
+            tools = {name: 'exit 0\n' for name in self.TOOLS if name != missing}
+            tools['git'] = f'echo {ROOT}\n'
+            env = clean_env(root, tool_dir(root, ('bash',), tools))
+            script = ('set -Eeo pipefail\n' + function(text, 'die') + function(text, 'require_command')
+                      + stubs + 'prepare_build_dir() { echo BUILD-DIR-REACHED; exit 0; }\n'
+                      + function(text, 'main') + 'main\n')
+            variables = dict(SOURCE_ONLY='0', GKI_CCACHE_DIR=str(ccache), GKI_CCACHE_EXPECT_EMPTY='true',
+                             FEATURE_SET='FULL', LTO_MODE='full', WORKSPACE=str(ROOT))
+            variables.update({name: str(root / name) for name in (
+                'OUTPUT_ZIP', 'OUTPUT_PROVENANCE', 'CACHE_CORRECTNESS_OUTPUT', 'CCACHE_EVIDENCE_OUTPUT',
+                'RUNTIME_VALIDATION_TEMPLATE', 'PSTORE_AUDIT_TEMPLATE', 'BBG_SOURCE_CONTRACT',
+                'BBG_RUNTIME_TEMPLATE')})
+            return subprocess.run(['bash', '-c', script], env=dict(env, **variables),
+                                  capture_output=True, text=True, timeout=30)
+
+    def test_complete_host_reaches_the_build_directory(self):
+        result = self.run_main(None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'BUILD-DIR-REACHED')
+
+    def test_missing_late_tools_fail_before_the_build_directory(self):
+        for tool in ('cmake', 'gcc', 'make', 'nproc', 'rsync', 'zip', 'patch', 'curl'):
+            with self.subTest(tool=tool):
+                result = self.run_main(tool)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f'required command is missing: {tool}', result.stderr)
+                self.assertNotIn('BUILD-DIR-REACHED', result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

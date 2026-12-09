@@ -2994,6 +2994,9 @@ main() {
     die "compiler cache initial-state contract is missing"
   [[ "$FEATURE_SET" == "FULL" ]] || die "feature set must remain FULL"
   [[ "$LTO_MODE" == "full" ]] || die "LTO mode must be full"
+  for tool in awk base64 chmod cmake cmp cp curl date df find findmnt flock gcc git grep head install ln make mkdir mktemp mv nproc patch python3 realpath rm rsync sed sha256sum sort stat tail tee timeout touch zip; do
+    require_command "$tool"
+  done
   preflight_host_compilers
   verify_file_sha256 "$BTF_KABI_PATCH" \
     "f07f7b0c3656d70fb82ac1c548d7ac37a2f641b3afc4e2e28713d946fa740776"
