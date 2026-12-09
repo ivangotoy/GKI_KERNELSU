@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests import nomount_fixture
 from tools import nomount_contract as tool
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -14,7 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 class PublicNoMountCacheTests(unittest.TestCase):
     def test_explicit_fetch_verifies_exact_bytes_and_never_replaces_corruption(self):
-        artifact = pathlib.Path(os.environ['GKI_TEST_NOMOUNT_ASSET'])
+        artifact = nomount_fixture.required_asset(
+            'GKI_TEST_NOMOUNT_ASSET', tool.load_contract(ROOT / '.github/config/nomount.json'))
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, GKI_NOMOUNT_CACHE_DIR=directory):
             root = pathlib.Path(directory)
             contract = tool.load_contract(ROOT / '.github/config/nomount.json')
@@ -77,6 +79,26 @@ class PublicNoMountCacheTests(unittest.TestCase):
             result = subprocess.run(['python3', '-c', code], cwd=ROOT, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(list(root.iterdir()), [])
+
+
+class TestArtifactGuidanceTests(unittest.TestCase):
+    """A missing test artifact names the exact upstream file instead of a bare variable."""
+
+    def test_missing_artifacts_name_the_file_and_its_source(self):
+        pair = tool.load_contract(ROOT / '.github/config/nomount.json')
+        name = pathlib.PurePosixPath(pair['module_asset_path']).name
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as empty:
+            for value in (None, empty):
+                with self.subTest(directory=value), mock.patch.dict(os.environ):
+                    os.environ.pop('GKI_TEST_NOMOUNT_ASSET_DIR', None)
+                    if value is not None:
+                        os.environ['GKI_TEST_NOMOUNT_ASSET_DIR'] = value
+                    with self.assertRaises(Exception) as caught:
+                        nomount_fixture.module_asset(pair)
+                    message = str(caught.exception)
+                    for part in ('GKI_TEST_NOMOUNT_ASSET_DIR', name, pair['module_asset_url'],
+                                 pair['module_asset_sha256'], 'BUILDING.md'):
+                        self.assertIn(part, message)
 
 
 if __name__ == '__main__':

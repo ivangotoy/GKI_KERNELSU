@@ -7,6 +7,7 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 ### Changed
 - `build-gki-5.10.sh`, `build-gki-6.6.sh`, `tools/run-gki-5.10-sandbox.sh` and `tools/run-gki-6.6-sandbox.sh` accept `--help` (or `-h`), which prints the usage and exits 0. Any other unknown argument now prints the usage to stderr and exits 2 before any check, download or build step; previously it was ignored and a full build started. `--source-only NEW_DISK_DIRECTORY` and running without arguments are unchanged.
 - `build-gki-5.10.sh` checks every host command its full build runs (including `cmake`, `gcc`, `make`, `nproc`, `rsync`, `zip`, `patch` and `curl`) before it creates the build directory or contacts the network, as `build-gki-6.6.sh` already did. A missing tool now fails in seconds with `required command is missing: <tool>` instead of after the kernel source sync.
+- A missing NoMount test artifact now fails with a message naming the variable to set, the exact ZIP file, its upstream URL, size and SHA-256, instead of a bare `KeyError` for `GKI_TEST_NOMOUNT_ASSET` or `GKI_TEST_NOMOUNT_ASSET_DIR`. The tests still fail rather than skip.
 
 ### Documentation
 - BUILDING.md lists the host requirements both builders enforce (commands, the pinned 5.10 host compiler, storage, free space, network) and documents every environment variable the builders and sandbox launchers read.

@@ -185,12 +185,25 @@ def nomount_observation(module, head=None):
             observation.doCleanups()
 
 
+def required_asset(variable, pair, directory=False):
+    """Explicitly supplied test artifact; a missing one names the exact upstream file."""
+    import os
+    name = pathlib.PurePosixPath(pair['module_asset_path']).name
+    value = os.environ.get(variable)
+    path = (pathlib.Path(value) / name if directory else pathlib.Path(value)) if value else None
+    if path is None or not path.is_file():
+        holder = 'a directory holding' if directory else 'the path of'
+        raise RuntimeError(
+            f'NoMount test artifact {name} is unavailable: set {variable} to {holder} '
+            f'the upstream ZIP {pair["module_asset_url"]} ({pair["module_asset_size"]} bytes, '
+            f'SHA-256 {pair["module_asset_sha256"]}); see BUILDING.md, Running the tests')
+    return path
+
+
 def module_asset(pair):
     """Verify an explicitly supplied upstream test artifact, including historical pairs."""
-    import os
-    directory = pathlib.Path(os.environ['GKI_TEST_NOMOUNT_ASSET_DIR'])
-    path = directory / pathlib.PurePosixPath(pair['module_asset_path']).name
     refresh.contract.validate_contract(pair)
+    path = required_asset('GKI_TEST_NOMOUNT_ASSET_DIR', pair, directory=True)
     refresh.contract.verify_module_asset(pair, path)
     return path
 
