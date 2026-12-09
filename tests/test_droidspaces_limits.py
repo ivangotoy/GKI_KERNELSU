@@ -12,7 +12,7 @@ from tests import _disk_scratch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
-    "limits_inventory_fixture", ROOT / "tests/test-compiled-config-inventory.py"
+    "limits_inventory_fixture", ROOT / "tests/test_compiled_config_inventory.py"
 )
 fixture = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(fixture)

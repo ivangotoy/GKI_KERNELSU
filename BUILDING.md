@@ -94,11 +94,10 @@ The tests run offline with Python 3, bash, git and the usual command-line tools.
 
 Scratch: `TMPDIR` must be an absolute, existing or creatable directory owned by you, without group or other write permission, on disk-backed storage, and not under `/tmp` or `/dev` (`tests/_disk_scratch.py`). `TMP`, `TEMP`, `GKI_TEST_DISK_ROOT`, `GKI_TEST_TMPDIR` and `PYTHONPYCACHEPREFIX` default to `TMPDIR` (the cache prefix to `$TMPDIR/pycache`); when set, they must meet the same rules.
 
-Run the three parts from the repository root:
+Run the unit tests and the host validator from the repository root:
 
 ```sh
 python3 -m unittest discover -s tests
-python3 tests/test-compiled-config-inventory.py
 bash tests/validate-host-build.sh
 ```
 
