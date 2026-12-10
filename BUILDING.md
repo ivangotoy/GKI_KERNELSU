@@ -31,7 +31,7 @@ Both builders run on Linux. They check the command and compiler requirements bel
 - 6.6 host commands: `awk`, `base64`, `chmod`, `cmp`, `cp`, `curl`, `df`, `findmnt`, `flock`, `git`, `grep`, `install`, `ln`, `mkdir`, `mv`, `openssl`, `patch`, `perl`, `python3`, `realpath`, `rm`, `rsync`, `sed`, `sha256sum`, `stat`, `timeout` and `unzip`.
 - 6.6 free space: at least 120 GiB free on the file systems holding `HOME`, the repository and the Bazel cache. The repository worktree must be clean, including untracked files that are not ignored.
 - Sandbox launchers: `bwrap` (bubblewrap) and `findmnt`; the 6.6 launcher also needs `git`, `install`, `python3`, `realpath` and `sha256sum`.
-- Network: the builders fetch every pinned source and compare the pinned components with their live upstream references before the build, after compiling and before packaging. If an upstream has moved in a way the reviewed contracts do not accept, the build stops instead of using an unreviewed source.
+- Network: the builders fetch every pinned source and compare the pinned components with their live upstream references before the build, after compiling and before packaging. If an upstream has moved in a way the reviewed contracts do not accept, the build stops instead of using an unreviewed source. The sandbox launchers unshare every namespace except the network (`bwrap --unshare-all --share-net`), so code running inside them, including pinned upstream setup scripts and the kernel build, can reach services on the host loopback interface and the local network.
 
 ## Environment variables
 
@@ -48,7 +48,7 @@ Both builders run on Linux. They check the command and compiler requirements bel
 | `GKI_OUTPUT_DIR` | 6.6 builder | Output directory; defaults to the repository root. 5.10 always writes to the repository root. |
 | `GKI_CCACHE_DIR`, `GKI_CCACHE_EXPECT_EMPTY` | 5.10 builder, 5.10 launcher | Required compiler cache and its expected initial state; see below. |
 | `GKI_NOMOUNT_CACHE_DIR` | builders, launchers, `tools/nomount_contract.py` | Verified NoMount module cache; see below. |
-| `GKI_CACHE_REFERENCE_SNAPSHOT` | builders, launchers | Optional earlier `*.cache-correctness.json`. The build compares its own cache-correctness snapshot with it and writes `*.cache-correctness.comparison.json`. Both are checked before the build starts: the reference must be a regular file, and the 5.10 build refuses an existing comparison file. |
+| `GKI_CACHE_REFERENCE_SNAPSHOT` | builders, launchers | Optional earlier `*.cache-correctness.json`. The build compares its own cache-correctness snapshot with it and writes `*.cache-correctness.comparison.json`. Both are checked before the build starts: the reference must be a regular file (6.6 also rejects a symlink), and the 5.10 build refuses an existing comparison file. |
 | `GKI_PATCH_REJECTS_DIR` | builders | Optional directory. When a build fails, its `*.rej` patch rejects are copied there before the build directory is removed. |
 | `GKI_PATCH_REJECTS_ROOT` | launchers | Optional empty host directory, bound into the sandbox as `GKI_PATCH_REJECTS_DIR`. |
 | `GKI_GITHUB_TOKEN_FILE` | `tools/nomount_refresh.py`, launchers | Optional owned regular file, readable only by its owner, with a GitHub token for the public NoMount API lookups. The launchers bind only this file into the sandbox. |
@@ -84,6 +84,8 @@ The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/gki/nomount`; `GKI_NOMOUN
 Upstream URL: https://nightly.link/maxsteeel/nomount/actions/runs/41786594965/NoMount-v2.2.0-dev-ab8c057-640.zip
 
 Size: `491972` bytes. SHA-256: `4f45b9dafc3fdd53741aa1c0b04428225153c92c0fad75bb184c79171d708c71`.
+
+The URL serves a GitHub Actions artifact through nightly.link and may stop serving it. The ZIP is identified by its file name, size and SHA-256, so an identical copy from any source can be placed in the cache under that file name: `fetch` then verifies it instead of downloading.
 Source commit: `ab8c05775122e1363e6cd7809f9ac8375da5092c`; kernel source tree: `49d57aa94105e74102686892b1c27950c2d0a2ca`.
 The contract's `module_asset_path` records the canonical source-layout locator; the public helper resolves its filename under the user cache. This source distribution and both kernel ZIPs exclude the module ZIP and `lkmloader`. Only the pinned NoMount kernel source is integrated into the kernel.
 
@@ -112,9 +114,11 @@ Optional inputs; the tests that need them skip without them:
 
 - `NOMOUNT_REWRITE_MODULE`, `NOMOUNT_REWRITE_49BE79A_MODULE`, `NOMOUNT_REWRITE_E5FE8A7_MODULE`: the NoMount v2.1.1 ZIPs for commits 2ef0b15, 49be79a and e5fe8a7 (`tests/test_nomount_source_rewrite.py`, `tests/test_nomount_transport.py`).
 - `GKI_RUN830_ASSET`: the ZIP named by `nomount.new.module_asset_path` in `tests/fixtures/android15-run830-source.json.gz` (`tests/test_android15_run830_integration.py`).
-- `GKI_BAKASU_AUDIT_REPOSITORY`: an upstream BakaSU audit repository for the retained-objects test in `tests/test_android15_bakasu_expanded.py`.
+- `GKI_BAKASU_AUDIT_REPOSITORY`: a BakaSU Git directory (used as `git --git-dir`, for example a `git clone --mirror`) for the retained-objects test in `tests/test_android15_bakasu_expanded.py`. It must hold the old and new BakaSU commits of that test's fixtures, with `refs/audit/live` pointing at the new commit (the ref `tools/refresh_source_contract.py` writes when it fetches). The test module also needs `GKI_TEST_NOMOUNT_ASSET_DIR`.
 
 Other optional inputs:
 
 - `GKI_PRIVACY_TERMS_FILE`: an optional private list of extra terms (one per line) that `tests/validate-host-build.sh` rejects in the tree, in addition to its built-in private-path and address checks. The file must be an absolute path to a regular file owned by you with no group or other permissions.
+- `GKI_CURRENT_PAIR_OBJECTS`: a JSON object mapping `common`, `BakaSU` and `susfs4ksu` to Git repositories (used as `git -C`) that hold the fixture commits. `tests/test_susfs_current_pair.py` then reads every input from those repositories and checks it against the captured fixture; unset, it uses the fixture alone.
+- `GKI_FUSE_BPF_EXACT_SOURCE_ARCHIVE`: a `.tar.gz` of the reviewed kernel source with the SHA-256 `FUSE_BPF_REVIEW_SOURCE_ARCHIVE_SHA256` in `tests/test_wild_upstream_contract.py`. The test then applies the FUSE-BPF backport to it with `patch --fuzz=0`; unset, it reads the patch's own post-image.
 - `GKI_TEST_SOURCE_REVIEW_FILE`, `GKI_TEST_SOURCE_REVIEW_SHA256`: a hash-bound original refresh review, read by `tests/test_bakasu_root_core.py` only when a refresh controller reruns it on a rebound plan that has no source transition. Ordinary runs leave them unset.

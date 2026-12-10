@@ -14,6 +14,7 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 
 ### Documentation
 
+- BUILDING.md says the sandbox launchers share the host network, that an identical NoMount ZIP can be placed in the cache when its nightly.link URL no longer serves it, what `GKI_BAKASU_AUDIT_REPOSITORY` must hold (including `refs/audit/live`), and documents the optional `GKI_CURRENT_PAIR_OBJECTS` and `GKI_FUSE_BPF_EXACT_SOURCE_ARCHIVE` test inputs.
 - `THIRD_PARTY_NOTICES.md` names what the builds use: BakaSU instead of KernelSU-Next, NoMount v2.2.0 instead of v2.1.0, new ZyC Clang 17 and 18 rows, the WildKernels AnyKernel3 fork the build fetches, the ZyC 18 overlay at the `clang-r510928` path, and the two pershoot SUSFS patches as historical test fixtures rather than applied patches.
 - BUILDING.md lists the host requirements both builders enforce (commands, the pinned 5.10 host compiler, storage, free space, network) and documents every environment variable the builders and sandbox launchers read.
 - BUILDING.md has a Running the tests section: the commands, the scratch-directory rules, and every artifact and optional variable the tests read (including `GKI_TEST_NOMOUNT_ASSET_DIR`, which most refresh lifecycle tests need).
