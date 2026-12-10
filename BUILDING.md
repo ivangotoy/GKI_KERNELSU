@@ -39,6 +39,7 @@ Both builders run on Linux. They check the storage, command and compiler require
 |---|---|---|
 | `HOME`, `XDG_CACHE_HOME` | all | Base of the default cache, build, lock and sandbox locations (`${XDG_CACHE_HOME:-$HOME/.cache}/gki/...`). |
 | `GITHUB_WORKSPACE` | all | Repository root; defaults to the current directory, which must be the exact repository root. |
+| `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` | launchers, 5.10 builder | Optional run identity: part of the default sandbox directory name, passed into the sandbox, and recorded by a 5.10 calibration run. The launchers default them to `0` and `1`. |
 | `GKI_BUILD_ROOT` | builders | Build directory. It must not exist yet and must keep the canonical build basename. |
 | `GKI_KERNEL_CACHE_DIR` | builders, launchers | Existing kernel source cache. |
 | `GKI_TOOLCHAIN_CACHE_DIR` | builders, launchers | ZyC Clang cache (5.10: archive download cache; 6.6: extracted toolchain). |
@@ -53,7 +54,7 @@ Both builders run on Linux. They check the storage, command and compiler require
 | `GKI_GITHUB_TOKEN_FILE` | `tools/nomount_refresh.py`, launchers | Optional owned regular file, readable only by its owner, with a GitHub token for the public NoMount API lookups. The launchers bind only this file into the sandbox. |
 | `GKI_SANDBOX_ROOT` | launchers | Sandbox directory. It must not exist and is removed when the launcher exits. |
 | `GKI_BUILD_OUTPUT_DIR` | 6.6 launcher | Host output directory, bound into the sandbox as `GKI_OUTPUT_DIR`; defaults to `<sandbox root>-output`. The 5.10 launcher writes to the repository root. |
-| `GKI_CALIBRATION_RESULT_FILE`, `GKI_REFRESH_PLAN_FILE`, `GKI_REFRESH_PLAN_SHA256` | builders, launchers | Component-refresh calibration only: a new result path, the reviewed refresh plan and its SHA-256. Ordinary builds must leave them unset. |
+| `GKI_CALIBRATION_RESULT_FILE`, `GKI_REFRESH_PLAN_FILE`, `GKI_REFRESH_PLAN_SHA256` | builders, launchers | Component-refresh review only: a new calibration result path, the reviewed refresh plan and its SHA-256. A 6.6 `--source-only` run also checks its sources against `GKI_REFRESH_PLAN_FILE` when set. Ordinary builds must leave them unset. |
 | `GKI_DISK_ATTESTATION_FILE` | 6.6 builder | Set only by the 6.6 launcher inside its sandbox. |
 
 ## 5.10 compiler cache setup
@@ -112,5 +113,8 @@ Optional inputs; the tests that need them skip without them:
 - `NOMOUNT_REWRITE_MODULE`, `NOMOUNT_REWRITE_49BE79A_MODULE`, `NOMOUNT_REWRITE_E5FE8A7_MODULE`: the NoMount v2.1.1 ZIPs for commits 2ef0b15, 49be79a and e5fe8a7 (`tests/test_nomount_source_rewrite.py`, `tests/test_nomount_transport.py`).
 - `GKI_RUN830_ASSET`: the ZIP named by `nomount.new.module_asset_path` in `tests/fixtures/android15-run830-source.json.gz` (`tests/test_android15_run830_integration.py`).
 - `GKI_BAKASU_AUDIT_REPOSITORY`: an upstream BakaSU audit repository for the retained-objects test in `tests/test_android15_bakasu_expanded.py`.
-- `GKI_TEST_SOURCE_REVIEW_FILE`, `GKI_TEST_SOURCE_REVIEW_SHA256`: a hash-bound original refresh review, read by `tests/test_bakasu_root_core.py` only when a refresh controller reruns it on a rebound plan that has no source transition. Ordinary runs leave them unset.
+
+Other optional inputs:
+
 - `GKI_PRIVACY_TERMS_FILE`: an optional private list of extra terms (one per line) that `tests/validate-host-build.sh` rejects in the tree, in addition to its built-in private-path and address checks. The file must be an absolute path to a regular file owned by you with no group or other permissions.
+- `GKI_TEST_SOURCE_REVIEW_FILE`, `GKI_TEST_SOURCE_REVIEW_SHA256`: a hash-bound original refresh review, read by `tests/test_bakasu_root_core.py` only when a refresh controller reruns it on a rebound plan that has no source transition. Ordinary runs leave them unset.
