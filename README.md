@@ -72,7 +72,7 @@ GKI_SANDBOX_ROOT=<same directory> GKI_BUILD_OUTPUT_DIR=<directory> bash tools/ru
 | Variable | Kernel | Meaning |
 |---|---|---|
 | `GKI_SANDBOX_ROOT` | both | Required. Sandbox root kept from `prepare` to `compile`; must not exist before `prepare`. |
-| `GKI_BUILD_OUTPUT_DIR` | both | Required. Where the ZIP and its provenance are written. |
+| `GKI_BUILD_OUTPUT_DIR` | both | Required. Where the ZIP and its provenance are written; an existing ZIP or provenance of the same name stops the build. |
 | `GKI_KERNEL_CACHE_A12` | 5.10 | Kernel source cache (a directory with `common/Makefile`). |
 | `GKI_CCACHE_DIR` | 5.10 | ccache directory. |
 | `GKI_KERNEL_CACHE` | 6.6 | Kernel source cache (a repo checkout with `.repo`). |
@@ -82,7 +82,7 @@ An unset optional variable uses the runner's default path set at the top of the 
 
 ## Tests
 
-`python3 tests/test_pipeline.py` runs the offline tests; it needs `git` and a C compiler (`cc`). The sandbox network tests need `bwrap`, `pasta` and the runner's toolchain caches and are skipped elsewhere. Test scratch directories go to `$TMPDIR`, else `~/.cache`.
+`python3 tests/test_pipeline.py` runs the offline tests; it needs `git`, `patch`, `tar` and a C compiler (`cc`). The sandbox network tests need `bwrap`, `pasta` and the runner's toolchain caches and are skipped elsewhere. Test scratch directories go to `$TMPDIR`, else `~/.cache`.
 
 ## License
 

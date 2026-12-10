@@ -494,6 +494,7 @@ freshness() {
 for tool in awk base64 chmod cmp cp curl df findmnt flock git grep install ln mkdir mv openssl patch perl python3 realpath rm sed sha256sum stat timeout unzip; do
   require_command "$tool"
 done
+[[ ! -e "$OUTPUT_ZIP" && ! -e "$OUTPUT_PROVENANCE" ]] || { echo "ERROR: refusing to overwrite existing output" >&2; exit 1; }
 if [[ "$PHASE" == compile ]]; then
   [[ -f "$BUILD_ROOT/state.env" && ! -L "$BUILD_ROOT/state.env" ]] || { echo "ERROR: build root is not prepared: $BUILD_ROOT" >&2; exit 1; }
   BUILD_OWNED=1
@@ -531,7 +532,6 @@ require_disk_backed "$BUILD_ROOT"
 export TMPDIR="$BUILD_ROOT/tmp"
 freshness pre_build
 
-rm -f -- "$OUTPUT_ZIP" "$OUTPUT_PROVENANCE"
 REPO_LAUNCHER="$BUILD_ROOT/bin/repo"
 download_repo_launcher
 export PATH="$BUILD_ROOT/bin:$PATH"
@@ -874,6 +874,7 @@ python3 "$REPO_ROOT/tools/provenance.py" image --family "$FAMILY" --artifact "$A
 chmod 0644 "$ANYKERNEL_DIR/gki-provenance.json"
 # Written next to the output and renamed only when complete: a failed write never leaves a final-named ZIP.
 export OUTPUT_ZIP_PARTIAL="$OUTPUT_ZIP.partial"
+[[ ! -e "$OUTPUT_ZIP" ]] || { echo "ERROR: refusing to overwrite existing output: $OUTPUT_ZIP" >&2; exit 1; }
 if ! python3 - "$ANYKERNEL_DIR" <<'PY'
 import binascii, os, pathlib, struct, time, zlib
 

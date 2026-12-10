@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -1240,13 +1241,15 @@ class StateFileTests(Scratch):
 class ZipOutputTests(Scratch):
     """A ZIP write that fails part way must not leave a file under the final output name."""
 
-    def write_6_6(self, escape):
+    def write_6_6(self, escape, existing=None):
         lines = (ROOT / "build-gki-6.6.sh").read_text().splitlines()
         start = next(i for i, line in enumerate(lines) if line.startswith("export OUTPUT_ZIP"))
         end = next(i for i in range(start, len(lines)) if lines[i] == 'cd "$REPO_ROOT"')
         root, out = self.tmp / "ak3", self.tmp / "out"
         (root / "tools").mkdir(parents=True)
         out.mkdir()
+        if existing is not None:
+            (out / "gki-a15-6.6.1.zip").write_bytes(existing)
         for name, data in (("Image", b"kernel" * 4096), ("anykernel.sh", b"#!/bin/sh\n"), ("tools/ak3-core.sh", b"x\n")):
             (root / name).write_bytes(data)
         if escape:
@@ -1271,6 +1274,13 @@ class ZipOutputTests(Scratch):
             self.assertIsNone(archive.testzip())
             self.assertEqual(archive.namelist(), ["Image", "anykernel.sh", "tools/ak3-core.sh"])
             self.assertEqual(archive.read("Image"), b"kernel" * 4096)
+
+    def test_6_6_writer_refuses_an_existing_zip(self):
+        result, out = self.write_6_6(escape=False, existing=b"earlier")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, f"ERROR: refusing to overwrite existing output: {out / 'gki-a15-6.6.1.zip'}\n")
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["gki-a15-6.6.1.zip"])
+        self.assertEqual((out / "gki-a15-6.6.1.zip").read_bytes(), b"earlier")
 
 
     def package_5_10(self, cross_mount_fails):
@@ -1347,6 +1357,45 @@ class ZipOutputTests(Scratch):
         with mock.patch.object(sys, "argv", argv), self.assertRaises(FileExistsError):
             provenance.main()
         self.assertEqual(sorted(p.name for p in out.iterdir()), ["gki-a15-6.6.1.provenance.json"])
+
+
+class ExistingOutputTests(Scratch):
+    """build-gki-6.6.sh stops before any work when its ZIP or record is already in the output directory."""
+
+    def run_6_6(self, phase, names):
+        artifact = "gki-a15-" + json.loads((ROOT / "upstreams.json").read_text())["families"]["android15-6.6"]["kernel_version"]
+        run = pathlib.Path(tempfile.mkdtemp(dir=self.tmp))
+        out, bin_dir, marker = run / "out", run / "bin", run / "findmnt-called"
+        out.mkdir()
+        for suffix in names:
+            (out / f"{artifact}{suffix}").write_text(f"earlier {suffix}\n")
+        script = (ROOT / "build-gki-6.6.sh").read_text()
+        tools = re.search(r"^for tool in (.*); do$", script, re.M).group(1).split()
+        for tool in tools:
+            if shutil.which(tool) is None:
+                stub(bin_dir, tool, "exit 0\n")
+        stub(bin_dir, "findmnt", f"touch '{marker}'\n")
+        result = subprocess.run(["bash", str(ROOT / "build-gki-6.6.sh"), phase], capture_output=True, text=True,
+                                timeout=60, cwd=run, env={**os.environ, "GITHUB_WORKSPACE": str(ROOT), "GKI_OUTPUT_DIR": str(out),
+                                                   "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+        files = {p.name: p.read_text() for p in out.iterdir()}
+        return result, marker.exists(), files, {f"{artifact}{suffix}": f"earlier {suffix}\n" for suffix in names}
+
+    def test_existing_output_stops_both_phases_untouched(self):
+        for phase in ("prepare", "compile"):
+            for names in ((".zip",), (".provenance.json",), (".zip", ".provenance.json")):
+                with self.subTest(phase=phase, names=names):
+                    result, walked_on, files, seeded = self.run_6_6(phase, names)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stderr, "ERROR: refusing to overwrite existing output\n")
+                    self.assertFalse(walked_on)
+                    self.assertEqual(files, seeded)
+
+    def test_empty_output_directory_is_not_refused(self):
+        result, _, files, _ = self.run_6_6("prepare", ())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("refusing to overwrite", result.stderr)
+        self.assertEqual(files, {})
 
 
 class ManifestSyncTests(Scratch):
@@ -1461,6 +1510,18 @@ out.append("uid %d gid %d" % (os.getuid(), os.getgid()))
 out.append(" ".join(line.split()[0] + line.split()[1].lstrip("0") for line in open("/proc/self/status")
                     if line.startswith(("CapPrm", "CapEff", "CapBnd", "CapAmb"))))
 open("/review/build-output/probe.txt", "w").write("\\n".join(out) + "\\n")
+inbound = socket.socket()
+inbound.bind(("0.0.0.0", int(sys.argv[3])))
+inbound.listen(4)
+inbound.settimeout(0.1)
+end = time.monotonic() + 2.5
+while time.monotonic() < end:
+    try:
+        conn, _ = inbound.accept()
+    except OSError:
+        continue
+    conn.sendall(sys.argv[2].encode())
+    conn.close()
 """
 
 
@@ -1472,9 +1533,20 @@ class SandboxNetworkTests(Scratch):
     """Third-party build code in either sandbox reaches the network but not the host's loopback services
     or abstract unix sockets (adb, redis, container control sockets on the build host)."""
 
+    def bound_below_ephemeral(self, address):
+        """pasta forwards only non-ephemeral ports by default, so a probe port must lie below the ephemeral range."""
+        low = int(pathlib.Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
+        for port in range(low - 1, 1023, -1):
+            sock = socket.socket()
+            try:
+                sock.bind((address, port))
+                return sock
+            except OSError:
+                sock.close()
+        self.fail("no free port below the ephemeral range")
+
     def test_the_build_sandbox_cannot_reach_host_loopback_or_abstract_sockets(self):
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
+        listener = self.bound_below_ephemeral("127.0.0.1")
         listener.listen(4)
         self.addCleanup(listener.close)
         name = f"gki-sandbox-probe-{os.getpid()}"
@@ -1485,8 +1557,11 @@ class SandboxNetworkTests(Scratch):
         workspace = self.tmp / "ws"
         workspace.mkdir()
         (workspace / "probe.py").write_text(PROBE)
+        probe_port = self.bound_below_ephemeral("0.0.0.0")
+        inbound = probe_port.getsockname()[1]
+        probe_port.close()
         for script in ("build-gki.sh", "build-gki-6.6.sh"):
-            (workspace / script).write_text(f'python3 probe.py {listener.getsockname()[1]} {name}\n')
+            (workspace / script).write_text(f'python3 probe.py {listener.getsockname()[1]} {name} {inbound}\n')
         for wrapper in ("tools/run-gki-sandbox.sh", "tools/run-gki-6.6-sandbox.sh"):
             with self.subTest(wrapper=wrapper):
                 tag = wrapper.split("/")[1]
@@ -1496,15 +1571,29 @@ class SandboxNetworkTests(Scratch):
                 (root / "trust").mkdir()
                 (root / "trust/disk-attestation").write_text("gki-sandbox-disk-v1\n")
                 (self.tmp / "kc").mkdir(exist_ok=True)
-                result = subprocess.run(["bash", str(ROOT / wrapper), "compile"], cwd=workspace, capture_output=True,
-                                        text=True, env={
-                                            "PATH": "/usr/bin:/bin", "HOME": str(self.tmp),
-                                            "GKI_SANDBOX_ROOT": str(root), "GKI_BUILD_OUTPUT_DIR": str(out),
-                                            "GKI_CCACHE_DIR": str(self.tmp / "ccache"),
-                                            "GKI_BAZEL_CACHE": str(self.tmp / "bazel"),
-                                            "GKI_KERNEL_CACHE_A12": str(self.tmp / "kc"),
-                                            "GKI_KERNEL_CACHE": str(self.tmp / "kc")})
-                self.assertEqual(result.returncode, 0, result.stderr)
+                log = self.tmp / f"{tag}.log"
+                reached = False
+                with log.open("w") as stream, subprocess.Popen(
+                        ["bash", str(ROOT / wrapper), "compile"], cwd=workspace, stdout=stream, stderr=stream, env={
+                            "PATH": "/usr/bin:/bin", "HOME": str(self.tmp),
+                            "GKI_SANDBOX_ROOT": str(root), "GKI_BUILD_OUTPUT_DIR": str(out),
+                            "GKI_CCACHE_DIR": str(self.tmp / "ccache"),
+                            "GKI_BAZEL_CACHE": str(self.tmp / "bazel"),
+                            "GKI_KERNEL_CACHE_A12": str(self.tmp / "kc"),
+                            "GKI_KERNEL_CACHE": str(self.tmp / "kc")}) as proc:
+                    deadline = time.monotonic() + 60
+                    while proc.poll() is None and time.monotonic() < deadline:
+                        try:
+                            with socket.create_connection(("127.0.0.1", inbound), timeout=0.2) as conn:
+                                reached = reached or conn.recv(64) == name.encode()
+                        except OSError:
+                            pass
+                        time.sleep(0.1)
+                    if proc.poll() is None:
+                        proc.kill()
+                    returncode = proc.wait()
+                self.assertEqual(returncode, 0, log.read_text())
+                self.assertFalse(reached, "a listener inside the sandbox was reachable from the host")
                 self.assertEqual((out / "probe.txt").read_text().split("\n")[:5],
                                  ["loopback blocked", "gateway blocked", "abstract blocked",
                                   f"uid {os.getuid()} gid {os.getgid()}", "CapPrm: CapEff: CapBnd: CapAmb:"])
