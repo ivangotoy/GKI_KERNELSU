@@ -51,6 +51,15 @@ class EntryArgumentTests(unittest.TestCase):
                 self.assertTrue(result.stderr.startswith('Usage: '), result.stderr)
                 self.assertEqual(result.stdout, '')
 
+    def test_no_arguments_keep_the_normal_startup_path(self):
+        for script in BUILDERS + LAUNCHERS:
+            with self.subTest(script=script):
+                result = self.run_entry(script)
+                # Without the host prerequisites the normal path stops at its first check.
+                self.assertNotIn(result.returncode, (0, 2), result.stderr)
+                self.assertNotIn('Usage:', result.stdout + result.stderr)
+                self.assertNotIn(': 1: unbound variable', result.stderr)
+
     def test_source_only_still_requires_its_directory(self):
         for script in BUILDERS:
             for arguments in (('--source-only',), ('--source-only', 'a', 'b')):
