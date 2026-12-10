@@ -951,9 +951,14 @@ sys.exit(18 if mode == "interrupted" else 0)
             "expected_compiled_config_sha256": "1" * 64,
             "observed_normal_image_sha256": "2" * 64,
             "source": "forgejo-refresh-run-123456-commit-" + "a" * 40,
+            "build_epoch": 1788582000,
+            "status": "frozen",
         }
+        self.assert_valid_calibration(dict(valid))
         for mutate in (
             lambda calibration: calibration.update(unexpected="value"),
+            lambda calibration: calibration.pop("status"),
+            lambda calibration: calibration.pop("build_epoch"),
         ):
             calibration = dict(valid)
             mutate(calibration)

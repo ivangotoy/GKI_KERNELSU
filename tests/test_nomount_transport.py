@@ -223,10 +223,12 @@ class TransportTests(unittest.TestCase):
         self.credential()
         for error in (self.error(code=401), urllib.error.URLError('synthetic_token_123')):
             self.open.side_effect = error
+            output = None
             try:
                 refresh.request_bytes(self.url)
             except contract.ContractError:
                 output = traceback.format_exc()
+            self.assertIsNotNone(output, error)
             self.assertNotIn('synthetic_token_123', output)
             self.assertNotIn('secret-canary', output)
 

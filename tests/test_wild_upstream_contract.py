@@ -373,7 +373,7 @@ die() {{ printf 'ERROR: %s\\n' "$*" >&2; exit 1; }}
             self.assertNotIn(f"disable_config {symbol}", enforced)
 
         main = self.android12[
-            self.android12.index("main() {"):
+            self.android12.index("\nmain() {"):
             self.android12.index('\n}\n\nmain "$@"')
         ]
         self.assertLess(main.index("setup_droidspaces"), main.index("setup_ntsync"))
@@ -870,7 +870,7 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
 
     def test_host_fix_precedes_compile_and_target_toolchain_is_unchanged(self) -> None:
         main = self.build[
-            self.build.index("main() {"):self.build.index("\nmain \"$@\"")
+            self.build.index("\nmain() {"):self.build.index("\nmain \"$@\"")
         ]
         self.assertLess(main.index("apply_kernel_fixes"), main.index("prepare_legacy_build"))
         self.assertLess(main.index("prepare_legacy_build"), main.index("build_normal_kernel"))

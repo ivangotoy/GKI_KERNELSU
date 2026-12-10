@@ -625,12 +625,27 @@ class Run822ReadTests(unittest.TestCase):
                         adapter().integrate(root, *commits, source=source)
                 self.assertEqual(before, {p: p.read_bytes() for p in root.rglob('*') if p.is_file()})
         data = android12_fixture()
+        selected = [data['susfs_commit'], data['common_commit'], data['source']['identity']['commit']]
         with tempfile.TemporaryDirectory() as directory:
-            for index in (0, 1, 2):
-                commits = [data['susfs_commit'], data['common_commit'], data['source']['identity']['commit']]
-                commits[index] = 'f' * 40
-                root = pathlib.Path(directory)
-                # Identity tampering is rejected by the real read boundary.
-                with mock.patch.object(subprocess, 'check_output', return_value=b'0' * 40):
-                    with self.assertRaises(ValueError):
+            root = pathlib.Path(directory)
+            heads = dict(zip(('susfs4ksu', 'kernel/common', 'kernel/BakaSU'), selected))
+            # The SUSFS patch is read first and must match its (empty) committed bytes.
+            patch = root / 'susfs4ksu' / adapter().PATCH
+            patch.parent.mkdir(parents=True)
+            patch.write_bytes(b'')
+
+            def transport(command, **kwargs):
+                head = heads[str(pathlib.Path(command[2]).relative_to(root))].encode()
+                return head + b'\n' if command[3:] in (['rev-parse', 'HEAD'], ['rev-list', '--parents', '-n', '1', 'HEAD']) else b''
+
+            with mock.patch.object(subprocess, 'check_output', side_effect=transport):
+                # The untampered identities pass the read boundary and fail only later.
+                with self.assertRaises(Exception) as caught:
+                    adapter().integrate(root, *selected, source=data['source'])
+                self.assertNotRegex(str(caught.exception), 'lineage changed|pin changed')
+                for index, message in ((0, 'lineage changed'), (1, 'lineage changed'), (2, 'pin changed')):
+                    commits = list(selected)
+                    commits[index] = 'f' * 40
+                    # Identity tampering is rejected by the real read boundary.
+                    with self.subTest(index=index), self.assertRaisesRegex(ValueError, message):
                         adapter().integrate(root, *commits, source=data['source'])
