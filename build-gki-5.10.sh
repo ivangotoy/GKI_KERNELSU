@@ -3043,6 +3043,12 @@ main() {
     die "refusing to overwrite existing output: $BBG_SOURCE_CONTRACT"
   [[ ! -e "$BBG_RUNTIME_TEMPLATE" ]] ||
     die "refusing to overwrite existing output: $BBG_RUNTIME_TEMPLATE"
+  if [[ -n "${GKI_CACHE_REFERENCE_SNAPSHOT:-}" ]]; then
+    [[ -f "$GKI_CACHE_REFERENCE_SNAPSHOT" ]] ||
+      die "required file is missing: $GKI_CACHE_REFERENCE_SNAPSHOT"
+    [[ ! -e "${CACHE_CORRECTNESS_OUTPUT%.json}.comparison.json" ]] ||
+      die "refusing to overwrite existing output: ${CACHE_CORRECTNESS_OUTPUT%.json}.comparison.json"
+  fi
 
   assert_source_contract
   prepare_build_dir

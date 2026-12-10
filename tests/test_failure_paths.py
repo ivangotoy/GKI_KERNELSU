@@ -801,6 +801,32 @@ class Android15PreflightTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stdout)
             self.assertIn('required command is missing: rsync', result.stderr)
 
+    def test_missing_cache_reference_snapshot_fails_before_validation(self):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        start = text.index('\nfor tool in ')
+        end = text.index('python3 "$REPO_ROOT/tools/gki_6_6_contract.py" "${SOURCE_CONTRACT_ARGS[@]}" validate')
+        loop = re.search(r'\nfor tool in ([a-z0-9 ]+); do\n', text)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            stubs = {name: 'exit 0\n' for name in loop.group(1).split()}
+            stubs['python3'] = 'echo 1700000000\n'
+            stubs['git'] = 'exit 0\n'
+            env = clean_env(root, tool_dir(root, ('bash',), stubs))
+            files = {name: root / name for name in ('TARGET_CONFIG', 'PINNED_MANIFEST', 'NOMOUNT_CONTRACT',
+                                                    'NOMOUNT_CONTRACT_TOOL')}
+            for path in files.values():
+                path.write_text('{}')
+            variables = {name: str(path) for name, path in files.items()}
+            variables.update(REPO_ROOT=str(ROOT), SOURCE_ONLY='0',
+                             GKI_CACHE_REFERENCE_SNAPSHOT=str(root / 'absent.json'))
+            script = ('set -Eeuo pipefail\n' + function(text, 'require_command')
+                      + 'reject_git_credentials() { :; }\n' + text[start:end] + 'echo VALIDATION-REACHED\nfi\n')
+            result = subprocess.run(['bash', '-c', script], env=dict(env, **variables),
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn('cache reference snapshot is missing', result.stderr)
+            self.assertNotIn('VALIDATION-REACHED', result.stdout)
+
 
 class Android12PreflightTests(unittest.TestCase):
     """5.10 host tools needed later in the build are required before the build directory exists."""
@@ -810,7 +836,7 @@ class Android12PreflightTests(unittest.TestCase):
              'nproc', 'patch', 'python3', 'readlink', 'realpath', 'rm', 'rsync', 'sed', 'sha256sum',
              'sleep', 'sort', 'tail', 'tee', 'timeout', 'touch', 'zip')
 
-    def run_main(self, missing):
+    def run_main(self, missing, setup=None):
         text = (ROOT / 'build-gki-5.10.sh').read_text()
         defined = re.findall(r'^([a-z_][a-z0-9_]*)\(\) [{(]$', text, re.M)
         stubs = ''.join(f'{name}() {{ :; }}\n' for name in defined
@@ -831,6 +857,8 @@ class Android12PreflightTests(unittest.TestCase):
                 'OUTPUT_ZIP', 'OUTPUT_PROVENANCE', 'CACHE_CORRECTNESS_OUTPUT', 'CCACHE_EVIDENCE_OUTPUT',
                 'RUNTIME_VALIDATION_TEMPLATE', 'PSTORE_AUDIT_TEMPLATE', 'BBG_SOURCE_CONTRACT',
                 'BBG_RUNTIME_TEMPLATE')})
+            if setup:
+                variables.update(setup(root))
             return subprocess.run(['bash', '-c', script], env=dict(env, **variables),
                                   capture_output=True, text=True, timeout=30)
 
@@ -845,6 +873,24 @@ class Android12PreflightTests(unittest.TestCase):
                 result = self.run_main(tool)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(f'required command is missing: {tool}', result.stderr)
+                self.assertNotIn('BUILD-DIR-REACHED', result.stdout)
+
+    def test_cache_reference_snapshot_is_checked_before_the_build_directory(self):
+        def missing(root):
+            return {'GKI_CACHE_REFERENCE_SNAPSHOT': str(root / 'absent.json')}
+
+        def leftover(root):
+            (root / 'reference.json').write_text('{}')
+            (root / 'out.cache-correctness.comparison.json').write_text('{}')
+            return {'GKI_CACHE_REFERENCE_SNAPSHOT': str(root / 'reference.json'),
+                    'CACHE_CORRECTNESS_OUTPUT': str(root / 'out.cache-correctness.json')}
+
+        for setup, message in ((missing, 'required file is missing: '),
+                               (leftover, 'refusing to overwrite existing output: ')):
+            with self.subTest(case=setup.__name__):
+                result = self.run_main(None, setup)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(message, result.stderr)
                 self.assertNotIn('BUILD-DIR-REACHED', result.stdout)
 
 

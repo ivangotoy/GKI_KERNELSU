@@ -680,6 +680,9 @@ PY_EPOCH
 if [[ "$SOURCE_ONLY" == 0 ]]; then
 [[ -z "$(git -C "$REPO_ROOT" status --porcelain --untracked-files=all)" ]] || { echo "ERROR: repository worktree is not clean" >&2; exit 1; }
 reject_git_credentials
+if [[ -n "${GKI_CACHE_REFERENCE_SNAPSHOT:-}" ]]; then
+  [[ -f "$GKI_CACHE_REFERENCE_SNAPSHOT" && ! -L "$GKI_CACHE_REFERENCE_SNAPSHOT" ]] || { echo "ERROR: cache reference snapshot is missing or a symlink" >&2; exit 1; }
+fi
 python3 "$REPO_ROOT/tools/gki_6_6_contract.py" "${SOURCE_CONTRACT_ARGS[@]}" validate "$TARGET_CONFIG"
 CALIBRATION_STATE="$(json_value candidate_calibration.status)"
 case "$CALIBRATION_STATE" in

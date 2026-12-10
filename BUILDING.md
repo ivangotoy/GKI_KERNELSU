@@ -48,7 +48,7 @@ Both builders run on Linux. They check the command and compiler requirements bel
 | `GKI_OUTPUT_DIR` | 6.6 builder | Output directory; defaults to the repository root. 5.10 always writes to the repository root. |
 | `GKI_CCACHE_DIR`, `GKI_CCACHE_EXPECT_EMPTY` | 5.10 builder, 5.10 launcher | Required compiler cache and its expected initial state; see below. |
 | `GKI_NOMOUNT_CACHE_DIR` | builders, launchers, `tools/nomount_contract.py` | Verified NoMount module cache; see below. |
-| `GKI_CACHE_REFERENCE_SNAPSHOT` | builders, launchers | Optional earlier `*.cache-correctness.json`. The build compares its own cache-correctness snapshot with it and writes `*.cache-correctness.comparison.json`. |
+| `GKI_CACHE_REFERENCE_SNAPSHOT` | builders, launchers | Optional earlier `*.cache-correctness.json`. The build compares its own cache-correctness snapshot with it and writes `*.cache-correctness.comparison.json`. Both are checked before the build starts: the reference must be a regular file, and the 5.10 build refuses an existing comparison file. |
 | `GKI_PATCH_REJECTS_DIR` | builders | Optional directory. When a build fails, its `*.rej` patch rejects are copied there before the build directory is removed. |
 | `GKI_PATCH_REJECTS_ROOT` | launchers | Optional empty host directory, bound into the sandbox as `GKI_PATCH_REJECTS_DIR`. |
 | `GKI_GITHUB_TOKEN_FILE` | `tools/nomount_refresh.py`, launchers | Optional owned regular file, readable only by its owner, with a GitHub token for the public NoMount API lookups. The launchers bind only this file into the sandbox. |
