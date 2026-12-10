@@ -30,7 +30,7 @@ readonly SANDBOX_TOOLCHAIN_WORK="${SANDBOX_ROOT}/toolchain-work"
 readonly TRUST_ROOT="${SANDBOX_ROOT}/trust"
 readonly BOUND_PLAN_COPY="${TRUST_ROOT}/refresh-plan.json"
 readonly SANDBOX_PLAN="/review/refresh-plan.json"
-readonly SANDBOX_RESULT="/review/output/calibration.json"
+readonly SANDBOX_RESULT_DIR="/review/output"
 readonly PATCH_REJECTS_ROOT="${GKI_PATCH_REJECTS_ROOT:-}"
 readonly SANDBOX_PATCH_REJECTS="/review/patch-rejects"
 
@@ -166,9 +166,9 @@ if [[ -n "${GKI_CALIBRATION_RESULT_FILE:-}" ]]; then
   printf '%s  %s\n' "$GKI_REFRESH_PLAN_SHA256" "$BOUND_PLAN_COPY" |
     sha256sum --check - >/dev/null
   PLAN_BIND_ARGS=("--ro-bind" "$BOUND_PLAN_COPY" "$SANDBOX_PLAN")
-  RESULT_BIND_ARGS=("--bind" "$RESULT_DIR" "/review/output")
+  RESULT_BIND_ARGS=("--bind" "$RESULT_DIR" "$SANDBOX_RESULT_DIR")
   CALIBRATION_ENV_ARGS=(
-    --setenv GKI_CALIBRATION_RESULT_FILE "$SANDBOX_RESULT"
+    --setenv GKI_CALIBRATION_RESULT_FILE "$SANDBOX_RESULT_DIR/${GKI_CALIBRATION_RESULT_FILE##*/}"
     --setenv GKI_REFRESH_PLAN_FILE "$SANDBOX_PLAN"
     --setenv GKI_REFRESH_PLAN_SHA256 "$GKI_REFRESH_PLAN_SHA256"
   )

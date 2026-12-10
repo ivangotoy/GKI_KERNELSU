@@ -49,6 +49,34 @@ class SandboxOwnershipTest(unittest.TestCase):
                 env['GKI_GITHUB_TOKEN_FILE'] = ''
                 self.assertNotEqual(run().returncode, 0)
 
+    def test_calibration_result_lands_at_the_requested_path(self):
+        for name, bind, env_args in (('run-gki-5.10-sandbox.sh', 'RESULT_BIND_ARGS', 'CALIBRATION_ENV_ARGS'),
+                                     ('run-gki-6.6-sandbox.sh', 'RESULT_ARGS', 'CALIBRATION_ARGS')):
+            with self.subTest(launcher=name), tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+                text = (ROOT / 'tools' / name).read_text()
+                constants = ''.join(line + '\n' for line in text.splitlines()
+                                    if line.startswith('readonly SANDBOX_RESULT'))
+                start = text.index('if [[ -n "${GKI_CALIBRATION_RESULT_FILE:-}" ]]; then')
+                block = text[start:text.index('\nfi\n', start) + 4]
+                root = pathlib.Path(directory)
+                plan = root / 'plan.json'
+                plan.write_text('{}')
+                requested = root / 'out' / 'android15-review.json'
+                requested.parent.mkdir()
+                script = ('set -Eeuo pipefail\nfail() { echo "ERROR: $*" >&2; exit 1; }\n'
+                          'disk() { :; }\nreject_ram_backed() { :; }\n' + constants
+                          + f'BOUND_PLAN_COPY={root}/bound-plan\nSANDBOX_PLAN=/review/plan.json\n' + block
+                          + f'printf "%s\\n" "${{{bind}[@]}}" "${{{env_args}[@]}}"\n')
+                env = dict(os.environ, GKI_CALIBRATION_RESULT_FILE=str(requested), GKI_REFRESH_PLAN_FILE=str(plan),
+                           GKI_REFRESH_PLAN_SHA256=hashlib.sha256(b'{}').hexdigest())
+                result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                args = result.stdout.splitlines()
+                source, target = args[args.index('--bind') + 1:args.index('--bind') + 3]
+                inner = args[args.index('GKI_CALIBRATION_RESULT_FILE') + 1]
+                self.assertTrue(inner.startswith(target + '/'), inner)
+                self.assertEqual(pathlib.Path(source) / inner[len(target) + 1:], requested)
+
     def test_synthetic_bwrap_readonly_access(self):
         with tempfile.TemporaryDirectory() as directory:
             path = pathlib.Path(directory) / 'synthetic-token'
