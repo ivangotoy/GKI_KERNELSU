@@ -806,9 +806,9 @@ class Android12PreflightTests(unittest.TestCase):
     """5.10 host tools needed later in the build are required before the build directory exists."""
 
     TOOLS = ('awk', 'base64', 'chmod', 'cmake', 'cmp', 'cp', 'curl', 'date', 'dd', 'df', 'dirname', 'env',
-             'find', 'findmnt', 'flock', 'gcc', 'git', 'grep', 'head', 'install', 'ln', 'make', 'mkdir',
-             'mktemp', 'mv', 'nproc', 'patch', 'python3', 'readlink', 'realpath', 'rm', 'rsync', 'sed',
-             'sha256sum', 'sleep', 'sort', 'stat', 'tail', 'tee', 'timeout', 'touch', 'zip')
+             'find', 'findmnt', 'flock', 'gcc', 'git', 'grep', 'ln', 'make', 'mkdir', 'mktemp', 'mv',
+             'nproc', 'patch', 'python3', 'readlink', 'realpath', 'rm', 'rsync', 'sed', 'sha256sum',
+             'sleep', 'sort', 'tail', 'tee', 'timeout', 'touch', 'zip')
 
     def run_main(self, missing):
         text = (ROOT / 'build-gki-5.10.sh').read_text()

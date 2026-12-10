@@ -20,7 +20,7 @@
     ".github/scripts/apply_susfs_compat.py": "96b473b94938e6ee69672c6cc0eaa5b84e54a7b64273c89ae8b5c87d5aececc3",
     ".github/scripts/susfs_fake_66_smaps.py": "93971e3aeb8317d9a2f831b73ea53af47eb01a8499c5b18d0c2e08c9ac4ce2b2",
     ".github/scripts/susfs_idmap_compat.py": "ae345709c184f248c14d2f86af6a31cdcecf9e13ffff5cdffdc3bf3e9e968535",
-    "build-gki-5.10.sh": "279da574cea902183e5b5d1a0f3889c80118dff9632c36fe1bb5fb3a24355aec",
+    "build-gki-5.10.sh": "1fd44de66fc74c03203d955bf74755dd9e600926af1e53ab0f9bd5cbcf5b9e9f",
     "build-gki-6.6.sh": "86e35424b0d71aceadb6955fd03bf2b7ab3696873b1bfc79c26af63b8c28a095",
     "reproducibility/android15-6.6-bakasu.json": "1177470c3671dbe80155c52cc662b64cc5067d117930813375561e65e0523d13",
     "reproducibility/android15-6.6-component-refresh-approval.json": "cd3906906019ad4d9bafbf73a8b0cddfdd894809c5ee7e0441daff723913c229",

@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly ROOT
-readonly EXPECTED_BUILD_SCRIPT_SHA256="279da574cea902183e5b5d1a0f3889c80118dff9632c36fe1bb5fb3a24355aec"
+readonly EXPECTED_BUILD_SCRIPT_SHA256="1fd44de66fc74c03203d955bf74755dd9e600926af1e53ab0f9bd5cbcf5b9e9f"
 readonly BUILD_510="$ROOT/build-gki-5.10.sh"
 readonly BUILD_66="$ROOT/build-gki-6.6.sh"
 readonly CONFIG_66="$ROOT/.github/config/android15-6.6.json"
