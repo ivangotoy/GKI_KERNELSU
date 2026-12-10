@@ -2546,6 +2546,17 @@ def assert_resolved_manifest_exact(build_text: str, workspace: pathlib.Path) -> 
 
 
 def discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pathlib.Path) -> dict:
+    """Review a refresh; a failed review removes a NoMount ZIP it downloaded beside the plan."""
+    existing = set(output_path.parent.glob("*.zip"))
+    try:
+        return _discover(build_path, audit_root, output_path)
+    except BaseException:
+        for asset in set(output_path.parent.glob("*.zip")) - existing:
+            asset.unlink(missing_ok=True)
+        raise
+
+
+def _discover(build_path: pathlib.Path, audit_root: pathlib.Path, output_path: pathlib.Path) -> dict:
     workspace = build_path.resolve().parent
     ensure_disk_backed(audit_root)
     if audit_root.exists() or audit_root.is_symlink():

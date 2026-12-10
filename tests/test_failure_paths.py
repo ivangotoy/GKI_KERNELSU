@@ -901,6 +901,47 @@ class CalibrationEmitTests(unittest.TestCase):
             self.assertFalse(output.exists())
 
 
+class RefreshDiscoverAssetTests(unittest.TestCase):
+    """A failed refresh review removes the NoMount ZIP it downloaded and keeps older ones."""
+
+    def test_failed_review_removes_only_its_own_zip(self):
+        from unittest import mock
+        from tools import refresh_android12_components as a12
+        from tools import refresh_android15_6_6_components as a15
+        cases = ((a15, '.github/config/android15-6.6.json', {'validate_config': mock.Mock()},
+                  'load_contract', a15.susfs_patch_contract),
+                 (a12, 'build-gki-5.10.sh', {'validate_root': mock.Mock()}, 'assert_resolved_manifest_exact', a12))
+        for tool, first, stubs, failing, owner in cases:
+            with self.subTest(tool=tool.__name__), tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+                root = pathlib.Path(directory)
+                (root / first).parent.mkdir(parents=True, exist_ok=True)
+                (root / first).write_text('{}')
+                output = root / 'review' / 'plan.json'
+                output.parent.mkdir()
+                older = output.parent / 'NoMount-older.zip'
+                older.write_bytes(b'older')
+                reviewed = output.parent / 'NoMount-reviewed.zip'
+
+                def nomount(*args):
+                    reviewed.write_bytes(b'reviewed')
+                    return {'old': {'commit': 'a'}, 'new': {'commit': 'b'}}
+
+                patches = [mock.patch.object(tool, 'ensure_disk_backed'),
+                           mock.patch.object(tool.nomount_refresh, 'discover', side_effect=nomount),
+                           mock.patch.object(owner, failing, side_effect=tool.RefreshError('injected later failure'))]
+                patches += [mock.patch.object(tool, name, value) for name, value in stubs.items()]
+                if tool is a12:
+                    patches += [mock.patch.object(a12.bakasu_contract, 'active_selection'),
+                                mock.patch.object(a12.susfs_patch_contract, 'load_contract')]
+                for patch in patches:
+                    patch.start()
+                    self.addCleanup(patch.stop)
+                with self.assertRaisesRegex(tool.RefreshError, 'injected later failure'):
+                    tool.discover(root / first, root / 'audit', output)
+                self.assertFalse(reviewed.exists())
+                self.assertEqual(older.read_bytes(), b'older')
+
+
 class Android15StorageParentTests(unittest.TestCase):
     """The 6.6 storage checks measure the nearest existing parent of a path that does not exist yet."""
 

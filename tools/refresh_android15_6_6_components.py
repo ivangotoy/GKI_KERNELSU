@@ -990,6 +990,17 @@ def freeze_calibration(config_path, result_path, plan_path, approval_path, repos
                          approval_path: (json.dumps(approval, indent=2, sort_keys=True) + "\n").encode()})
 
 def discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: pathlib.Path) -> dict:
+    """Review a refresh; a failed review removes a NoMount ZIP it downloaded beside the plan."""
+    existing = set(output_path.parent.glob("*.zip"))
+    try:
+        return _discover(config_path, audit_root, output_path)
+    except BaseException:
+        for asset in set(output_path.parent.glob("*.zip")) - existing:
+            asset.unlink(missing_ok=True)
+        raise
+
+
+def _discover(config_path: pathlib.Path, audit_root: pathlib.Path, output_path: pathlib.Path) -> dict:
     workspace = config_path.resolve().parents[2]
     ensure_disk_backed(audit_root)
     if audit_root.exists() or audit_root.is_symlink(): raise RefreshError("audit directory already exists")

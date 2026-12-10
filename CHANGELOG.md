@@ -16,6 +16,7 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 - `build-gki-6.6.sh` also checks `cat`, `date`, `find` and `sleep` at preflight; previously a host without one of them failed only after the kernel source sync or the build.
 - The sandbox launchers write a calibration result to the file named by `GKI_CALIBRATION_RESULT_FILE`. Previously the build inside the sandbox always wrote `calibration.json` in that file's directory, so any other file name ended with `calibration result missing or unsafe` after a complete calibration build.
 - A 6.6 calibration result that fails validation is removed instead of being left at `GKI_CALIBRATION_RESULT_FILE`.
+- A failed component-refresh `discover` removes the NoMount ZIP it downloaded next to the plan output. Previously the ZIP stayed, and a new review with another audit directory but the same output directory failed when it tried to download the ZIP again.
 - The tests no longer need PyYAML: `tests/test_wild_oct29.py` imported it only for an unused helper, so on a host without PyYAML the whole module failed to import and none of its tests ran.
 - `tests/test-compiled-config-inventory.py` is renamed `tests/test_compiled_config_inventory.py`, so `python3 -m unittest discover -s tests` now runs its tests too; the separate `python3 tests/test-compiled-config-inventory.py` command is gone (the renamed file still runs on its own).
 
