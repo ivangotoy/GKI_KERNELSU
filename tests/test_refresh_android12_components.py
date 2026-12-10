@@ -1250,6 +1250,22 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             bad = deepcopy(plan); bad['components']['KERNELSU_COMMIT'][side] = 'b'*40
             with self.assertRaises(tool.RefreshError): tool.validate_plan(bad, f.text)
 
+    def test_writes_and_rollback_keep_the_file_mode(self):
+        tool = load_tool()
+        script = self.work / "build.sh"
+        removed = self.work / "removed.sh"
+        for path in (script, removed):
+            path.write_bytes(b"old")
+            path.chmod(0o755)
+        tool.atomic_write(script, b"new")
+        self.assertEqual(script.stat().st_mode & 0o7777, 0o755)
+        with self.assertRaises(tool.RefreshError):
+            tool.transactional_write({script: b"newer"}, deletions=(removed, self.work / "absent"))
+        self.assertEqual(script.read_bytes(), b"new")
+        self.assertEqual(removed.read_bytes(), b"old")
+        for path in (script, removed):
+            self.assertEqual(path.stat().st_mode & 0o7777, 0o755)
+
     def test_multi_file_transaction_rolls_back_after_a_write_failure(self):
         tool = load_tool()
         first = self.work / "first"

@@ -230,9 +230,12 @@ def atomic_write(path: pathlib.Path, data: bytes) -> None:
     candidate = path.with_name(path.name + ".refresh-new")
     if candidate.exists() or candidate.is_symlink():
         raise RefreshError(f"refusing pre-existing atomic-write candidate: {candidate}")
+    mode = path.stat().st_mode & 0o7777 if path.exists() else None
     try:
         with candidate.open("xb") as stream:
             stream.write(data)
+            if mode is not None:
+                os.fchmod(stream.fileno(), mode)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(candidate, path)
@@ -251,6 +254,7 @@ def transactional_write(
         path: path.read_bytes() if path.exists() else None
         for path in (*updates, *deletions)
     }
+    modes = {path: path.stat().st_mode & 0o7777 for path in originals if originals[path] is not None}
     written: list[pathlib.Path] = []
     try:
         for path, data in updates.items():
@@ -271,6 +275,7 @@ def transactional_write(
                     path.unlink(missing_ok=True)
                 else:
                     atomic_write(path, original)
+                    os.chmod(path, modes[path])
         except Exception as rollback_error:
             raise RefreshError(
                 f"multi-file write failed and rollback also failed: {rollback_error}"

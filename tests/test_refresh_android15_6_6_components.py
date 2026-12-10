@@ -150,6 +150,23 @@ def tampered(value):
     return str(value) + "-tampered"
 
 
+class FileModeTests(unittest.TestCase):
+    def test_writes_and_rollback_keep_the_file_mode(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            work = pathlib.Path(directory)
+            script, removed = work / 'build.sh', work / 'removed.sh'
+            for path in (script, removed):
+                path.write_bytes(b'old')
+                path.chmod(0o755)
+            tool.atomic_write(script, b'new')
+            self.assertEqual(script.stat().st_mode & 0o7777, 0o755)
+            with self.assertRaises(FileNotFoundError):
+                tool.transactional_write({script: b'newer', removed: None, work / 'absent': None})
+            for path in (script, removed):
+                self.assertEqual(path.stat().st_mode & 0o7777, 0o755)
+            self.assertEqual((script.read_bytes(), removed.read_bytes()), (b'new', b'old'))
+
+
 class PreserveInputsRepairTests(unittest.TestCase):
     def setUp(self):
         self.fixture = type('Fixture', (Android15Fixture, unittest.TestCase), {})()
