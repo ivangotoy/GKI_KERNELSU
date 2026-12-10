@@ -1005,12 +1005,7 @@ fi
         self.assertNotRegex(self.build, r"(?:^|\s)-k(?:\s|$)")
 
     def test_refresh_network_helper_retries_then_fails_closed(self) -> None:
-        path = ROOT / "tools/refresh_android12_components.py"
-        spec = importlib.util.spec_from_file_location("refresh_retry_contract", path)
-        self.assertIsNotNone(spec)
-        self.assertIsNotNone(spec.loader)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        from tools import refresh_android12_components as module
         success = mock.Mock(stdout=b"ok", stderr=b"", returncode=0)
         with (
             mock.patch.object(
