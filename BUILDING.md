@@ -114,7 +114,7 @@ Optional inputs; the tests that need them skip without them:
 
 - `NOMOUNT_REWRITE_MODULE`, `NOMOUNT_REWRITE_49BE79A_MODULE`, `NOMOUNT_REWRITE_E5FE8A7_MODULE`: the NoMount v2.1.1 ZIPs for commits 2ef0b15, 49be79a and e5fe8a7 (`tests/test_nomount_source_rewrite.py`, `tests/test_nomount_transport.py`).
 - `GKI_RUN830_ASSET`: the ZIP named by `nomount.new.module_asset_path` in `tests/fixtures/android15-run830-source.json.gz` (`tests/test_android15_run830_integration.py`).
-- `GKI_BAKASU_AUDIT_REPOSITORY`: a BakaSU Git directory (used as `git --git-dir`, for example a `git clone --mirror`) for the retained-objects test in `tests/test_android15_bakasu_expanded.py`. It must hold the old and new BakaSU commits of that test's fixtures, with `refs/audit/live` pointing at the new commit (the ref `tools/refresh_source_contract.py` writes when it fetches). The test module also needs `GKI_TEST_NOMOUNT_ASSET_DIR`.
+- `GKI_BAKASU_AUDIT_REPOSITORY`: a BakaSU Git directory (used as `git --git-dir`, for example a `git clone --mirror`) for the retained-objects test in `tests/test_android15_bakasu_expanded.py`. It must hold the old and new BakaSU commits of that test's fixtures, with `refs/audit/live` pointing at the new commit (the ref the component-refresh tools write when they fetch and `tools/refresh_source_contract.py` reads). The test module also needs `GKI_TEST_NOMOUNT_ASSET_DIR`.
 
 Other optional inputs:
 
