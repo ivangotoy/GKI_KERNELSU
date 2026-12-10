@@ -3000,6 +3000,7 @@ main() {
   for tool in awk base64 chmod cmake cmp cp curl date dd df dirname env find findmnt flock gcc git grep ln make mkdir mktemp mv nproc patch python3 readlink realpath rm rsync sed sha256sum sleep sort tail tee timeout touch zip; do
     require_command "$tool"
   done
+  [[ -x /usr/bin/ccache ]] || die "ccache is required; refusing uncached fallback"
   preflight_host_compilers
   verify_file_sha256 "$BTF_KABI_PATCH" \
     "f07f7b0c3656d70fb82ac1c548d7ac37a2f641b3afc4e2e28713d946fa740776"

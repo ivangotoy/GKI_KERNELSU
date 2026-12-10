@@ -848,9 +848,13 @@ class Android12PreflightTests(unittest.TestCase):
             tools = {name: 'exit 0\n' for name in self.TOOLS if name != missing}
             tools['git'] = f'echo {ROOT}\n'
             env = clean_env(root, tool_dir(root, ('bash',), tools))
+            ccache_binary = root / 'usr-bin-ccache'
+            if missing != 'ccache':
+                ccache_binary.write_text('#!/bin/sh\nexit 0\n')
+                ccache_binary.chmod(0o755)
             script = ('set -Eeo pipefail\n' + function(text, 'die') + function(text, 'require_command')
                       + stubs + 'prepare_build_dir() { echo BUILD-DIR-REACHED; exit 0; }\n'
-                      + function(text, 'main') + 'main\n')
+                      + function(text, 'main').replace('/usr/bin/ccache', str(ccache_binary)) + 'main\n')
             variables = dict(SOURCE_ONLY='0', GKI_CCACHE_DIR=str(ccache), GKI_CCACHE_EXPECT_EMPTY='true',
                              FEATURE_SET='FULL', LTO_MODE='full', WORKSPACE=str(ROOT))
             variables.update({name: str(root / name) for name in (
@@ -874,6 +878,12 @@ class Android12PreflightTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(f'required command is missing: {tool}', result.stderr)
                 self.assertNotIn('BUILD-DIR-REACHED', result.stdout)
+
+    def test_missing_ccache_fails_before_the_build_directory(self):
+        result = self.run_main('ccache')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('ccache is required; refusing uncached fallback', result.stderr)
+        self.assertNotIn('BUILD-DIR-REACHED', result.stdout)
 
     def test_cache_reference_snapshot_is_checked_before_the_build_directory(self):
         def missing(root):
