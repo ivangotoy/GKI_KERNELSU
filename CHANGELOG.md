@@ -12,5 +12,7 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 - `tests/test-compiled-config-inventory.py` is renamed `tests/test_compiled_config_inventory.py`, so `python3 -m unittest discover -s tests` now runs its tests too; the separate `python3 tests/test-compiled-config-inventory.py` command is gone (the renamed file still runs on its own).
 
 ### Documentation
+
+- `THIRD_PARTY_NOTICES.md` names what the builds use: BakaSU instead of KernelSU-Next, NoMount v2.2.0 instead of v2.1.0, new ZyC Clang 17 and 18 rows, the WildKernels AnyKernel3 fork the build fetches, the ZyC 18 overlay at the `clang-r510928` path, and the two pershoot SUSFS patches as historical test fixtures rather than applied patches.
 - BUILDING.md lists the host requirements both builders enforce (commands, the pinned 5.10 host compiler, storage, free space, network) and documents every environment variable the builders and sandbox launchers read.
 - BUILDING.md has a Running the tests section: the commands, the scratch-directory rules, and every artifact and optional variable the tests read (including `GKI_TEST_NOMOUNT_ASSET_DIR`, which most refresh lifecycle tests need).
