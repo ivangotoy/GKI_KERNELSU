@@ -2997,7 +2997,7 @@ main() {
     die "compiler cache initial-state contract is missing"
   [[ "$FEATURE_SET" == "FULL" ]] || die "feature set must remain FULL"
   [[ "$LTO_MODE" == "full" ]] || die "LTO mode must be full"
-  for tool in awk base64 chmod cmake cmp cp curl date dd df dirname env find findmnt flock gcc git grep ln make mkdir mktemp mv nproc patch python3 readlink realpath rm rsync sed sha256sum sleep sort tail tee timeout touch zip; do
+  for tool in awk base64 cat chmod cmake cmp cp curl date dd df dirname env find findmnt flock gcc git grep ln make mkdir mktemp mv nproc patch perl python3 readlink realpath rm rsync sed sh sha256sum sleep sort tail tar tee timeout touch which zip; do
     require_command "$tool"
   done
   [[ -x /usr/bin/ccache ]] || die "ccache is required; refusing uncached fallback"
