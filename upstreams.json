@@ -1,0 +1,105 @@
+{
+  "description": "Every upstream the two GKI kernels take code from, with the commit each is pinned at. manifests/<family>.xml pins every kernel manifest project. tools/components.py checks the pins against the live heads; the build workflow writes new heads of the selected kernels here in a candidate commit, builds from it and fast-forwards main only when every selected kernel passes every gate.",
+  "families": {
+    "android12-5.10": {
+      "kernel_version": "5.10.276",
+      "components": {
+        "COMMON": {
+          "url": "https://android.googlesource.com/kernel/common",
+          "ref": "refs/heads/android12-5.10-lts",
+          "pin": "d5c0b800f887a6b039cdd63a165cfc1806b872fa"
+        },
+        "MANIFEST": {
+          "url": "https://android.googlesource.com/kernel/manifest",
+          "ref": "refs/heads/common-android12-5.10-lts",
+          "pin": "f35a23f32bd0f831b07036b5d5e9ac11e715868e"
+        },
+        "BAKASU": {
+          "url": "https://git.digtvbg.com/ivangotoy/BakaSU.git",
+          "ref": "refs/heads/main",
+          "pin": "756ffdd5cf1cd9cafa99e1252f31c2a7796a01f5"
+        },
+        "SUSFS": {
+          "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
+          "ref": "refs/heads/gki-android12-5.10",
+          "pin": "b171b24ba026cd9e66f7f99b7ea4852d1bf9c916"
+        },
+        "KERNEL_PATCHES": {
+          "url": "https://github.com/WildKernels/kernel_patches.git",
+          "ref": "refs/heads/main",
+          "pin": "70c394f16d82b0f85a4f07617630d82dde6d203c"
+        },
+        "ANYKERNEL": {
+          "url": "https://github.com/WildKernels/AnyKernel3.git",
+          "ref": "refs/heads/gki-2.0",
+          "pin": "e1e9dce98430c5c6f231f7094a8c7f4ecaf50948"
+        },
+        "BASEBAND_GUARD": {
+          "url": "https://github.com/vc-teahouse/Baseband-guard.git",
+          "ref": "refs/heads/main",
+          "pin": "48d9fdea643bcb41d204541400e9d8656b97a54f"
+        },
+        "DROIDSPACES": {
+          "url": "https://github.com/ravindu644/Droidspaces-OSS.git",
+          "ref": "refs/heads/main",
+          "pin": "7103b9f8aa9f2b45560b52b696c722d5a6ec1e6e"
+        },
+        "NOMOUNT": {
+          "url": "https://git.digtvbg.com/ivangotoy/nomount.git",
+          "ref": "refs/heads/main",
+          "pin": "90708372920ee515ed0e6fa88507b90c868186af"
+        }
+      }
+    },
+    "android15-6.6": {
+      "kernel_version": "6.6.164",
+      "components": {
+        "COMMON": {
+          "url": "https://android.googlesource.com/kernel/common",
+          "ref": "refs/heads/android15-6.6-lts",
+          "pin": "807d8c34a74fa74debabf4e5a72b950baddd3c9b"
+        },
+        "MANIFEST": {
+          "url": "https://android.googlesource.com/kernel/manifest",
+          "ref": "refs/heads/common-android15-6.6-lts",
+          "pin": "a669ea9178b4538fd7e701fee316c6531e5d6804"
+        },
+        "BAKASU": {
+          "url": "https://git.digtvbg.com/ivangotoy/BakaSU.git",
+          "ref": "refs/heads/main",
+          "pin": "756ffdd5cf1cd9cafa99e1252f31c2a7796a01f5"
+        },
+        "SUSFS": {
+          "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
+          "ref": "refs/heads/gki-android15-6.6",
+          "pin": "d04eb3aea3afe4e56863b5e6d4cdc25eca935e3e"
+        },
+        "KERNEL_PATCHES": {
+          "url": "https://github.com/WildKernels/kernel_patches.git",
+          "ref": "refs/heads/main",
+          "pin": "70c394f16d82b0f85a4f07617630d82dde6d203c"
+        },
+        "ANYKERNEL": {
+          "url": "https://github.com/WildKernels/AnyKernel3.git",
+          "ref": "refs/heads/gki-2.0",
+          "pin": "e1e9dce98430c5c6f231f7094a8c7f4ecaf50948"
+        },
+        "BASEBAND_GUARD": {
+          "url": "https://github.com/vc-teahouse/Baseband-guard.git",
+          "ref": "refs/heads/main",
+          "pin": "48d9fdea643bcb41d204541400e9d8656b97a54f"
+        },
+        "DROIDSPACES": {
+          "url": "https://github.com/ravindu644/Droidspaces-OSS.git",
+          "ref": "refs/heads/main",
+          "pin": "7103b9f8aa9f2b45560b52b696c722d5a6ec1e6e"
+        },
+        "NOMOUNT": {
+          "url": "https://git.digtvbg.com/ivangotoy/nomount.git",
+          "ref": "refs/heads/main",
+          "pin": "90708372920ee515ed0e6fa88507b90c868186af"
+        }
+      }
+    }
+  }
+}

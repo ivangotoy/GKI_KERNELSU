@@ -1,0 +1,117 @@
+diff --git a/include/net/net_namespace.h b/include/net/net_namespace.h
+index 82cfc5006..135530d84 100644
+--- a/include/net/net_namespace.h
++++ b/include/net/net_namespace.h
+@@ -142,9 +142,11 @@ struct net {
+ #if defined(CONFIG_NF_CONNTRACK) || defined(CONFIG_NF_CONNTRACK_MODULE)
+ 	struct netns_ct		ct;
+ #endif
+-#if defined(CONFIG_NF_TABLES) || defined(CONFIG_NF_TABLES_MODULE)
+-	struct netns_nftables	nft;
+-#endif
++	/*
++	 * No nft member: stock GKI vendor modules were built without
++	 * nf_tables, so struct net keeps that layout. The nf_tables
++	 * generation cursor lives in struct nftables_pernet instead.
++	 */
+ #if IS_ENABLED(CONFIG_NF_DEFRAG_IPV6)
+ 	struct netns_nf_frag	nf_frag;
+ 	struct ctl_table_header *nf_frag_frags_hdr;
+diff --git a/include/net/netfilter/nf_tables.h b/include/net/netfilter/nf_tables.h
+index 9a582fe5b..707af52de 100644
+--- a/include/net/netfilter/nf_tables.h
++++ b/include/net/netfilter/nf_tables.h
+@@ -1337,6 +1337,28 @@ void nft_trace_notify(struct nft_traceinfo *info);
+ 
+ #if IS_ENABLED(CONFIG_NF_TABLES)
+ 
++struct nftables_pernet {
++	struct list_head	tables;
++	struct list_head	commit_list;
++	struct list_head	binding_list;
++	struct list_head	module_list;
++	struct list_head	notify_list;
++	struct mutex		commit_mutex;
++	u64			tstamp;
++	unsigned int		base_seq;
++	u8			validate_state;
++	unsigned int		gc_seq;
++	u8			gencursor;
++};
++
++extern unsigned int nf_tables_net_id;
++
++static inline struct nftables_pernet *nft_pernet(const struct net *net)
++{
++	return net_generic(net, nf_tables_net_id);
++}
++
++
+ /*
+  * The gencursor defines two generations, the currently active and the
+  * next one. Objects contain a bitmask of 2 bits specifying the generations
+@@ -1351,7 +1373,7 @@ void nft_trace_notify(struct nft_traceinfo *info);
+  */
+ static inline unsigned int nft_gencursor_next(const struct net *net)
+ {
+-	return net->nft.gencursor + 1 == 1 ? 1 : 0;
++	return nft_pernet(net)->gencursor + 1 == 1 ? 1 : 0;
+ }
+ 
+ static inline u8 nft_genmask_next(const struct net *net)
+@@ -1362,7 +1384,7 @@ static inline u8 nft_genmask_next(const struct net *net)
+ static inline u8 nft_genmask_cur(const struct net *net)
+ {
+ 	/* Use READ_ONCE() to prevent refetching the value for atomicity */
+-	return 1 << READ_ONCE(net->nft.gencursor);
++	return 1 << READ_ONCE(nft_pernet(net)->gencursor);
+ }
+ 
+ #define NFT_GENMASK_ANY		((1 << 0) | (1 << 1))
+@@ -1605,20 +1627,6 @@ void nf_tables_trans_destroy_flush_work(void);
+ int nf_msecs_to_jiffies64(const struct nlattr *nla, u64 *result);
+ __be64 nf_jiffies64_to_msecs(u64 input);
+ 
+-struct nftables_pernet {
+-	struct list_head	tables;
+-	struct list_head	commit_list;
+-	struct list_head	binding_list;
+-	struct list_head	module_list;
+-	struct list_head	notify_list;
+-	struct mutex		commit_mutex;
+-	u64			tstamp;
+-	unsigned int		base_seq;
+-	u8			validate_state;
+-	unsigned int		gc_seq;
+-};
+-
+-extern unsigned int nf_tables_net_id;
+ 
+ static inline u64 nft_net_tstamp(const struct net *net)
+ {
+diff --git a/net/netfilter/nf_tables_api.c b/net/netfilter/nf_tables_api.c
+index 63592c73a..790f99968 100644
+--- a/net/netfilter/nf_tables_api.c
++++ b/net/netfilter/nf_tables_api.c
+@@ -8655,7 +8655,7 @@ static int nf_tables_commit(struct net *net, struct sk_buff *skb)
+ 	gc_seq = nft_gc_seq_begin(nft_net);
+ 
+ 	/* step 3. Start new generation, rules_gen_X now in use. */
+-	net->nft.gencursor = nft_gencursor_next(net);
++	nft_pernet(net)->gencursor = nft_gencursor_next(net);
+ 
+ 	list_for_each_entry_safe(trans, next, &nft_net->commit_list, list) {
+ 		nf_tables_commit_audit_collect(&adl, trans->ctx.table,
+diff --git a/net/netfilter/nf_tables_core.c b/net/netfilter/nf_tables_core.c
+index b0d711d49..4e9939c10 100644
+--- a/net/netfilter/nf_tables_core.c
++++ b/net/netfilter/nf_tables_core.c
+@@ -209,7 +209,7 @@ nft_do_chain(struct nft_pktinfo *pkt, void *priv)
+ 	struct nft_regs regs = {};
+ 	unsigned int stackptr = 0;
+ 	struct nft_jumpstack jumpstack[NFT_JUMP_STACK_SIZE];
+-	bool genbit = READ_ONCE(net->nft.gencursor);
++	bool genbit = READ_ONCE(nft_pernet(net)->gencursor);
+ 	struct nft_traceinfo info;
+ 
+ 	info.trace = false;

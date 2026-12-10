@@ -1,226 +1,79 @@
 #!/usr/bin/env bash
+# Run one phase of build-gki-6.6.sh (prepare|compile) in a bubblewrap sandbox:
+# read-only workspace, private HOME, no host credentials, own network namespace. The sandbox root
+# persists from prepare to compile and is removed after compile or any failure.
+# The workspace is the current directory (the candidate checkout).
 set -Eeuo pipefail
 umask 077
 
-usage() {
-  printf '%s\n' \
-    'Usage: tools/run-gki-6.6-sandbox.sh' \
-    '       tools/run-gki-6.6-sandbox.sh --help' \
-    'Run from the repository root. Runs ./build-gki-6.6.sh in a disk-isolated bubblewrap sandbox.' \
-    'Requirements and environment variables: BUILDING.md.'
-}
-case "$#:${1:-}" in
-  0:) ;;
-  1:--help|1:-h) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
-esac
-
-WORKSPACE="${GITHUB_WORKSPACE:-$(pwd -P)}"
+readonly PHASE="${1:?usage: $0 prepare|compile}"
+WORKSPACE="$(pwd -P)"
 readonly WORKSPACE
-readonly HOST_HOME="${HOME:?HOME must be set}"
-readonly HOST_CACHE_ROOT="${XDG_CACHE_HOME:-${HOST_HOME}/.cache}"
-readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:-${HOST_CACHE_ROOT}/gki/sandbox-6.6-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-1}-$$}"
-readonly SANDBOX_KERNEL_CACHE="/home/gki/.cache/gki/kernel-6.6"
-readonly ZYC_TOOLCHAIN_CACHE="${GKI_TOOLCHAIN_CACHE_DIR:-${HOST_CACHE_ROOT}/gki/toolchain/zyc18}"
-readonly SANDBOX_HOMES="$SANDBOX_ROOT/homes"
-readonly SANDBOX_HOME="$SANDBOX_HOMES/gki"
-readonly SANDBOX_TMP="$SANDBOX_ROOT/tmp"
-readonly BUILD_OUTPUT_DIR="${GKI_BUILD_OUTPUT_DIR:-$SANDBOX_ROOT-output}"
-readonly TRUST_ROOT="$SANDBOX_ROOT/trust"
-readonly BOUND_PLAN_COPY="$TRUST_ROOT/refresh-plan.json"
-readonly SANDBOX_PLAN="/review/refresh-plan.json"
-readonly SANDBOX_RESULT_DIR="/review/output"
-readonly PATCH_REJECTS_ROOT="${GKI_PATCH_REJECTS_ROOT:-}"
-readonly SANDBOX_PATCH_REJECTS="/review/patch-rejects"
+readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:?GKI_SANDBOX_ROOT is required}"
+readonly KERNEL_CACHE="${GKI_KERNEL_CACHE:-/home/gki/gki-kernel-cache-np3/kernel}"
+readonly SANDBOX_KERNEL_CACHE="/home/gki/gki-kernel-cache-6.6/kernel"
+readonly ZYC_TOOLCHAIN_CACHE="/home/gki/.cache/zyc-clang-18.0.0git-20240124/extracted"
+readonly BAZEL_CACHE="${GKI_BAZEL_CACHE:-/home/gki/.cache/gki-bazel-android15-6.6}"
+readonly OUTPUT_DIR="${GKI_BUILD_OUTPUT_DIR:?GKI_BUILD_OUTPUT_DIR is required}"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-
 disk() {
-  local fs source source_real
-  fs="$(findmnt -n -o FSTYPE --target "$1")"
-  case "$fs" in ext4|xfs) ;; *) fail "non-disk-backed path rejected: $1 ($fs)";; esac
-  source="$(findmnt -n -o SOURCE --target "$1")"
-  source="${source%%\[*}"
-  source_real="$(realpath -e -- "$source" 2>/dev/null)" || fail "unresolved disk source rejected: $1 ($source)"
-  case "$source_real" in
-    /dev/nvme[0-9]*n[0-9]*p[0-9]*|/dev/sd[a-z][0-9]*|/dev/vd[a-z][0-9]*|/dev/mmcblk[0-9]*p[0-9]*) ;;
-    *) fail "unsupported disk source rejected: $1 ($source_real)" ;;
-  esac
+  case "$(findmnt -n -o FSTYPE --target "$1")" in ext4|xfs) ;; *) fail "not disk-backed: $1";; esac
 }
 
-reject_credentials() {
-  local output scope status
-  for name in GIT_ASKPASS SSH_ASKPASS GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM \
-              GIT_CONFIG_COUNT CURL_HOME NETRC; do
-    [[ -z "${!name:-}" ]] || fail "ambient credential-capable environment rejected: $name"
-  done
-  # The host-global config is deliberately outside the sandbox HOME. Inspect
-  # the repository-local and system scopes that remain effective inside it.
-  for scope in --local --system; do
-    set +e
-    output="$(HOME="$SANDBOX_HOME" XDG_CONFIG_HOME="$SANDBOX_HOME/.config" \
-      git -C "$WORKSPACE" config "$scope" --show-origin --name-only --get-regexp \
-      '(^credential\..*helper$|^http\..*extraheader$|^includeif\.)' </dev/null)"
-    status=$?
-    set -e
-    (( status == 0 || status == 1 )) || fail "unable to inspect Git $scope configuration"
-    [[ -z "$output" ]] || { printf '%s\n' "$output" >&2; fail "credential/http.extraheader/includeif rejected"; }
-  done
-}
-
-for command in bwrap findmnt git install python3 realpath sha256sum; do command -v "$command" >/dev/null || fail "$command is required"; done
-[[ "$(git -C "$WORKSPACE" rev-parse --show-toplevel)" == "$WORKSPACE" ]] || fail "workspace is not exact repository root"
-[[ -f "$WORKSPACE/build-gki-6.6.sh" && ! -L "$WORKSPACE/build-gki-6.6.sh" ]] || fail "unsafe build entry point"
-[[ -d "$WORKSPACE/.git" && ! -L "$WORKSPACE/.git" ]] || fail "unsafe workspace git metadata"
-[[ -f "$WORKSPACE/tools/resolve_android15_source_cache.py" && ! -L "$WORKSPACE/tools/resolve_android15_source_cache.py" ]] || fail "unsafe source cache resolver"
-KERNEL_CACHE="$(python3 "$WORKSPACE/tools/resolve_android15_source_cache.py")"
-readonly KERNEL_CACHE
-[[ -d "$KERNEL_CACHE" && ! -L "$KERNEL_CACHE" ]] || fail "unsafe kernel cache"
-[[ -d "$KERNEL_CACHE/.repo" && ! -L "$KERNEL_CACHE/.repo" ]] || fail "kernel cache missing .repo"
-[[ ! -e "$SANDBOX_ROOT" && ! -L "$SANDBOX_ROOT" ]] || fail "sandbox root already exists"
-[[ ! -L "$BUILD_OUTPUT_DIR" ]] || fail "symlinked build output rejected"
-install -d -m 700 "$BUILD_OUTPUT_DIR"
-[[ -d "$BUILD_OUTPUT_DIR" && -O "$BUILD_OUTPUT_DIR" ]] || fail "unsafe build output"
-disk "$WORKSPACE"; disk "$(dirname "$SANDBOX_ROOT")"; disk "$BUILD_OUTPUT_DIR"
-disk "$KERNEL_CACHE"
-disk "$ZYC_TOOLCHAIN_CACHE"
-python3 "$WORKSPACE/tools/zyc18_toolchain.py" verify-cache "$ZYC_TOOLCHAIN_CACHE"
-
-# Explicit public-API credential: expose only this file, never its directory.
-GITHUB_CREDENTIAL_ARGS=()
-GITHUB_CREDENTIAL_ENV_ARGS=()
-if [[ "${GKI_GITHUB_TOKEN_FILE+x}" ]]; then
-  [[ "$GKI_GITHUB_TOKEN_FILE" = /* && -f "$GKI_GITHUB_TOKEN_FILE" && ! -L "$GKI_GITHUB_TOKEN_FILE" \
-     && -O "$GKI_GITHUB_TOKEN_FILE" && -r "$GKI_GITHUB_TOKEN_FILE" ]] ||
-    fail "NoMount explicit GitHub credential file is invalid"
-  credential_mode="$(stat -c %a -- "$GKI_GITHUB_TOKEN_FILE" 2>/dev/null)" ||
-    fail "NoMount explicit GitHub credential file is invalid"
-  (( (8#$credential_mode & 077) == 0 && (8#$credential_mode & 0400) != 0 )) ||
-    fail "NoMount explicit GitHub credential file is invalid"
-  GITHUB_CREDENTIAL_ARGS=(--ro-bind "$GKI_GITHUB_TOKEN_FILE" /run/gki-github-token)
-  GITHUB_CREDENTIAL_ENV_ARGS=(--setenv GKI_GITHUB_TOKEN_FILE /run/gki-github-token)
+case "$PHASE" in
+  prepare)
+    [[ ! -e "$SANDBOX_ROOT" ]] || fail "sandbox root already exists"
+    [[ -d "$KERNEL_CACHE/.repo" ]] || fail "kernel source cache is missing: $KERNEL_CACHE"
+    python3 "$WORKSPACE/tools/zyc18_toolchain.py" verify-cache "$ZYC_TOOLCHAIN_CACHE"
+    ;;
+  compile) [[ -d "$SANDBOX_ROOT/homes" ]] || fail "sandbox root is not prepared" ;;
+  *) fail "unknown phase: $PHASE" ;;
+esac
+# The root is this run's from here on: any failure before or inside bwrap removes it.
+trap '[[ $? -eq 0 ]] || rm -rf -- "$SANDBOX_ROOT"' EXIT
+if [[ "$PHASE" == prepare ]]; then
+  install -d -m 700 "$SANDBOX_ROOT/homes/gki/gki-kernel-cache-6.6/kernel" "$SANDBOX_ROOT/tmp" "$SANDBOX_ROOT/trust"
+  printf 'gki-sandbox-disk-v1\n' > "$SANDBOX_ROOT/trust/disk-attestation"
 fi
-
-PATCH_REJECT_ARGS=()
-PATCH_REJECT_ENV_ARGS=()
-if [[ -n "$PATCH_REJECTS_ROOT" ]]; then
-  [[ "$PATCH_REJECTS_ROOT" = /* && ! -L "$PATCH_REJECTS_ROOT" ]] || fail "patch-reject staging path is unsafe"
-  case "$PATCH_REJECTS_ROOT/" in
-    "$SANDBOX_ROOT/"*) fail "patch-reject staging cannot be inside the disposable sandbox" ;;
-  esac
-  install -d -m 700 -- "$PATCH_REJECTS_ROOT"
-  [[ -d "$PATCH_REJECTS_ROOT" && -O "$PATCH_REJECTS_ROOT" ]] || fail "patch-reject staging directory is unsafe"
-  [[ -z "$(find "$PATCH_REJECTS_ROOT" -mindepth 1 -print -quit)" ]] || fail "patch-reject staging directory is not empty"
-  disk "$PATCH_REJECTS_ROOT"
-  PATCH_REJECT_ARGS=(--bind "$PATCH_REJECTS_ROOT" "$SANDBOX_PATCH_REJECTS")
-  PATCH_REJECT_ENV_ARGS=(--setenv GKI_PATCH_REJECTS_DIR "$SANDBOX_PATCH_REJECTS")
-fi
-mkdir -- "$SANDBOX_ROOT" || fail "sandbox root already exists or cannot be acquired"
-cleanup() { rm -rf -- "$SANDBOX_ROOT"; }
-trap cleanup EXIT
-install -d -m 700 "$SANDBOX_HOME/Downloads" "$SANDBOX_HOME/.cache" "$SANDBOX_TMP" \
-  "$TRUST_ROOT" \
-  "$SANDBOX_HOME/gki-kernel-cache-6.6/kernel"
-printf 'gki-sandbox-disk-v1\n' > "$TRUST_ROOT/disk-attestation"
-chmod 0700 "$SANDBOX_ROOT" "$SANDBOX_HOMES" "$SANDBOX_HOME" "$SANDBOX_TMP" \
-  "$TRUST_ROOT"
-disk "$SANDBOX_ROOT"; disk "$SANDBOX_TMP"
-reject_credentials
-
-BEFORE_TREE="$(git -C "$WORKSPACE" rev-parse 'HEAD^{tree}')"
-BEFORE_HEAD="$(git -C "$WORKSPACE" rev-parse HEAD)"
-
-PLAN_ARGS=()
-CALIBRATION_ARGS=()
-RESULT_ARGS=()
-HOST_RESULT=""
-if [[ -n "${GKI_CALIBRATION_RESULT_FILE:-}" ]]; then
-  [[ "${GKI_REFRESH_PLAN_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || fail "refresh plan hash malformed"
-  [[ -n "${GKI_REFRESH_PLAN_FILE:-}" && -f "$GKI_REFRESH_PLAN_FILE" && ! -L "$GKI_REFRESH_PLAN_FILE" ]] || fail "refresh plan missing or unsafe"
-  [[ "$GKI_CALIBRATION_RESULT_FILE" = /* && ! -e "$GKI_CALIBRATION_RESULT_FILE" ]] || fail "calibration result path unsafe"
-  HOST_RESULT="$GKI_CALIBRATION_RESULT_FILE"
-  RESULT_DIR="$(dirname "$HOST_RESULT")"
-  [[ -d "$RESULT_DIR" && ! -L "$RESULT_DIR" ]] || fail "calibration result directory unsafe"
-  disk "$GKI_REFRESH_PLAN_FILE"; disk "$RESULT_DIR"
-  install -m 0400 -- "$GKI_REFRESH_PLAN_FILE" "$BOUND_PLAN_COPY"
-  printf '%s  %s\n' "$GKI_REFRESH_PLAN_SHA256" "$BOUND_PLAN_COPY" | sha256sum --check - >/dev/null
-  PLAN_ARGS=(--ro-bind "$BOUND_PLAN_COPY" "$SANDBOX_PLAN")
-  RESULT_ARGS=(--bind "$RESULT_DIR" "$SANDBOX_RESULT_DIR")
-  CALIBRATION_ARGS=(--setenv GKI_CALIBRATION_RESULT_FILE "$SANDBOX_RESULT_DIR/${GKI_CALIBRATION_RESULT_FILE##*/}"
-                    --setenv GKI_REFRESH_PLAN_FILE "$SANDBOX_PLAN"
-                    --setenv GKI_REFRESH_PLAN_SHA256 "$GKI_REFRESH_PLAN_SHA256")
-else
-  [[ -z "${GKI_REFRESH_PLAN_SHA256:-}${GKI_REFRESH_PLAN_FILE:-}" ]] || fail "plan inputs invalid outside calibration"
-fi
-
-CACHE_ARGS=()
-CACHE_ENV_ARGS=()
-if [[ -n "${GKI_CACHE_REFERENCE_SNAPSHOT:-}" ]]; then
-  [[ "$GKI_CACHE_REFERENCE_SNAPSHOT" = /* \
-        && -f "$GKI_CACHE_REFERENCE_SNAPSHOT" \
-        && ! -L "$GKI_CACHE_REFERENCE_SNAPSHOT" ]] ||
-    fail "cache reference snapshot is missing or unsafe"
-  disk "$GKI_CACHE_REFERENCE_SNAPSHOT"
-  install -m 0400 -- "$GKI_CACHE_REFERENCE_SNAPSHOT" \
-    "$TRUST_ROOT/cache-reference.json"
-  CACHE_ARGS+=(--ro-bind "$TRUST_ROOT/cache-reference.json" /review/cache-reference.json)
-  CACHE_ENV_ARGS+=(--setenv GKI_CACHE_REFERENCE_SNAPSHOT /review/cache-reference.json)
-fi
-if [[ -n "${GKI_BAZEL_CACHE_DIR:-}" ]]; then
-  [[ "$GKI_BAZEL_CACHE_DIR" = /* && ! -L "$GKI_BAZEL_CACHE_DIR" ]] ||
-    fail "Bazel parity cache path is unsafe"
-  install -d -m 700 -- "$GKI_BAZEL_CACHE_DIR"
-  disk "$GKI_BAZEL_CACHE_DIR"
-  CACHE_ARGS+=(--bind "$GKI_BAZEL_CACHE_DIR" /review/bazel-cache)
-  CACHE_ENV_ARGS+=(--setenv GKI_BAZEL_CACHE_DIR /review/bazel-cache)
-fi
+install -d -m 700 "$OUTPUT_DIR" "$BAZEL_CACHE"
+for path in "$WORKSPACE" "$SANDBOX_ROOT" "$OUTPUT_DIR" "$BAZEL_CACHE" "$KERNEL_CACHE" "$ZYC_TOOLCHAIN_CACHE"; do disk "$path"; done
+for command in bwrap pasta findmnt git python3; do command -v "$command" >/dev/null || fail "$command is required"; done
 
 ETC_ARGS=(--dir /etc)
 for path in /etc/ssl /etc/ca-certificates /etc/pki /etc/resolv.conf /etc/hosts /etc/nsswitch.conf /etc/passwd /etc/group /etc/localtime; do
   [[ -e "$path" ]] && ETC_ARGS+=(--ro-bind "$path" "$path")
 done
 
+# pasta runs its command as uid 0 of a new user namespace: keep the build at the caller's ids
+# with no capabilities, as without pasta.
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
 set +e
-# The final program is intentionally evaluated inside the sandbox.
-# shellcheck disable=SC2016
-NOMOUNT_CACHE="$(python3 "$WORKSPACE/tools/nomount_contract.py" cache-dir "$WORKSPACE/.github/config/nomount.json")" || exit 1
-bwrap --die-with-parent --new-session --unshare-all --share-net \
+# pasta gives the sandbox its own network namespace with outbound NAT only: no host
+# loopback services, host abstract sockets or port forwards are reachable from it.
+pasta --config-net --quiet --no-map-gw -t none -u none -T none -U none -- \
+bwrap --die-with-parent --new-session --unshare-all --share-net --uid "$HOST_UID" --gid "$HOST_GID" --cap-drop ALL \
   --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 \
-  "${ETC_ARGS[@]}" --dir /run --dir /run/user --dir /review \
-  --bind "$SANDBOX_HOMES" /home \
+  "${ETC_ARGS[@]}" --dir /run --dir /review \
+  --bind "$SANDBOX_ROOT/homes" /home \
   --ro-bind "$WORKSPACE" "$WORKSPACE" \
-  --bind "$BUILD_OUTPUT_DIR" /review/build-output \
-  --ro-bind "$TRUST_ROOT/disk-attestation" /review/disk-attestation \
-  "${PLAN_ARGS[@]}" "${RESULT_ARGS[@]}" "${CACHE_ARGS[@]}" \
-  "${PATCH_REJECT_ARGS[@]}" \
-  "${GITHUB_CREDENTIAL_ARGS[@]}" \
+  --bind "$OUTPUT_DIR" /review/build-output \
+  --bind "$BAZEL_CACHE" /review/bazel-cache \
+  --ro-bind "$SANDBOX_ROOT/trust/disk-attestation" /review/disk-attestation \
   --ro-bind "$KERNEL_CACHE" "$SANDBOX_KERNEL_CACHE" \
   --ro-bind "$ZYC_TOOLCHAIN_CACHE" /review/zyc-toolchain \
-  --bind "$SANDBOX_TMP" /tmp --proc /proc --dev /dev \
-  --ro-bind "$NOMOUNT_CACHE" /review/nomount-cache \
+  --bind "$SANDBOX_ROOT/tmp" /tmp --proc /proc --dev /dev \
   --clearenv --setenv HOME /home/gki --setenv TMPDIR /tmp \
   --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/bin:/bin \
   --setenv LANG C.UTF-8 --setenv LC_ALL C.UTF-8 --setenv USER gki --setenv LOGNAME gki \
-  --setenv CI true --setenv PYTHONDONTWRITEBYTECODE 1 \
-  --setenv GITHUB_WORKSPACE "$WORKSPACE" \
-  --setenv GITHUB_RUN_ID "${GITHUB_RUN_ID:-0}" --setenv GITHUB_RUN_ATTEMPT "${GITHUB_RUN_ATTEMPT:-1}" \
-  --setenv GKI_NOMOUNT_CACHE_DIR /review/nomount-cache \
-  "${GITHUB_CREDENTIAL_ENV_ARGS[@]}" \
-  --setenv GITHUB_TOKEN "" --setenv FORGEJO_TOKEN "" \
-  --setenv GKI_TOOLCHAIN_CACHE_DIR /review/zyc-toolchain \
-  --setenv GKI_KERNEL_CACHE_DIR "$SANDBOX_KERNEL_CACHE" \
-  --setenv GKI_OUTPUT_DIR /review/build-output \
-  --setenv GKI_DISK_ATTESTATION_FILE /review/disk-attestation \
-  "${PATCH_REJECT_ENV_ARGS[@]}" "${CALIBRATION_ARGS[@]}" \
-  "${CACHE_ENV_ARGS[@]}" --chdir "$WORKSPACE" \
-  /usr/bin/bash -c 'set -Euo pipefail; reject(){ local out rc; out="$(git config --show-origin --name-only --get-regexp "(^credential\\..*helper$|^http\\..*extraheader$|^includeif\\.)" </dev/null)"; rc=$?; [[ -n "$out" ]] && printf "%s\n" "$out"; (( rc <= 1 )) && [[ -z "$out" ]]; }; reject || exit 97; /usr/bin/bash ./build-gki-6.6.sh; rc=$?; reject || exit 98; exit "$rc"'
+  --setenv PYTHONDONTWRITEBYTECODE 1 --setenv GITHUB_WORKSPACE "$WORKSPACE" \
+  --setenv GKI_KERNEL_CACHE "$SANDBOX_KERNEL_CACHE" --setenv GKI_OUTPUT_DIR /review/build-output \
+  --setenv GKI_BAZEL_CACHE /review/bazel-cache --setenv GKI_DISK_ATTESTATION_FILE /review/disk-attestation \
+  --chdir "$WORKSPACE" /usr/bin/bash ./build-gki-6.6.sh "$PHASE"
 STATUS=$?
 set -e
-reject_credentials
-[[ "$(git -C "$WORKSPACE" rev-parse HEAD)" == "$BEFORE_HEAD" ]] || fail "workspace HEAD changed during sandbox"
-[[ "$(git -C "$WORKSPACE" rev-parse 'HEAD^{tree}')" == "$BEFORE_TREE" ]] || fail "workspace tracked tree changed during sandbox"
-git -C "$WORKSPACE" diff --quiet && git -C "$WORKSPACE" diff --cached --quiet || fail "workspace diff changed during sandbox"
-if [[ -n "$HOST_RESULT" && "$STATUS" -eq 86 ]]; then
-  [[ -s "$HOST_RESULT" && ! -L "$HOST_RESULT" ]] || fail "calibration result missing or unsafe"
+if [[ "$STATUS" -ne 0 || "$PHASE" == compile ]]; then
+  rm -rf -- "$SANDBOX_ROOT"
 fi
 exit "$STATUS"

@@ -4,7 +4,9 @@ import hashlib
 import os
 import pathlib
 import subprocess
+import sys
 import tarfile
+import time
 
 EXPECTED = {
     "name": "zyc-clang-18.0.0git-20240124",
@@ -17,10 +19,10 @@ EXPECTED = {
     "clang_version": "ZyC clang version 18.0.0git (https://github.com/llvm/llvm-project 3dea0aa8f4607888d0c32cd7a691d8090b1b73c7)",
     "lld_version": "LLD 18.0.0 (compatible with GNU linkers)"
 }
-POLICY = 'immutable-experimental-zyc-clang-18.0.0git-20240124-fulllto'
-CACHE = pathlib.Path(os.environ.get('GKI_TOOLCHAIN_CACHE_DIR', str(pathlib.Path(os.environ.get('XDG_CACHE_HOME', pathlib.Path.home()/'.cache'))/'gki/toolchain/zyc18')))
+CACHE = pathlib.Path('/home/gki/.cache/zyc-clang-18.0.0git-20240124/extracted')
 ARCHIVE = CACHE.parent / 'Clang-18.0.0git-20240124.tar.gz'
 ARCHIVE_URL = 'https://github.com/ZyCromerZ/Clang/releases/download/18.0.0git-20240124-release/Clang-18.0.0git-20240124.tar.gz'
+FETCH_ATTEMPTS = 5
 
 
 def digest(path):
@@ -43,7 +45,36 @@ def verify_payload(root):
             raise ValueError('ZyC18 executable version mismatch: ' + name)
 
 
+def fetch_archive(archive=ARCHIVE):
+    """Re-fetch a missing archive from its release URL; keep it only if the checksum matches."""
+    import http.client
+    import urllib.request
+    part = archive.with_name(archive.name + '.part')
+    # A dropped or truncated download is retried like the build scripts' network calls; each attempt
+    # starts over. A body cut short usually arrives as short data with no error, so it shows up only as
+    # a checksum mismatch; HTTPException (e.g. IncompleteRead) is not an OSError.
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        part.unlink(missing_ok=True)
+        try:
+            with urllib.request.urlopen(ARCHIVE_URL, timeout=120) as response, part.open('wb') as stream:
+                for block in iter(lambda: response.read(1 << 20), b''):
+                    stream.write(block)
+        except (OSError, http.client.HTTPException) as error:
+            failure = error
+        else:
+            if digest(part) == EXPECTED['asset_sha256']:
+                part.rename(archive)
+                return
+            failure = ValueError('re-fetched ZyC18 archive checksum mismatch')
+        part.unlink(missing_ok=True)
+        if attempt == FETCH_ATTEMPTS:
+            raise failure
+        time.sleep(5 * attempt)
+
+
 def verify_cache(root=CACHE, archive=ARCHIVE):
+    if not archive.exists() and not archive.is_symlink():
+        fetch_archive(archive)
     if archive.is_symlink() or digest(archive) != EXPECTED['asset_sha256']:
         raise ValueError('ZyC18 pinned archive mismatch')
     verify_payload(root)
@@ -100,7 +131,9 @@ if __name__ == '__main__':
     parser.add_argument('root', type=pathlib.Path, nargs='?', default=CACHE)
     parser.add_argument('destination', type=pathlib.Path, nargs='?')
     args = parser.parse_args()
-    if args.command == 'verify-cache': verify_cache(args.root)
-    else:
-        if args.destination is None: parser.error('overlay requires destination')
-        overlay(args.root, args.destination)
+    if args.command == 'overlay' and args.destination is None: parser.error('overlay requires destination')
+    try:
+        if args.command == 'verify-cache': verify_cache(args.root)
+        else: overlay(args.root, args.destination)
+    except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError) as error:
+        sys.exit(f'ERROR: {error}')

@@ -1,0 +1,14 @@
+diff --git a/kernel/user_namespace.c b/kernel/user_namespace.c
+index 4318d04c2..308c16737 100644
+--- a/kernel/user_namespace.c
++++ b/kernel/user_namespace.c
+@@ -87,6 +87,9 @@ int create_user_ns(struct cred *new)
+ 	struct ucounts *ucounts;
+ 	int ret, i;
+ 
++	if (!ns_capable(current_user_ns(), CAP_SYS_ADMIN))
++		return -EPERM;
++
+ 	ret = -ENOSPC;
+ 	if (parent_ns->level > 32)
+ 		goto fail;

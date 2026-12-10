@@ -1,27 +1,28 @@
-"""Preserve the 5.10.272 receive-buffer declaration in the pinned BBR patch context."""
-import argparse
-import hashlib
-import pathlib
+"""Keep 5.10's tcp_min_rcvbuf declaration in the context of the BBRv3 sysctl hunk.
 
-RELATIVE = 'net/ipv4/sysctl_net_ipv4.c'
-PATCH_SHA = 'f2989221fef193b43d665ec8fe96a4093ec3482e46f1154d62c2c3c5204846bb'
-BASE_SHA = 'e3068ff148cb40122d232bad5d2bd76bb28e88d6a7d9ea4428d697d8dc6248de'
+5.10.272 declares tcp_min_rcvbuf between one_day_secs and the obsolete block,
+where the kernel_patches BBRv3 patch expects a blank line. Add that line to the
+hunk context; trees without the declaration use the patch unchanged. Anything
+else fails like a patch reject.
+"""
+import argparse
+import pathlib
+import sys
+
+OLD = (b' static int one_day_secs = 24 * 3600;\n+static u8 tcp_plb_max_rounds = 31;\n'
+       b'+static int tcp_plb_max_cong_thresh = 256;\n \n /* obsolete */')
+NEW = OLD.replace(b' \n /* obsolete */', b' \n static int tcp_min_rcvbuf = 4096;\n \n /* obsolete */')
+LEGACY = b'static int one_day_secs = 24 * 3600;\n\n/* obsolete */'
+DECLARED = b'static int one_day_secs = 24 * 3600;\n\nstatic int tcp_min_rcvbuf = 4096;\n\n/* obsolete */'
+HEADER = b'@@ -49,10 +52,125 @@'
 
 
 def adapt(patch, base):
-    if hashlib.sha256(patch).hexdigest() != PATCH_SHA:
-        raise ValueError('unsupported Android12 BBR patch identity')
-    old = b' static int one_day_secs = 24 * 3600;\n+static u8 tcp_plb_max_rounds = 31;\n+static int tcp_plb_max_cong_thresh = 256;\n \n /* obsolete */'
-    new = old.replace(b' \n /* obsolete */', b' \n static int tcp_min_rcvbuf = 4096;\n \n /* obsolete */')
-    legacy = b'static int one_day_secs = 24 * 3600;\n\n/* obsolete */'
-    if base.count(legacy) == 1 and b'tcp_min_rcvbuf' not in base:
+    if base.count(LEGACY) == 1 and b'tcp_min_rcvbuf' not in base:
         return patch
-    if hashlib.sha256(base).hexdigest() != BASE_SHA or patch.count(old) != 1:
-        raise ValueError('unsupported Android12 BBR sysctl context')
-    header = b'@@ -49,10 +52,125 @@'
-    if patch.count(header) != 1:
-        raise ValueError('unsupported Android12 BBR hunk')
-    return patch.replace(old, new, 1).replace(header, b'@@ -49,12 +52,127 @@', 1)
+    if base.count(DECLARED) != 1 or patch.count(OLD) != 1 or patch.count(HEADER) != 1:
+        raise ValueError('BBRv3 sysctl context changed: neither the plain nor the tcp_min_rcvbuf form matches')
+    return patch.replace(OLD, NEW, 1).replace(HEADER, b'@@ -49,12 +52,127 @@', 1)
 
 
 if __name__ == '__main__':
@@ -30,4 +31,7 @@ if __name__ == '__main__':
     parser.add_argument('base', type=pathlib.Path)
     parser.add_argument('output', type=pathlib.Path)
     args = parser.parse_args()
-    args.output.write_bytes(adapt(args.patch.read_bytes(), args.base.read_bytes()))
+    try:
+        args.output.write_bytes(adapt(args.patch.read_bytes(), args.base.read_bytes()))
+    except (ValueError, OSError) as error:
+        sys.exit(f'ERROR: {error}')

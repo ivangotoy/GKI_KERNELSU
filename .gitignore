@@ -4,12 +4,3 @@ kernel-manifests/
 kernels/
 bbr/
 __pycache__/
-.codex-work/
-
-# Build outputs and externally fetched module prerequisites stay out of source.
-/gki-a*.zip
-/gki-a*.json
-/gki-a*.resolved-manifest.xml
-/gki-a*.partial
-/source-integration/
-/resources/nomount/

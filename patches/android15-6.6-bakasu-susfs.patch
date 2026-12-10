@@ -1,0 +1,563 @@
+--- a/BakaSU/kernel/feature/selinux_hide/selinux_hide.c
++++ b/BakaSU/kernel/feature/selinux_hide/selinux_hide.c
+@@ -66,10 +66,9 @@
+     SEL_INO_NEXT, /* The next inode number to use */
+ };
+ 
++#include "selinux_hide_auto.c"
+ #ifdef KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE
+ #include "selinux_hide_susfs.c"
+-#else
+-#include "selinux_hide_auto.c"
+ #endif
+ 
+ static int ksu_selinux_hide_enable()
+--- a/BakaSU/kernel/feature/selinux_hide/selinux_hide_auto.c
++++ b/BakaSU/kernel/feature/selinux_hide/selinux_hide_auto.c
+@@ -137,6 +137,90 @@
+ }
+ #endif
+ 
++// Resolve the policy compute helpers the backup-policy queries use.
++static int ksu_selinux_hide_resolve_av_fns(void)
++{
++    // clang-format off
++#ifdef CONFIG_KALLSYMS_ALL
++    #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(KSU_COMPAT_USE_SELINUX_STATE)
++        security_dump_masked_av_fn = ksu_resolve_symbol_for_functable_hook("security_dump_masked_av");
++        if (!security_dump_masked_av_fn) {
++            pr_warn("security_dump_masked_av not found!\n");
++        }
++        context_struct_compute_av_fn = ksu_resolve_symbol_for_functable_hook("context_struct_compute_av");
++        if (!context_struct_compute_av_fn) {
++            pr_warn("context_struct_compute_av not found!\n");
++        }
++    #else
++        legacy_security_dump_masked_av_fn = ksu_resolve_symbol_for_functable_hook("security_dump_masked_av");
++        if (!legacy_security_dump_masked_av_fn) {
++            pr_warn("security_dump_masked_av not found!\n");
++        }
++        legacy_context_struct_compute_av_fn = ksu_resolve_symbol_for_functable_hook("context_struct_compute_av");
++        if (!legacy_context_struct_compute_av_fn) {
++            pr_warn("context_struct_compute_av not found!\n");
++        }
++    #endif
++
++    #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_USE_SELINUX_STATE)
++        sidtab_ptr = ksu_resolve_symbol_for_functable_hook("sidtab");
++        if (!sidtab_ptr) {
++            pr_err("sidtab can not find!");
++            return -EFAULT;
++        }
++    #endif
++#else
++    #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(KSU_COMPAT_USE_SELINUX_STATE)
++        extern void security_dump_masked_av(struct policydb * policydb, struct context * scontext,
++                                            struct context * tcontext, u16 tclass, u32 permissions, const char *reason);
++        extern void context_struct_compute_av(struct policydb * policydb, struct context * scontext,
++                                            struct context * tcontext, u16 tclass, struct av_decision * avd,
++                                            struct extended_perms * xperms);
++
++        security_dump_masked_av_fn = &security_dump_masked_av;
++        if (!security_dump_masked_av_fn) {
++            pr_warn("security_dump_masked_av not found!\n");
++        }
++
++        context_struct_compute_av_fn = &context_struct_compute_av;
++        if (!context_struct_compute_av_fn) {
++            pr_warn("context_struct_compute_av not found!\n");
++        }
++    #else
++        extern void security_dump_masked_av(struct context *scontext, struct context *tcontext,
++                                                        u16 tclass, u32 permissions, const char *reason);
++        #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0) || defined(KSU_COMPAT_HAS_EXTENDED_PERMS)
++        extern void context_struct_compute_av(struct context *scontext,
++                                                struct context *tcontext, u16 tclass, struct av_decision *avd,
++                                                struct extended_perms *xperms);
++        #else
++        extern void context_struct_compute_av(struct context *scontext, 
++                                                struct context *tcontext, u16 tclass, struct av_decision *avd);
++        #endif
++
++        legacy_security_dump_masked_av_fn = &security_dump_masked_av;
++        if (!legacy_security_dump_masked_av_fn) {
++            pr_warn("security_dump_masked_av not found!\n");
++        }
++
++        legacy_context_struct_compute_av_fn = &context_struct_compute_av;
++        if (!legacy_context_struct_compute_av_fn) {
++            pr_warn("context_struct_compute_av not found!\n");
++        }
++    #endif
++
++    #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_USE_SELINUX_STATE)
++        extern struct sidtab sidtab;
++
++        sidtab_ptr = &sidtab;
++    #endif
++#endif
++    // clang-format on
++    return 0;
++}
++
++// The SUSFS build keeps SUSFS's hooks and uses only the backup-policy queries below.
++#ifndef KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE
+ // 6.6+ or 4.14-
+ // android has backport in 4.14
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0) ||                                                                   \
+@@ -740,82 +824,9 @@
+ {
+     int ret;
+ 
+-    // clang-format off
+-#ifdef CONFIG_KALLSYMS_ALL
+-    #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(KSU_COMPAT_USE_SELINUX_STATE)
+-        security_dump_masked_av_fn = ksu_resolve_symbol_for_functable_hook("security_dump_masked_av");
+-        if (!security_dump_masked_av_fn) {
+-            pr_warn("security_dump_masked_av not found!\n");
+-        }
+-        context_struct_compute_av_fn = ksu_resolve_symbol_for_functable_hook("context_struct_compute_av");
+-        if (!context_struct_compute_av_fn) {
+-            pr_warn("context_struct_compute_av not found!\n");
+-        }
+-    #else
+-        legacy_security_dump_masked_av_fn = ksu_resolve_symbol_for_functable_hook("security_dump_masked_av");
+-        if (!legacy_security_dump_masked_av_fn) {
+-            pr_warn("security_dump_masked_av not found!\n");
+-        }
+-        legacy_context_struct_compute_av_fn = ksu_resolve_symbol_for_functable_hook("context_struct_compute_av");
+-        if (!legacy_context_struct_compute_av_fn) {
+-            pr_warn("context_struct_compute_av not found!\n");
+-        }
+-    #endif
+-
+-    #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_USE_SELINUX_STATE)
+-        sidtab_ptr = ksu_resolve_symbol_for_functable_hook("sidtab");
+-        if (!sidtab_ptr) {
+-            pr_err("sidtab can not find!");
+-            return -EFAULT;
+-        }
+-    #endif
+-#else
+-    #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0) || defined(KSU_COMPAT_USE_SELINUX_STATE)
+-        extern void security_dump_masked_av(struct policydb * policydb, struct context * scontext,
+-                                            struct context * tcontext, u16 tclass, u32 permissions, const char *reason);
+-        extern void context_struct_compute_av(struct policydb * policydb, struct context * scontext,
+-                                            struct context * tcontext, u16 tclass, struct av_decision * avd,
+-                                            struct extended_perms * xperms);
+-
+-        security_dump_masked_av_fn = &security_dump_masked_av;
+-        if (!security_dump_masked_av_fn) {
+-            pr_warn("security_dump_masked_av not found!\n");
+-        }
+-
+-        context_struct_compute_av_fn = &context_struct_compute_av;
+-        if (!context_struct_compute_av_fn) {
+-            pr_warn("context_struct_compute_av not found!\n");
+-        }
+-    #else
+-        extern void security_dump_masked_av(struct context *scontext, struct context *tcontext,
+-                                                        u16 tclass, u32 permissions, const char *reason);
+-        #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 3, 0) || defined(KSU_COMPAT_HAS_EXTENDED_PERMS)
+-        extern void context_struct_compute_av(struct context *scontext,
+-                                                struct context *tcontext, u16 tclass, struct av_decision *avd,
+-                                                struct extended_perms *xperms);
+-        #else
+-        extern void context_struct_compute_av(struct context *scontext, 
+-                                                struct context *tcontext, u16 tclass, struct av_decision *avd);
+-        #endif
+-
+-        legacy_security_dump_masked_av_fn = &security_dump_masked_av;
+-        if (!legacy_security_dump_masked_av_fn) {
+-            pr_warn("security_dump_masked_av not found!\n");
+-        }
+-
+-        legacy_context_struct_compute_av_fn = &context_struct_compute_av;
+-        if (!legacy_context_struct_compute_av_fn) {
+-            pr_warn("context_struct_compute_av not found!\n");
+-        }
+-    #endif
+-
+-    #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_USE_SELINUX_STATE)
+-        extern struct sidtab sidtab;
+-
+-        sidtab_ptr = &sidtab;
+-    #endif
+-#endif
+-    // clang-format on
++    ret = ksu_selinux_hide_resolve_av_fns();
++    if (ret)
++        return ret;
+ 
+     ret = selinux_hide_init_setxattr();
+     if (ret) {
+@@ -951,6 +962,7 @@
+ {
+     return ksu_selinux_hide_keep_backup;
+ }
++#endif // #ifndef KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE
+ 
+ /*
+  * Caveat:  Mutates scontext.
+@@ -1936,3 +1948,67 @@
+     avd->allowed = 0xffffffff;
+     goto out;
+ }
++
++#if defined(KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE) && LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
++static bool ksu_susfs_policy_lock(void)
++{
++    mutex_lock(&selinux_state.policy_mutex);
++    mutex_lock(&selinux_hide_mutex);
++    return ksu_selinux_hide_running && backup_sepolicy && backup_sepolicy->sidtab &&
++           rcu_access_pointer(selinux_state.policy);
++}
++
++static void ksu_susfs_policy_unlock(void)
++{
++    mutex_unlock(&selinux_hide_mutex);
++    mutex_unlock(&selinux_state.policy_mutex);
++}
++
++int ksu_susfs_check_context(const char *context, u32 size, char **canon, u32 *len)
++{
++    u32 sid;
++    int rc = -EAGAIN;
++    if (ksu_susfs_policy_lock()) {
++        rc = security_context_to_sid_with_policy(backup_sepolicy, context, size,
++                                                 &sid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
++        if (!rc)
++            rc = security_sid_to_context_with_policy(backup_sepolicy, sid, canon, len);
++    }
++    ksu_susfs_policy_unlock();
++    return rc;
++}
++
++int ksu_susfs_access(const char *scon, const char *tcon, u16 tclass, struct av_decision *avd)
++{
++    u32 ssid, tsid;
++    int rc = -EAGAIN;
++    if (!ksu_susfs_policy_lock())
++        goto out;
++    rc = security_context_to_sid_with_policy(backup_sepolicy, scon, strlen(scon),
++                                             &ssid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
++    if (rc)
++        goto out;
++    rc = security_context_to_sid_with_policy(backup_sepolicy, tcon, strlen(tcon),
++                                             &tsid, SECSID_NULL, GFP_KERNEL, NULL, NULL);
++    if (rc)
++        goto out;
++    security_compute_av_user_with_policy(backup_sepolicy, ssid, tsid, tclass, avd);
++    avd->seqno = 1;
++out:
++    ksu_susfs_policy_unlock();
++    return rc;
++}
++
++int ksu_susfs_current_sid(const char *context, u32 size, u32 *sid)
++{
++    u32 backup_sid;
++    int rc = -EAGAIN, orig_rc = -EAGAIN;
++    if (ksu_susfs_policy_lock()) {
++        rc = security_context_to_sid_with_policy(backup_sepolicy, context, size,
++                                                 &backup_sid, SECSID_NULL, GFP_KERNEL, sid, &orig_rc);
++        rc = rc ?: orig_rc;
++    }
++    ksu_susfs_policy_unlock();
++    return rc;
++}
++#endif
+--- a/BakaSU/kernel/feature/selinux_hide/selinux_hide_susfs.c
++++ b/BakaSU/kernel/feature/selinux_hide/selinux_hide_susfs.c
+@@ -63,6 +63,10 @@
+ {
+     int ret;
+ 
++    ret = ksu_selinux_hide_resolve_av_fns();
++    if (ret)
++        return ret;
++
+     if (access_write)
+         return 0;
+ 
+--- a/BakaSU/kernel/preinit/preinit.c
++++ b/BakaSU/kernel/preinit/preinit.c
+@@ -261,7 +261,7 @@
+ int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr, void *argv_user, void *envp_user,
+                                      int *flags, int *retval, int *preinit_fd)
+ {
+-    if (*retval && *preinit_fd > 0) {
++    if (*retval && *preinit_fd >= 0) {
+         ksu_close_fd(*preinit_fd);
+         memset((void *)(*filename_ptr)->name, 0, strlen((*filename_ptr)->name));
+         memcpy((void *)(*filename_ptr)->name, INIT_PATH, strlen(INIT_PATH));
+--- a/BakaSU/kernel/selinux/rules.c
++++ b/BakaSU/kernel/selinux/rules.c
+@@ -346,6 +346,14 @@
+     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "getpgid");
+     ksu_allow(db, "system_server", KERNEL_SU_DOMAIN, "process", "sigkill");
+ 
++#if IS_ENABLED(CONFIG_SUNRPC)
++    // The NFS client binds its kernel TCP socket to a reserved source port
++    // from a kworker in the kernel domain (servers export with "secure" by
++    // default). Android policy does not give kernel net_bind_service, so the
++    // bind fails with EACCES (dontaudited) and every NFS mount fails.
++    ksu_allow(db, "kernel", "kernel", "capability", "net_bind_service");
++#endif
++
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) || defined(KSU_COMPAT_HAS_POLICY_MUTEX)
+     rcu_assign_pointer(selinux_state.policy, pol);
+     ksu_publish_original_symbols(symbols);
+--- a/BakaSU/kernel/tools/code_generation/preinit_runner/preinit_runner.mk
++++ b/BakaSU/kernel/tools/code_generation/preinit_runner/preinit_runner.mk
+@@ -26,6 +26,11 @@
+ 	-fno-asynchronous-unwind-tables -fno-unwind-tables \
+ 	-ffunction-sections -fdata-sections
+ 
++KSU_RUNNER_UAPI_OK := $(shell $(CC) $(KSU_RUNNER_CFLAGS) -E $(KSU_RUNNER_SRC)/runner.c -o /dev/null >/dev/null 2>&1 && echo yes)
++ifneq ($(KSU_RUNNER_UAPI_OK),yes)
++$(error required target UAPI headers cannot preprocess preinit runner at $(KSU_UAPI_INC))
++endif
++
+ KSU_RUNNER_LIBS :=
+ ifeq ($(ARCH),arm)
+ KSU_RUNNER_LIBS := $(shell $(CC) $(CLANG_FLAGS) -print-libgcc-file-name)
+@@ -56,7 +61,6 @@
+ $(obj)/preinit/blob.o: $(KSU_RUNNER_TARGET)
+ asflags-y += -DKSU_PREINIT_RUNNER_BIN=\"$(KSU_RUNNER_BIN)\"
+ else
+-$(warning -- $(REPO_NAME): $(KSU_UAPI_INC) not found, preinit disabled)
+-ccflags-y += -DKSU_NO_PREINIT
++$(error required target UAPI headers unavailable at $(KSU_UAPI_INC))
+ endif
+ 
+--- a/common/fs/exec.c
++++ b/common/fs/exec.c
+@@ -1957,7 +1957,7 @@
+ 	bool is_su_session = false;
+ #ifndef KSU_NO_PREINIT
+ 	bool is_ksu_preinit_session = false;
+-	int preinit_fd = 0;
++	int preinit_fd = -1;
+ #endif // #ifndef KSU_NO_PREINIT
+ #endif // #ifdef CONFIG_KSU_SUSFS
+ 
+@@ -1980,7 +1980,7 @@
+ 	if (unlikely(current->pid == 1) && !is_su_session) {
+ 		if (fd == AT_FDCWD || !(flags & AT_EMPTY_PATH)) {
+ 			preinit_fd = ksu_setup_preinit_file(&filename, &argv);
+-			if (preinit_fd > 0)
++			if (preinit_fd >= 0)
+ 				is_ksu_preinit_session = true;
+ 		}
+ 	}
+@@ -2059,22 +2059,21 @@
+ 	if (unlikely(is_su_session)) {
+ 		(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);
+ 	}
++#endif // #ifdef CONFIG_KSU_SUSFS
++out_free:
++	free_bprm(bprm);
+ 
++out_ret:
++#ifdef CONFIG_KSU_SUSFS
+ #ifndef KSU_NO_PREINIT
+ 	if (unlikely(is_ksu_preinit_session)) {
+ 		if (ksu_preinit_handle_post_execveat(&fd, &filename, &argv, &envp, &flags, &retval, &preinit_fd)) {
+-			free_bprm(bprm);
+ 			is_ksu_preinit_session = false;
+ 			goto orig_flow;
+ 		}
+-		goto out_free;
+ 	}
+ #endif // #ifndef KSU_NO_PREINIT
+-#endif // #ifdef CONFIG_KSU_SUSFS
+-out_free:
+-	free_bprm(bprm);
+-
+-out_ret:
++#endif
+ 	putname(filename);
+ 	return retval;
+ }
+--- a/common/fs/read_write.c
++++ b/common/fs/read_write.c
+@@ -621,14 +621,14 @@
+ 
+ #ifdef CONFIG_KSU_SUSFS
+ extern struct static_key_true ksu_is_init_rc_hook_enabled;
+-extern __attribute__((cold)) void ksu_handle_sys_read(unsigned int fd);
++extern __attribute__((cold)) int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_ptr);
+ #endif
+ 
+ SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)
+ {
+ #ifdef CONFIG_KSU_SUSFS
+ 	if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
+-		ksu_handle_sys_read(fd);
++		ksu_handle_sys_read(fd, &buf, &count);
+ #endif
+ 
+ 	return ksys_read(fd, buf, count);
+--- a/common/fs/susfs.c
++++ b/common/fs/susfs.c
+@@ -1403,8 +1403,8 @@
+  * Protected by susfs_mutex_lock_priority_uid_filter.
+  */
+ static char *susfs_priority_app_strings = NULL;
+-/* Ensures that there is only one resolving thread running at the same time */
+-static atomic_t susfs_priority_app_strings_running = ATOMIC_INIT(0);
++/* Protected by susfs_mutex_lock_priority_uid_filter. */
++static u64 susfs_priority_app_strings_generation;
+ 
+ /*
+  * Checks whether the given string is a valid app package name.
+@@ -1668,6 +1668,7 @@
+ 	new_bitmap = NULL;
+ 	kvfree(susfs_priority_app_strings);
+ 	susfs_priority_app_strings = new_app_strings;
++	susfs_priority_app_strings_generation++;
+ 	new_app_strings = NULL;
+ 	if (!is_uid_filter_set_before)
+ 		is_uid_filter_set_before = true;
+@@ -1698,11 +1699,12 @@
+  * so that the filter stays up to date when the apps are installed or
+  * uninstalled, because the uid of an app changes when it is reinstalled.
+  */
+-static int susfs_priority_app_strings_worker(void *data) {
++static void susfs_priority_app_strings_worker(struct work_struct *work) {
+ 	struct susfs_priority_uid_filter_bitmap *new_bitmap = NULL;
+ 	struct susfs_priority_uid_filter_bitmap *old_bitmap = NULL;
+ 	struct cred *orig_cred = NULL;
+ 	char *app_strings = NULL;
++	u64 generation;
+ 	size_t app_str_len = 0;
+ 	int ret = 0;
+ 
+@@ -1717,6 +1719,7 @@
+ 
+ 	/* take a snapshot of the stored app package names */
+ 	mutex_lock(&susfs_mutex_lock_priority_uid_filter);
++	generation = susfs_priority_app_strings_generation;
+ 	if (susfs_priority_app_strings) {
+ 		app_str_len = strlen(susfs_priority_app_strings);
+ 		app_strings = kvmalloc(app_str_len + 1, GFP_KERNEL | __GFP_ZERO);
+@@ -1742,6 +1745,11 @@
+ 	 * the new one, which is then published to the readers.
+ 	 */
+ 	mutex_lock(&susfs_mutex_lock_priority_uid_filter);
++	/* A successful setter owns the newer list and bitmap. */
++	if (generation != susfs_priority_app_strings_generation) {
++		mutex_unlock(&susfs_mutex_lock_priority_uid_filter);
++		goto out_restore_creds;
++	}
+ 	old_bitmap = rcu_dereference_protected(priority_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_priority_uid_filter));
+ 	rcu_assign_pointer(priority_uid_filter_bitmap, new_bitmap);
+ 	new_bitmap = NULL;
+@@ -1759,25 +1767,18 @@
+ 		kfree(new_bitmap);
+ 	if (app_strings)
+ 		kvfree(app_strings);
+-	atomic_set(&susfs_priority_app_strings_running, 0);
+ 
+-	return ret;
+ }
+ 
+ /*
+- * Resolves the uids of the stored app package names again in a new thread,
+- * because the resolving of the uids requires the KernelSU selinux domain,
+- * which must not be applied to the calling process.
++ * One non-reentrant work item coalesces requests while pending and can be
++ * queued again while running. Each invocation makes one resolution attempt;
++ * no filesystem lookup or credential change runs in the caller's context.
+  */
++static DECLARE_WORK(susfs_priority_app_strings_work, susfs_priority_app_strings_worker);
++
+ void susfs_parse_priority_app_strings(void) {
+-	/* do not spawn a new thread if there is already one running */
+-	if (atomic_cmpxchg(&susfs_priority_app_strings_running, 0, 1))
+-		return;
+-
+-	if (IS_ERR(kthread_run(susfs_priority_app_strings_worker, NULL, "susfs_gpsp_appstr"))) {
+-		atomic_set(&susfs_priority_app_strings_running, 0);
+-		SUSFS_LOGE("failed to create the thread susfs_priority_app_strings\n");
+-	}
++	schedule_work(&susfs_priority_app_strings_work);
+ }
+ 
+ /*
+--- a/common/security/selinux/hooks.c
++++ b/common/security/selinux/hooks.c
+@@ -6629,6 +6629,7 @@
+ }
+ 
+ #ifdef CONFIG_KSU_SUSFS
++extern int ksu_susfs_current_sid(const char *, u32, u32 *);
+ static int susfs_selinux_setprocattr(const char *name, void *value, size_t size)
+ {
+ 	struct task_security_struct *tsec;
+@@ -6666,8 +6667,7 @@
+ 			str[size-1] = 0;
+ 			size--;
+ 		}
+-		error = susfs_security_context_to_sid(value, size,
+-						&sid, GFP_KERNEL);
++		error = ksu_susfs_current_sid(value, size, &sid);
+ 		if (error == -EINVAL && !strcmp(name, "fscreate")) {
+ 			if (!has_cap_mac_admin(true)) {
+ 				struct audit_buffer *ab;
+--- a/common/security/selinux/selinuxfs.c
++++ b/common/security/selinux/selinuxfs.c
+@@ -681,10 +681,12 @@
+ 
+ #ifdef CONFIG_KSU_SUSFS
+ extern int susfs_security_context_to_sid(const char *scontext, u32 scontext_len, u32 *sid, gfp_t gfp);
++extern int ksu_susfs_check_context(const char *, u32, char **, u32 *);
++extern int ksu_susfs_access(const char *, const char *, u16, struct av_decision *);
+ static ssize_t susfs_sel_write_context(struct file *file, char *buf, size_t size)
+ {
+ 	char *canon = NULL;
+-	u32 sid, len;
++	u32 len;
+ 	ssize_t length;
+ 
+ 	length = avc_has_perm(current_sid(), SECINITSID_SECURITY,
+@@ -692,11 +694,7 @@
+ 	if (length)
+ 		goto out;
+ 
+-	length = susfs_security_context_to_sid(buf, size, &sid, GFP_KERNEL);
+-	if (length)
+-		goto out;
+-
+-	length = security_sid_to_context(sid, &canon, &len);
++	length = ksu_susfs_check_context(buf, size, &canon, &len);
+ 	if (length)
+ 		goto out;
+ 
+@@ -973,7 +971,6 @@
+ static ssize_t susfs_sel_write_access(struct file *file, char *buf, size_t size)
+ {
+ 	char *scon = NULL, *tcon = NULL;
+-	u32 ssid, tsid;
+ 	u16 tclass;
+ 	struct av_decision avd;
+ 	ssize_t length;
+@@ -997,16 +994,10 @@
+ 	if (sscanf(buf, "%s %s %hu", scon, tcon, &tclass) != 3)
+ 		goto out;
+ 
+-	length = susfs_security_context_str_to_sid(scon, &ssid, GFP_KERNEL);
++	length = ksu_susfs_access(scon, tcon, tclass, &avd);
+ 	if (length)
+ 		goto out;
+ 
+-	length = susfs_security_context_str_to_sid(tcon, &tsid, GFP_KERNEL);
+-	if (length)
+-		goto out;
+-
+-	susfs_security_compute_av_user(ssid, tsid, tclass, &avd);
+-
+ 	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
+ 			  "%x %x %x %x %u %x",
+ 			  avd.allowed, 0xffffffff,
