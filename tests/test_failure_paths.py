@@ -828,6 +828,39 @@ class Android15PreflightTests(unittest.TestCase):
             self.assertNotIn('VALIDATION-REACHED', result.stdout)
 
 
+class Android15StorageParentTests(unittest.TestCase):
+    """The 6.6 storage checks measure the nearest existing parent of a path that does not exist yet."""
+
+    def run_check(self, name, path):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            seen = root / 'seen'
+            df = (f'printf "%s\\n" "${{@: -1}}" >> {seen}\n'
+                  'printf "Filesystem Type 1K-blocks Used Available Capacity Mounted\\n'
+                  '/dev/vda1 ext4 9 9 999999999 1%% /\\n"\n')
+            stubs = {'df': df, 'findmnt': 'echo /dev/vda1 ext4\n', 'realpath': 'echo /dev/vda1\n'}
+            env = clean_env(root, tool_dir(root, ('bash', 'awk'), stubs))
+            script = ('set -Eeuo pipefail\n' + function(text, name)
+                      + f'{name} "$1" 1\necho CHECK-DONE\n')
+            try:
+                result = subprocess.run(['bash', '-c', script, 'check', path], cwd=root, env=env,
+                                        capture_output=True, text=True, timeout=10)
+            except subprocess.TimeoutExpired:
+                self.fail(f'{name} did not finish for {path}')
+            return result, seen.read_text().split()
+
+    def test_missing_paths_resolve_to_an_existing_parent(self):
+        absent_top = '/gki-absent-' + os.urandom(8).hex()
+        for name in ('require_disk_backed', 'require_free_space'):
+            for path, parent in ((absent_top + '/zyc18', '/'), ('missing/zyc18', '.'), ('missing', '.')):
+                with self.subTest(function=name, path=path):
+                    result, seen = self.run_check(name, path)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn('CHECK-DONE', result.stdout)
+                    self.assertEqual(seen[0], parent)
+
+
 class Android12PreflightTests(unittest.TestCase):
     """5.10 host tools needed later in the build are required before the build directory exists."""
 

@@ -145,7 +145,12 @@ resolve_official_tool() {
 require_disk_backed() {
   local path="$1" parent source fs fs_findmnt source_real attested=false
   parent="$path"
-  while [[ ! -e "$parent" ]]; do parent="${parent%/*}"; done
+  while [[ ! -e "$parent" ]]; do
+    case "$parent" in
+      */*) parent="${parent%/*}"; parent="${parent:-/}" ;;
+      *) parent=. ;;
+    esac
+  done
   fs="$(df -P -T "$parent" | awk 'NR == 2 {print $2}')"
   read -r source fs_findmnt < <(findmnt -no SOURCE,FSTYPE --target "$parent")
   [[ "$fs" == "$fs_findmnt" ]] || { echo "ERROR: filesystem identity mismatch for $path" >&2; exit 1; }
@@ -182,7 +187,12 @@ require_disk_backed() {
 require_free_space() {
   local path="$1" minimum_kib="$2" parent free_kib
   parent="$path"
-  while [[ ! -e "$parent" ]]; do parent="${parent%/*}"; done
+  while [[ ! -e "$parent" ]]; do
+    case "$parent" in
+      */*) parent="${parent%/*}"; parent="${parent:-/}" ;;
+      *) parent=. ;;
+    esac
+  done
   free_kib="$(df -Pk "$parent" | awk 'NR == 2 {print $4}')"
   if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || (( free_kib < minimum_kib )); then
     echo "ERROR: insufficient free disk space for $path: ${free_kib:-unknown} KiB" >&2
