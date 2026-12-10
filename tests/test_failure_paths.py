@@ -801,6 +801,22 @@ class Android15PreflightTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stdout)
             self.assertIn('required command is missing: rsync', result.stderr)
 
+    def test_frozen_calibration_from_another_month_fails_before_sources(self):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        start = text.index('CALIBRATION_STATE="$(json_value candidate_calibration.status)"')
+        block = text[start:text.index('\nesac\n', start) + 6]
+        stub = ('json_value() { case "$1" in candidate_calibration.status) echo frozen ;; '
+                'candidate_calibration.build_epoch) echo 1793852400 ;; esac; }\n')
+        for epoch, status in (('1796444400', 1), ('1793852400', 0)):
+            with self.subTest(epoch=epoch):
+                result = subprocess.run(['bash', '-c', 'set -Eeuo pipefail\n' + stub + block + 'echo CASE-PASSED\n'],
+                                        env=dict(os.environ, SOURCE_DATE_EPOCH=epoch),
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, status, result.stderr)
+                if status:
+                    self.assertIn('Wild build month requires recalibration', result.stderr)
+                    self.assertNotIn('CASE-PASSED', result.stdout)
+
     def test_unreadable_target_config_reaches_the_identity_guard(self):
         text = (ROOT / 'build-gki-6.6.sh').read_text()
         block = text[text.index('readarray -t CONFIG_IDENTITY'):text.index('PINNED_MANIFEST="$REPO_ROOT/')]

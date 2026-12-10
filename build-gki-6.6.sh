@@ -710,6 +710,9 @@ case "$CALIBRATION_STATE" in
     ;;
   frozen)
     [[ -z "${GKI_CALIBRATION_RESULT_FILE:-}" ]] || { echo "ERROR: frozen build cannot recalibrate" >&2; exit 1; }
+    [[ "$(json_value candidate_calibration.build_epoch)" == "$SOURCE_DATE_EPOCH" ]] || {
+      echo "ERROR: Wild build month requires recalibration" >&2; exit 1;
+    }
     ;;
   *) echo "ERROR: unknown Android15 calibration state" >&2; exit 1;;
 esac
