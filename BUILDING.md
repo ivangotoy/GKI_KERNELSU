@@ -23,7 +23,7 @@ The optional disk-isolated launchers are `tools/run-gki-5.10-sandbox.sh` and `to
 
 ## Host requirements
 
-Both builders run on Linux. They check the storage, command and compiler requirements below before they create a build directory:
+Both builders run on Linux. They check the command and compiler requirements below, and the storage of their main locations, before they create a build directory; the 5.10 compiler-cache checks run later, when the compiler cache is set up:
 
 - Storage: builds need disk-backed storage. The 6.6 builder and launcher, the 5.10 host-tool probe and the 5.10 compiler-cache temporary directory accept only ext4 or xfs; the 5.10 launcher rejects RAM-backed (tmpfs, ramfs, devtmpfs) and unidentified filesystems.
 - 5.10 host commands: `awk`, `base64`, `chmod`, `cmake`, `cmp`, `cp`, `curl`, `date`, `dd`, `df`, `dirname`, `env`, `find`, `findmnt`, `flock`, `gcc`, `git`, `grep`, `ln`, `make`, `mkdir`, `mktemp`, `mv`, `nproc`, `patch`, `python3`, `readlink`, `realpath`, `rm`, `rsync`, `sed`, `sha256sum`, `sleep`, `sort`, `tail`, `tee`, `timeout`, `touch` and `zip`. The `/usr/bin/ccache` described below is also required, but it is checked later, when the compiler cache is set up.
