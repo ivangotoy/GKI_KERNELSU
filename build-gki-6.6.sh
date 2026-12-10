@@ -41,9 +41,9 @@ print(data["kernel_version"])
 print(data["resolved_manifest"]["path"])
 PY
 )
-CONFIG_SOURCE_SHORT="${CONFIG_IDENTITY[0]}"
-CONFIG_KERNEL_VERSION="${CONFIG_IDENTITY[1]}"
-CONFIG_MANIFEST_RELATIVE="${CONFIG_IDENTITY[2]}"
+CONFIG_SOURCE_SHORT="${CONFIG_IDENTITY[0]:-}"
+CONFIG_KERNEL_VERSION="${CONFIG_IDENTITY[1]:-}"
+CONFIG_MANIFEST_RELATIVE="${CONFIG_IDENTITY[2]:-}"
 [[ "$CONFIG_SOURCE_SHORT" =~ ^[0-9a-f]{7}$ \
    && "$CONFIG_KERNEL_VERSION" =~ ^6\.6\.[0-9]+$ \
    && "$CONFIG_MANIFEST_RELATIVE" == ".github/config/manifests/android15-${CONFIG_KERNEL_VERSION}-lts-head.xml" ]] || {

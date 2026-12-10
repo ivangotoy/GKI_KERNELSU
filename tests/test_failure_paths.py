@@ -801,6 +801,21 @@ class Android15PreflightTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1, result.stdout)
             self.assertIn('required command is missing: rsync', result.stderr)
 
+    def test_unreadable_target_config_reaches_the_identity_guard(self):
+        text = (ROOT / 'build-gki-6.6.sh').read_text()
+        block = text[text.index('readarray -t CONFIG_IDENTITY'):text.index('PINNED_MANIFEST="$REPO_ROOT/')]
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            config = pathlib.Path(directory) / 'config.json'
+            for content in ('{}', 'not json'):
+                with self.subTest(content=content):
+                    config.write_text(content)
+                    result = subprocess.run(['bash', '-c', 'set -Eeuo pipefail\n' + block],
+                                            env=dict(os.environ, TARGET_CONFIG=str(config)),
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('malformed selected source/version/manifest identity', result.stderr)
+                    self.assertNotIn('unbound variable', result.stderr)
+
     def test_missing_cache_reference_snapshot_fails_before_validation(self):
         text = (ROOT / 'build-gki-6.6.sh').read_text()
         start = text.index('\nfor tool in ')
