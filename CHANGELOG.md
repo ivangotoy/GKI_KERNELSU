@@ -13,6 +13,7 @@ This changelog starts in December 2026; earlier changes are recorded only in the
 - `build-gki-6.6.sh` reports `malformed selected source/version/manifest identity` when its target config cannot be read or lacks the identity fields; previously it stopped with an `unbound variable` error.
 - The component-refresh tools keep the permissions of the files they rewrite or restore on rollback. Previously `tools/refresh_android12_components.py` left `build-gki-5.10.sh` and `tests/validate-host-build.sh` without their executable bit, and both tools restored a rolled-back deleted file with default permissions.
 - A direct `build-gki-6.6.sh` run with a frozen calibration from another month now stops with `Wild build month requires recalibration` before it fetches sources; previously the same refusal came only after the kernel source sync.
+- `build-gki-6.6.sh` also checks `cat`, `date`, `find` and `sleep` at preflight; previously a host without one of them failed only after the kernel source sync or the build.
 - The tests no longer need PyYAML: `tests/test_wild_oct29.py` imported it only for an unused helper, so on a host without PyYAML the whole module failed to import and none of its tests ran.
 - `tests/test-compiled-config-inventory.py` is renamed `tests/test_compiled_config_inventory.py`, so `python3 -m unittest discover -s tests` now runs its tests too; the separate `python3 tests/test-compiled-config-inventory.py` command is gone (the renamed file still runs on its own).
 
