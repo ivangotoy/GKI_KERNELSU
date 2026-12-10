@@ -42,7 +42,7 @@ class EntryArgumentTests(unittest.TestCase):
 
     def test_unknown_arguments_are_usage_errors(self):
         cases = [(script, args) for script in BUILDERS + LAUNCHERS
-                 for args in (('--bogus',), ('',), ('--help', 'extra'))]
+                 for args in (('--bogus',), ('',), ('--help', 'extra'), ('x:--source-only', 'dir'))]
         cases += [(script, ('--source-only',)) for script in LAUNCHERS]
         for script, arguments in cases:
             with self.subTest(script=script, arguments=arguments):

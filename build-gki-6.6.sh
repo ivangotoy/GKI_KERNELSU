@@ -10,11 +10,14 @@ usage() {
     '--source-only integrates the pinned sources into a new disk directory without compiling.' \
     'Requirements and environment variables: BUILDING.md.'
 }
-case "$#:${1:-}" in
-  0:|*:--source-only) ;;
-  1:--help|1:-h) usage; exit 0 ;;
-  *) usage >&2; exit 2 ;;
-esac
+if [[ "$#" == 1 && ( "$1" == --help || "$1" == -h ) ]]; then
+  usage
+  exit 0
+fi
+if [[ "$#" != 0 && "$1" != --source-only ]]; then
+  usage >&2
+  exit 2
+fi
 
 REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd -P)}"
 HOST_HOME="${HOME:?HOME must be set}"
