@@ -862,6 +862,45 @@ class Android15PreflightTests(unittest.TestCase):
             self.assertNotIn('VALIDATION-REACHED', result.stdout)
 
 
+class CalibrationEmitTests(unittest.TestCase):
+    """A calibration result that fails validation is not left at the output path."""
+
+    def test_rejected_result_is_removed(self):
+        from unittest import mock
+        from tools import bakasu_workflow as workflow
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as directory:
+            root = pathlib.Path(directory)
+            profile = root / workflow.PROFILE
+            profile.parent.mkdir(parents=True)
+            profile.write_text(json.dumps({key: {} for key in (
+                'build_identity', 'dependencies', 'droidspaces_contract', 'kernelsu_identity',
+                'official_toolchain', 'resolved_manifest')} | {'build_profile': {'nomount_requested_value': 'y'}}))
+            source = root / 'source'
+            source.mkdir()
+            (source / 'bakasu-pin-integrity.json').write_text('{}')
+            inventory = root / 'inventory.json'
+            inventory.write_text(json.dumps({'build_identity': {}, 'config_sha256': '0' * 64}))
+            image = root / 'Image'
+            image.write_bytes(b'image')
+            output = root / 'calibration.json'
+            stubs = dict(load_bound_plan=mock.Mock(return_value={'base_repository_commit': 'b' * 40,
+                                                                 'susfs_patches': []}),
+                         validate_plan=mock.Mock(), calibration_state=mock.Mock(return_value='pending'),
+                         nomount_identity=mock.Mock(return_value={}),
+                         selected_source_identity=mock.Mock(return_value={}),
+                         parse_calibration=mock.Mock(side_effect=ValueError('rejected calibration')))
+            environment = dict(GKI_REFRESH_PLAN_FILE=str(root / 'plan.json'),
+                               GKI_REFRESH_PLAN_SHA256='0' * 64, GITHUB_RUN_ID='1')
+            with mock.patch.multiple(workflow.refresh, **stubs), \
+                    mock.patch.multiple(workflow.bakasu_contract, load_source_evidence=mock.Mock(return_value={}),
+                                        selected_source=mock.Mock(return_value={})), \
+                    mock.patch.object(workflow.subprocess, 'check_output', return_value='a' * 40), \
+                    mock.patch.dict(os.environ, environment), \
+                    self.assertRaisesRegex(ValueError, 'rejected calibration'):
+                workflow.emit(root, source, inventory, image, output)
+            self.assertFalse(output.exists())
+
+
 class Android15StorageParentTests(unittest.TestCase):
     """The 6.6 storage checks measure the nearest existing parent of a path that does not exist yet."""
 

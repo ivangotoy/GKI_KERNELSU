@@ -93,8 +93,12 @@ def emit(root, source, inventory, image, output):
                    "normalized_config_sha256": compiled["config_sha256"]},
     }
     refresh.atomic_write(output, (json.dumps(result, indent=2, sort_keys=True) + "\n").encode())
-    refresh.parse_calibration(output, plan_path, commit, result["forgejo_run_id"],
-                              result["forgejo_run_attempt"], profile, result["candidate_config_sha256"])
+    try:
+        refresh.parse_calibration(output, plan_path, commit, result["forgejo_run_id"],
+                                  result["forgejo_run_attempt"], profile, result["candidate_config_sha256"])
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
 
 
 def main():

@@ -43,7 +43,7 @@
     "tools/bakasu_contract.py": "81b50e8f35384ecd71c7fc003afb8cd74c897db1467dd42eb6bfd3513767c0dd",
     "tools/bakasu_handoff.py": "35f0a7c4496a73b4c5eca6f0598fb45c4b741b5845a6bd44ef136db53bfc20a4",
     "tools/bakasu_source.py": "d87e9f88bc9712ba2660aedaf567282b49a5eaac1a4766b62475c19f13e2b6b5",
-    "tools/bakasu_workflow.py": "abfd8f3513a42d0d631432db633d5f69c03ef34efd3298c12b29feaa25d57b6e",
+    "tools/bakasu_workflow.py": "a29bde4b78b5e1651a720076e8f79cda12cda2bc95298729736c082978538848",
     "tools/baseband-guard-contract.py": "af26b98f0284b451ae5b2af0487cff6fcbd3360674b6f00b3f9f7744f9ddc0a0",
     "tools/cache-correctness-audit.py": "73dbf277411e201ec9777aa9abd88f6979ffc586f7d898b34c148f45a71ecff3",
     "tools/ccache-clang-wrapper.sh": "585bbb8da4fe65670a47952c8534c0699247fa44d8db44e31b298a19cf93f4ce",
