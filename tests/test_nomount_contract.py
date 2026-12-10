@@ -129,8 +129,6 @@ class NoMountContractTests(unittest.TestCase):
     def setUpClass(cls):
         SCRATCH.mkdir(parents=True, exist_ok=True)
 
-    pass
-
     def test_one_shared_exact_snapshot_identity_rejects_floats_and_mismatches(self):
         self.assertTrue(CONTRACT.is_file(), "shared NoMount contract is missing")
         data = json.loads(CONTRACT.read_text())
@@ -201,8 +199,6 @@ class NoMountContractTests(unittest.TestCase):
         first = tool.pending_identity_label(identity)
         identity["module_asset_sha256"] = "f" * 64
         self.assertNotEqual(first, tool.pending_identity_label(identity))
-
-    pass
 
     def test_contract_schema_and_provenance_binding_are_strict(self):
         tool = load_tool()
@@ -308,8 +304,8 @@ class NoMountContractTests(unittest.TestCase):
             def identity(_repository):
                 return contract["commit"], contract["kernel_source_tree"]
 
-            tool.source_git_identity = identity
-            tool.verify_source(contract, repository, fs.parent)
+            with mock.patch.object(tool, "source_git_identity", side_effect=identity):
+                tool.verify_source(contract, repository, fs.parent)
             for head, tree in (("f" * 40, contract["kernel_source_tree"]),
                                (contract["commit"], "f" * 40)):
                 with mock.patch.object(tool, "source_git_identity", return_value=(head, tree)):
@@ -397,8 +393,6 @@ class NoMountContractTests(unittest.TestCase):
                 write_module_zip(archive, prop, entries)
                 with self.subTest(name=name), self.assertRaises(tool.ContractError):
                     tool.validate_module_structure(archive)
-
-    pass
 
     def test_compiled_config_calibrations_are_pending_after_nomount_change(self):
         build12 = BUILD_12.read_text()

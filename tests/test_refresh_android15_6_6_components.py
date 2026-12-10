@@ -199,8 +199,6 @@ class PreserveInputsRepairTests(unittest.TestCase):
         self.epoch = tool.refresh_source_contract.gki.wild_build_epoch(self.data)
 
 
-    pass
-
     def test_fixture_setup_is_independent_of_ambient_review_metadata(self):
         config_path = ROOT / '.github/config/android15-6.6.json'
         ambient = json.loads(config_path.read_text())
@@ -396,8 +394,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
         for value in ('', 0, True, None):
             bad = copy.deepcopy(data); bad['candidate_calibration']['build_epoch'] = value
             with self.assertRaises(tool.RefreshError): tool.calibration_state(bad)
-
-    pass
 
     def setUp(self):
         from tests.bakasu_producer_fixture import producer
@@ -711,21 +707,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
         self.assertEqual(approval['base_repository_commit'], H('9'))
         self.assertEqual(approval['refresh_plan_sha256'], tool.sha256_bytes(self.report.read_bytes()))
 
-    def test_explicit_build_contract_recalibration_request_is_stale(self):
-        candidate = self.fixture.discover()
-        tool.apply_plan(self.cfg, self.report, candidate)
-        self.assertEqual(tool.calibration_state(self.fixture.data), 'pending')
-        result = self.fixture.calibration(self.fixture.data)
-        tool.freeze_calibration(self.cfg, result, self.report, self.approval, H('a'), '123', '1',
-                                'fixture', tool.sha256_bytes(self.report.read_bytes()))
-        data = json.loads(self.cfg.read_text())
-        self.assertEqual(tool.calibration_state(data), 'frozen')
-        epoch = data['candidate_calibration']['build_epoch']
-        self.assertEqual(tool.calibration_state(data, current_epoch=epoch+1), 'stale')
-        for value in ('', 0, True, None):
-            bad = copy.deepcopy(data); bad['candidate_calibration']['build_epoch'] = value
-            with self.assertRaises(tool.RefreshError): tool.calibration_state(bad)
-
 
 
     def test_no_component_change_consumes_recalibration_request_atomically(self):
@@ -733,21 +714,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
         self.assertTrue(candidate['recalibration_requested'])
         self.assertTrue(tool.apply_plan(self.cfg, self.report, candidate))
         self.assertEqual(tool.calibration_state(json.loads(self.cfg.read_text())), 'pending')
-
-    def test_calibration_state_models_pending_frozen_and_canonical_contracts(self):
-        candidate = self.fixture.discover()
-        tool.apply_plan(self.cfg, self.report, candidate)
-        self.assertEqual(tool.calibration_state(self.fixture.data), 'pending')
-        result = self.fixture.calibration(self.fixture.data)
-        tool.freeze_calibration(self.cfg, result, self.report, self.approval, H('a'), '123', '1',
-                                'fixture', tool.sha256_bytes(self.report.read_bytes()))
-        data = json.loads(self.cfg.read_text())
-        self.assertEqual(tool.calibration_state(data), 'frozen')
-        epoch = data['candidate_calibration']['build_epoch']
-        self.assertEqual(tool.calibration_state(data, current_epoch=epoch+1), 'stale')
-        for value in ('', 0, True, None):
-            bad = copy.deepcopy(data); bad['candidate_calibration']['build_epoch'] = value
-            with self.assertRaises(tool.RefreshError): tool.calibration_state(bad)
 
     def test_rejects_incoherent_nonforward_and_bad_set(self):
         for mutate in (
@@ -1199,16 +1165,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
 
 
 
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
     def test_gitignore_covers_pycache_before_clean_worktree_gate(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         gitignore = (root / ".gitignore").read_text()
@@ -1216,8 +1172,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
         build = (root / "build-gki-6.6.sh").read_text()
         self.assertIn("status --porcelain --untracked-files=all", build)
         self.assertIn("repository worktree is not clean", build)
-
-    pass
 
     def test_dedicated_evidence_and_runbook(self):
         from tools import bakasu_baseline
@@ -1245,8 +1199,6 @@ class RefreshAndroid1566Test(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SharedBakaLifecycleFixtureTests(unittest.TestCase):
@@ -1322,3 +1274,7 @@ class SharedBakaLifecycleFixtureTests(unittest.TestCase):
                     self.assertEqual(candidate['schema_version'], 3)
                     self.assertEqual(candidate['root_implementation'], 'bakasu')
                     self.assertNotIn('kernelsu_official_freshness', candidate)
+
+
+if __name__ == "__main__":
+    unittest.main()

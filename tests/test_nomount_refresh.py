@@ -153,8 +153,6 @@ class NoMountRefreshTests(unittest.TestCase):
         with self.assertRaisesRegex(contract.ContractError, "no authorized branch"):
             self.discover()
 
-    pass
-
     def test_synthetic_mixed_listing_count_checked_before_filtering(self):
         self.runs = [self.run, {**self.run, "head_branch": "test-p1"}]
         original_api = self.api
@@ -168,8 +166,6 @@ class NoMountRefreshTests(unittest.TestCase):
         with mock.patch.object(self, "api", side_effect=incomplete):
             with self.assertRaisesRegex(contract.ContractError, "listing incomplete"):
                 self.discover()
-
-    pass
 
     def test_corrupt_bytes_and_ref_movement_fail_closed(self):
         with self.assertRaises(contract.ContractError):

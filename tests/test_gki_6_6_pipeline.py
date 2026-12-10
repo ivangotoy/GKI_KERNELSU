@@ -67,8 +67,6 @@ def sha256(path: pathlib.Path) -> str:
 
 
 class Gki66PipelineContract(unittest.TestCase):
-    pass
-
     def test_nomount_setup_enables_config_and_keeps_source_wiring(self):
         text = SCRIPT.read_text()
         setup = text.split("setup_nomount() {", 1)[1].split("\n}\n", 1)[0]
@@ -360,10 +358,6 @@ class Gki66PipelineContract(unittest.TestCase):
                 env=dict(os.environ, CALIBRATION_STATE='stale'), capture_output=True, text=True)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertIn('build contract calibration is stale', rejected.stderr)
-
-    pass
-
-    pass
 
     def test_all_manifest_projects_are_frozen(self):
         data, _ = self.committed_component_contract()
@@ -944,8 +938,6 @@ sys.exit(18 if mode == "interrupted" else 0)
         self.assert_valid_calibration(data["candidate_calibration"])
         refresh_tool.refresh_source_contract.gki.validate_target(data)
 
-    pass
-
     def test_calibration_contract_rejects_nonexact_shape(self):
         valid = {
             "expected_compiled_config_sha256": "1" * 64,
@@ -1079,8 +1071,6 @@ sys.exit(18 if mode == "interrupted" else 0)
         self.assertIn('"calibration_sha256": os.environ["CALIBRATION_EVIDENCE_SHA256"]', text)
         self.assertIn('"zip_method": "deflated"', text)
         self.assertIn('"zip_compression_level": 9', text)
-
-    pass
 
     def test_provenance_carries_full_contract_observation_identity_and_candidate_policy(self):
         text = SCRIPT.read_text()
@@ -1227,8 +1217,6 @@ verify_component_freshness "$PHASE"
                     self.assertNotIn("secret-canary", result.stderr)
                     self.assertNotIn("LTS checked", result.stdout)
                     self.assertEqual(trace.count(rows[component][:2]), 5 if failures else 1)
-
-    pass
 
 
 if __name__ == "__main__":

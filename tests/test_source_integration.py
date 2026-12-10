@@ -244,8 +244,6 @@ class SourceBoundaryTests(unittest.TestCase):
                 self.assertEqual(common, [dict(path='common', commit=commit,
                     url='https://android.googlesource.com/kernel/common')])
 
-    pass
-
 
 class AdapterEvidenceTests(unittest.TestCase):
     def test_producer_consumers_and_tampered_record(self):
@@ -340,8 +338,6 @@ class AdapterEvidenceTests(unittest.TestCase):
             self.assertEqual(result['dependencies']['susfs_read_context'], {'fixture': 'read-boundary'})
             read_verify.assert_called_once()
             self.assertEqual((root / 'susfs4ksu' / context.PATCH_PATH).read_bytes(), raw)
-
-    pass
 
 
 class LegacySourceConfigTests(unittest.TestCase):

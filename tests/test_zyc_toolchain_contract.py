@@ -131,8 +131,6 @@ class OfficialToolchainContractTests(unittest.TestCase):
         self.assertIn('zyc18_toolchain.py" overlay "$ZYC_TOOLCHAIN_ROOT" "$toolchain_root"', build)
         self.assertNotIn('TOOLCHAIN_CLANG_BINARY_SHA256', build)
 
-    pass
-
 
 
 class ZyCOverlayTests(unittest.TestCase):

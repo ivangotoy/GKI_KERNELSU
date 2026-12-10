@@ -364,14 +364,6 @@ class RefreshPlanSha256ContractTests(unittest.TestCase):
         tool.validate_refresh_approval_evidence(approval, plan, plan_path=f.plan_path, build_text=text, pending_approval=tool.pending_refresh_approval(plan))
         tool.validate_calibration_binding(approval, text, tool.calibration_bindings(f.validator.read_text()))
 
-    pass
-
-    pass
-
-    pass
-
-    pass
-
 
 def assert_refresh_evidence_contract(
     test_case,
@@ -506,8 +498,6 @@ class _MemoryPath:
 
 
 class RefreshAndroid12OwnedFixtureRegression(unittest.TestCase):
-    pass
-
     def test_apply_plan_atomically_updates_owned_component_pin_fixture(self):
         from tests.bakasu_producer_fixture import producer
         tool = load_tool()
@@ -516,10 +506,6 @@ class RefreshAndroid12OwnedFixtureRegression(unittest.TestCase):
         self.assertEqual(tool.one_assignment(f.build.read_text(), 'ANYKERNEL_COMMIT'), f.component)
         self.assertEqual(plan['components']['KERNELSU_COMMIT'], plan['root_selection']['component'])
         self.assertEqual(tool.one_assignment(f.build.read_text(), 'KERNELSU_COMMIT'), tool.one_assignment(f.text, 'KERNELSU_COMMIT'))
-
-    pass
-
-    pass
 
 
 class RefreshAndroid12ComponentsContract(unittest.TestCase):
@@ -833,8 +819,6 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
             with self.subTest(path=target), mock.patch.object(tool.refresh_source_contract, 'blob', side_effect=corrupt):
                 with self.assertRaises((ValueError, RuntimeError)): tool.reprove_root_source(f.root)
 
-    pass
-
     def test_refresh_evidence_separates_source_from_patchlevel_baseline(self):
         from tests.bakasu_producer_fixture import producer
         tool = load_tool()
@@ -993,8 +977,6 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         tool = load_tool()
         self.assertEqual(tool.sync_integrity_hashes.__code__.co_argcount, 2)
         self.assertNotIn("pipeline_test", tool.defaults(ROOT))
-
-    pass
 
     def test_approved_pending_calibration_apply_syncs_validator_integrity_owner(self):
         from tests.bakasu_producer_fixture import producer
@@ -1310,8 +1292,6 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
                 "forgejo-refresh-run-78-commit-" + commit, commit, "77"
             )
 
-    pass
-
     def test_calibration_bbg_attestation_stays_in_owned_build_root(self):
         build = BUILD_SCRIPT.read_text()
         self.assertIn(
@@ -1388,26 +1368,6 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         finally:
             shutil.rmtree(root)
 
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
     def test_correlate_child_cli_emits_only_live_run_593_decimal_id(self):
         final_sha = "55c32cbb9c61e207c328da77df3b298cd12c7542"
         ready_branch = "automation/android12-5.10-ready-592-1"
@@ -1456,10 +1416,6 @@ class RefreshAndroid12ComponentsContract(unittest.TestCase):
         )
         self.assertEqual(no_match.returncode, 0, no_match.stderr)
         self.assertEqual(no_match.stdout, "")
-
-    pass
-
-    pass
 
     def test_build_script_emits_structured_calibration_result_before_abort(self):
         text = BUILD_SCRIPT.read_text()

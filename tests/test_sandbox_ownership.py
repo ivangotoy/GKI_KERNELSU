@@ -102,8 +102,6 @@ else:
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, '')
 
-    pass
-
     def test_existing_roots_and_partial_setup(self):
         sources = [ROOT / p for p in ('tools/run-gki-5.10-sandbox.sh',
                    'tools/run-gki-6.6-sandbox.sh', 'build-gki-5.10.sh', 'build-gki-6.6.sh')]

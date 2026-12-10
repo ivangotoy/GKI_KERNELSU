@@ -25,7 +25,6 @@ ANDROID15_BUILD = ROOT / "build-gki-6.6.sh"
 ANDROID15_CONFIG = ROOT / ".github/config/android15-6.6.json"
 NETWORKING_ACTION = ROOT / ".github/actions/networking/action.yml"
 RELEASE_NOTES = ROOT / ".github/config/RELEASE_NOTES.md"
-BTF_ACTION = ROOT / ".github/actions/btf/action.yml"
 BTF_PATCHES = ROOT / ".github/actions/btf/patches"
 BTF_HOST_COMPAT_PATCH = (
     ROOT / ".github/patches/android12-5.10-resolve-btfids-host-cflags.patch"
@@ -155,10 +154,6 @@ class WildUpstreamReleaseAndIdentityContractTests(unittest.TestCase):
 
         return (cls.fuse_source_root / relative).read_text(), True
 
-    pass
-
-    pass
-
     def test_android15_direct_build_rejects_stale_calibration(self) -> None:
         preflight = self.android15.split('REPOSITORY_COMMIT="$(git', 1)[0]
         self.assertIn(
@@ -185,8 +180,6 @@ class WildUpstreamReleaseAndIdentityContractTests(unittest.TestCase):
         self.assertNotIn("| xargs", host)
         self.assertIn("sed -e 's/^[[:space:]]*//'", host)
         self.assertIn("-e 's/[[:space:]]*$//'", host)
-
-    pass
 
     def test_both_families_verify_pinned_selinux_identity(self) -> None:
         from tools import bakasu_source
@@ -796,18 +789,6 @@ again:
         for build in (self.android12, self.android15):
             self.assertIn("compiled-config-inventory.py", build)
 
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
     def test_both_families_preserve_pinned_baka_identity_and_review(self):
         from tools import bakasu_contract
         android12 = bakasu_contract.selected_identity(bakasu_contract.active_selection(ROOT, 'android12'))
@@ -826,10 +807,6 @@ again:
 
 
 class WildUpstreamBtfContractTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.build = BUILD.read_text()
-        self.action = BTF_ACTION.read_text()
-
     def test_audited_upstream_and_pahole_identities_are_exact(self) -> None:
         expected = {
             "WILDKERNELS_UPDATES_THROUGH_COMMIT":
@@ -863,10 +840,6 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
         for name, digest in expected.items():
             actual = hashlib.sha256(actual_paths[name].read_bytes()).hexdigest()
             self.assertEqual(actual, digest, name)
-
-    pass
-
-    pass
 
     def test_host_fix_precedes_compile_and_target_toolchain_is_unchanged(self) -> None:
         main = self.build[
@@ -920,8 +893,6 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
             "zyc-clang-17.0.0-20230725",
         )
 
-    pass
-
     def test_btf_output_change_is_fail_closed_and_old_evidence_is_preserved(self) -> None:
         zero = "0" * 64
         hashes = [
@@ -962,7 +933,6 @@ class WildUpstreamBtfContractTests(unittest.TestCase):
             "a12cf2c82fe10f787df72c1be593720abf704694",
         )
 
-    pass
     def setUp(self) -> None:
         self.build = BUILD.read_text()
 
@@ -1034,8 +1004,6 @@ fi
         self.assertNotIn("GIT_SSL_NO_VERIFY", self.build)
         self.assertNotRegex(self.build, r"(?:^|\s)-k(?:\s|$)")
 
-    pass
-
     def test_refresh_network_helper_retries_then_fails_closed(self) -> None:
         path = ROOT / "tools/refresh_android12_components.py"
         spec = importlib.util.spec_from_file_location("refresh_retry_contract", path)
@@ -1076,8 +1044,6 @@ fi
                 module.run_network(["git", "fetch"], label="probe")
         self.assertEqual(run.call_count, 5)
         self.assertEqual(sleep.call_count, 4)
-
-    pass
 
 
 if __name__ == "__main__":

@@ -259,8 +259,6 @@ class Android12BakaProducerTests(Android12Fixture, unittest.TestCase):
         self.assertEqual(r.one_assignment(text, 'EXPECTED_NORMAL_IMAGE_SHA256'), '0'*64)
 
 
-    pass
-
     def test_cli_rejects_wrong_apply_hash_and_base_before_writing(self):
         plan = self.discover()
         before = self.build.read_bytes()

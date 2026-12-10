@@ -27,7 +27,8 @@ class PublicNoMountCacheTests(unittest.TestCase):
                 if argv[0] != 'curl':
                     return real_run(argv, **kwargs)
                 self.assertEqual(argv[-1], contract['module_asset_url'])
-                self.assertIn('=https', argv)
+                for flag in ('--proto', '--proto-redir'):
+                    self.assertEqual(argv[argv.index(flag) + 1], '=https')
                 shutil.copyfile(artifact, argv[argv.index('--output') + 1])
                 return subprocess.CompletedProcess(argv, 0)
             with mock.patch.object(tool.subprocess, 'run', side_effect=download) as run:
