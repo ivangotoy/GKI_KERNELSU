@@ -1,15 +1,10 @@
 """Offline checks for the retained consumers changed by the October 29 audit."""
-import hashlib
-import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import unittest
-from unittest import mock
 
-import yaml
 from tests import _disk_scratch
 import importlib.util
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,29 +13,9 @@ def module(name):
     value = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(value)
     return value
-from tools import bakasu_contract
-
-
-def action(name):
-    return yaml.safe_load((ROOT / '.github/actions' / name / 'action.yml').read_text())
-
-
-def shell(script, directory, **env):
-    return subprocess.run(['bash', '-euc', script], cwd=directory,
-                          env=dict(os.environ, **env), capture_output=True, text=True)
 
 
 class WildOctober29Tests(unittest.TestCase):
-    pass
-
-    pass
-
-    pass
-
-    pass
-
-    pass
-
     def test_idmap_residual_rejection_preserves_input(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
             p=Path(d)/'susfs.c'
@@ -80,8 +55,6 @@ class WildOctober29Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'gather calls'):
             m.guard_old_rollup(old.replace('\t\tsmap_gather_stats(vma, &mss, 0);\n',''))
 
-    pass
-
     def test_612_actual_application_checks_before_mutation(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as d:
             tree=Path(d);(tree/'fs/proc').mkdir(parents=True)
@@ -113,5 +86,3 @@ class WildOctober29Tests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual((tree/'fs/exec.c').read_text(),'#include <linux/dma-buf.h>\nint after;\nint end;\n')
             self.assertNotEqual(subprocess.run(command,capture_output=True).returncode,0)
-
-    pass

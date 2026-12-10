@@ -91,7 +91,7 @@ Tests use read-only upstream artifacts and task-owned disk scratch; no persisten
 
 ## Running the tests
 
-The tests run offline with Python 3, bash, git and the usual command-line tools. `tests/test_wild_oct29.py` also imports PyYAML. No kernel is built.
+The tests run offline with Python 3, bash, git and the usual command-line tools; they need no third-party Python packages. No kernel is built.
 
 Scratch: `TMPDIR` must be an absolute, existing or creatable directory owned by you, without group or other write permission, on disk-backed storage, and not under `/tmp` or `/dev` (`tests/_disk_scratch.py`). `TMP`, `TEMP`, `GKI_TEST_DISK_ROOT`, `GKI_TEST_TMPDIR` and `PYTHONPYCACHEPREFIX` default to `TMPDIR` (the cache prefix to `$TMPDIR/pycache`); when set, they must meet the same rules.
 
