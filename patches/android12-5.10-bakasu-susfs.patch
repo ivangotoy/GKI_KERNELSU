@@ -199,52 +199,10 @@
  
  /*
   * Caveat:  Mutates scontext.
-@@ -1936,3 +1948,109 @@
+@@ -1936,3 +1948,67 @@
      avd->allowed = 0xffffffff;
      goto out;
  }
-+
-+#if defined(KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
-+int ksu_susfs_context_to_sid(const char *context, u32 len, u32 *sid, gfp_t flags)
-+{
-+    int rc = -EAGAIN;
-+    mutex_lock(&selinux_state.policy_mutex);
-+    mutex_lock(&selinux_hide_mutex);
-+    if (ksu_selinux_hide_running && backup_sepolicy && backup_sepolicy->sidtab &&
-+        rcu_access_pointer(selinux_state.policy))
-+        rc = security_context_to_sid_with_policy(backup_sepolicy, context, len,
-+                                                 sid, SECSID_NULL, flags, NULL, NULL);
-+    mutex_unlock(&selinux_hide_mutex);
-+    mutex_unlock(&selinux_state.policy_mutex);
-+    return rc;
-+}
-+
-+int ksu_susfs_sid_to_context(u32 sid, char **context, u32 *len)
-+{
-+    int rc = -EAGAIN;
-+    mutex_lock(&selinux_state.policy_mutex);
-+    mutex_lock(&selinux_hide_mutex);
-+    if (ksu_selinux_hide_running && backup_sepolicy && backup_sepolicy->sidtab)
-+        rc = security_sid_to_context_with_policy(backup_sepolicy, sid, context, len);
-+    mutex_unlock(&selinux_hide_mutex);
-+    mutex_unlock(&selinux_state.policy_mutex);
-+    return rc;
-+}
-+
-+int ksu_susfs_compute_av(u32 ssid, u32 tsid, u16 tclass, struct av_decision *avd)
-+{
-+    int rc = -EAGAIN;
-+    mutex_lock(&selinux_state.policy_mutex);
-+    mutex_lock(&selinux_hide_mutex);
-+    if (ksu_selinux_hide_running && backup_sepolicy && backup_sepolicy->sidtab) {
-+        security_compute_av_user_with_policy(backup_sepolicy, ssid, tsid, tclass, avd);
-+        rc = 0;
-+    }
-+    mutex_unlock(&selinux_hide_mutex);
-+    mutex_unlock(&selinux_state.policy_mutex);
-+    return rc;
-+}
-+#endif
 +
 +#if defined(KSU_COMPAT_HAS_SUSFS_FEATURE_SELINUX_HIDE) && LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
 +static bool ksu_susfs_policy_lock(void)

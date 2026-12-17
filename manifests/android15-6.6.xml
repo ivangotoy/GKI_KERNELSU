@@ -10,7 +10,7 @@
     <linkfile src="kleaf/bzlmod/bazel.WORKSPACE.bzlmod" dest="WORKSPACE.bzlmod" />
   </project>
   <project path="build/bazel_common_rules" name="platform/build/bazel_common_rules" groups="ddk" revision="9530bee133971f25758a2e1085755200999ca1bf" upstream="main-kernel-build-2024" dest-branch="main-kernel-build-2024" />
-  <project path="common" name="kernel/common" revision="807d8c34a74fa74debabf4e5a72b950baddd3c9b" upstream="android15-6.6-lts" dest-branch="android15-6.6-lts" />
+  <project path="common" name="kernel/common" revision="212c9ae8e217ddecb897bcd3d994c564b3103e97" upstream="android15-6.6-lts" dest-branch="android15-6.6-lts" />
   <project name="kernel/configs" revision="7de932a4b942d7e7677b0116a2e257e050163bb9" upstream="main-kernel-build-2024" dest-branch="main-kernel-build-2024" />
   <project path="common-modules/virtio-media" name="platform/external/virtio-media" revision="9b36409c9bc97ca7411751185f7139f05ac990ca" upstream="main-kernel-build-2024" dest-branch="main-kernel-build-2024" />
   <project path="common-modules/virtual-device" name="kernel/common-modules/virtual-device" revision="211d96f861e1d6061ecb6bbe6e289ce8bf144290" upstream="android15-6.6" dest-branch="android15-6.6" />

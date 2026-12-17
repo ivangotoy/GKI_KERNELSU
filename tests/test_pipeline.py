@@ -706,6 +706,97 @@ class WorkflowTests(Scratch):
         self.assertEqual(self.promote_token({"FORGEJO_TOKEN": "auto"}), "auto")
         self.assertEqual(self.promote_token({"FORGEJO_TOKEN": "auto", "GKI_PROMOTE_TOKEN": ""}), "auto")
 
+    def token_check(self, token):
+        """Run the promote-token check step against a local API that knows a push token and a read-only token."""
+        import http.server
+        import threading
+        import yaml
+        seen = []
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, self.headers.get("Authorization")))
+                authorization = self.headers.get("Authorization")
+                push = {"token push-secret": True, "token pull-secret": False}.get(authorization)
+                body = json.dumps({"full_name": "o/r", "permissions": {"push": push, "pull": True}}
+                                  if push is not None else {"full_name": "o/r"}).encode()
+                self.send_response(401 if push is None and authorization != "token bare-secret" else 200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        env = {k: v for k, v in os.environ.items() if "proxy" not in k.lower() and k != "PROMOTE_TOKEN"}
+        env["REPO_API"] = f"http://127.0.0.1:{server.server_port}/api/v1/repos/o/r"
+        if token is not None:
+            env["PROMOTE_TOKEN"] = token
+        names = [s["name"] for s in yaml.safe_load((ROOT / ".forgejo/workflows/build.yml").read_text())["jobs"]["build"]["steps"]]
+        self.assertIn("Check the promote token", names)
+        result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self.step("Check the promote token")],
+                                capture_output=True, text=True, env=env)
+        if token:
+            self.assertNotIn(token, result.stdout + result.stderr)
+        return result, seen
+
+    def test_token_check_passes_without_the_promote_token(self):
+        for token in (None, ""):
+            with self.subTest(token=token):
+                result, seen = self.token_check(token)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("GKI_PROMOTE_TOKEN is not set", result.stdout)
+                self.assertEqual(seen, [])
+
+    def test_token_check_passes_a_token_that_can_push(self):
+        result, seen = self.token_check("push-secret")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("GKI_PROMOTE_TOKEN can push to this repository.", result.stdout)
+        self.assertEqual(seen, [("/api/v1/repos/o/r", "token push-secret")])
+
+    def test_token_check_fails_a_token_without_push(self):
+        result, _ = self.token_check("pull-secret")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ERROR: GKI_PROMOTE_TOKEN has no push permission on this repository", result.stderr)
+
+    def test_token_check_fails_an_answer_without_a_push_permission(self):
+        result, _ = self.token_check("bare-secret")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ERROR: GKI_PROMOTE_TOKEN has no push permission on this repository", result.stderr)
+
+    def decide(self, force, updates):
+        """Run the Decide step as the runner does for a dispatch: GKI_UPDATES from Check upstreams, FORCE from the input."""
+        env_file = self.tmp / f"env-{force}-{updates}"
+        env_file.write_text("")
+        result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", self.step("Decide")], capture_output=True,
+                                text=True, env={**os.environ, "GITHUB_ENV": str(env_file), "GKI_UPDATES": updates,
+                                                "FORCE": force})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return env_file.read_text()
+
+    def test_decide_builds_only_when_a_pin_moved_or_force_is_set(self):
+        import yaml
+        steps = yaml.safe_load((ROOT / ".forgejo/workflows/build.yml").read_text())["jobs"]["build"]["steps"]
+        self.assertEqual(next(s for s in steps if s["name"] == "Decide")["env"]["FORCE"], "${{ inputs.force }}")
+        for force, updates, build in (("false", "0", ""), ("false", "1", "GKI_BUILD=1\n"),
+                                      ("true", "0", "GKI_BUILD=1\n"), ("true", "1", "GKI_BUILD=1\n")):
+            with self.subTest(force=force, updates=updates):
+                self.assertEqual(self.decide(force, updates), build)
+
+    def test_token_check_fails_a_token_the_server_refuses(self):
+        result, _ = self.token_check("revoked-secret")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ERROR: GKI_PROMOTE_TOKEN cannot read the repository: 401", result.stderr)
+
+    def test_token_check_runs_before_any_build_step(self):
+        import yaml
+        names = [s["name"] for s in yaml.safe_load((ROOT / ".forgejo/workflows/build.yml").read_text())["jobs"]["build"]["steps"]]
+        self.assertLess(names.index("Check the promote token"), names.index("Decide"))
+
     def test_stage_step_names_a_stage_that_already_exists(self):
         stub(self.tmp / "bin", "findmnt", "echo ext4\n")
         stage = self.tmp / "stage"
@@ -1640,6 +1731,58 @@ class SourceCheckMessageTests(Scratch):
                 self.assertIn("ERROR: ", result.stderr)
         self.assertGreaterEqual(stops, 11)
 
+    def test_every_6_6_protected_export_check_stops_with_an_error_line(self):
+        """The protected-export removal stops the 6.6 prepare with an ERROR line when a reference survives."""
+        script = (ROOT / "build-gki-6.6.sh").read_text()
+        block = script[script.index("# Bazel protected-export handling"):script.index("# Generic GKI does not include")]
+        exports = '  "protected_exports_list": "android/abi_gki_protected_exports_aarch64",\n'
+        names = '  protected_module_names_list = other\n'
+        cases = {
+            "protected_exports_list reference remains": (exports, "protected_modules = []\n", True),
+            "protected_modules was not set": ("", "protected_modules = None\n", False),
+            "protected_module_names_list reference remains": (names, "protected_modules = []\n", False),
+        }
+        for message, (build, modules, keep_perl) in cases.items():
+            with self.subTest(message=message):
+                common = self.tmp / message.replace(" ", "-") / "common"
+                (common / "android").mkdir(parents=True)
+                (common / "BUILD.bazel").write_text(build)
+                (common / "modules.bzl").write_text(modules)
+                bin_dir = common.parent / "bin"
+                if keep_perl:
+                    stub(bin_dir, "perl", "exit 0\n")
+                result = subprocess.run(["bash", "-Eeuo", "pipefail", "-c", f'COMMON_DIR="{common}"\n' + block],
+                                        capture_output=True, text=True,
+                                        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"ERROR: {message}", result.stderr)
+
+
+class CredentialCheckTests(Scratch):
+    """build-gki-6.6.sh refuses Git credential configuration without printing the credential into the log."""
+
+    def check(self, config):
+        path = self.tmp / "gitconfig"
+        path.write_text(config)
+        script = shell_functions("build-gki-6.6.sh", "reject_git_credentials") + "reject_git_credentials\necho PASSED\n"
+        return subprocess.run(["bash", "-Eeuo", "pipefail", "-c", script], cwd=self.tmp, capture_output=True, text=True,
+                              env={**os.environ, "GIT_CONFIG_GLOBAL": str(path), "GIT_CONFIG_NOSYSTEM": "1"})
+
+    def test_a_credential_setting_stops_the_build_without_its_value(self):
+        for config, key in (("[http]\n\textraheader = Authorization: basic c2VjcmV0LXRva2Vu\n", "http.extraheader"),
+                            ("[credential]\n\thelper = store --file=/srv/c2VjcmV0LXRva2Vu\n", "credential.helper")):
+            with self.subTest(key=key):
+                result = self.check(config)
+                self.assertEqual(result.returncode, 1)
+                self.assertNotIn("PASSED", result.stdout)
+                self.assertIn(key, result.stderr)
+                self.assertIn("ERROR: credential/http.extraheader/includeif configuration rejected", result.stderr)
+                self.assertNotIn("c2VjcmV0LXRva2Vu", result.stdout + result.stderr)
+
+    def test_a_config_without_credentials_passes(self):
+        result = self.check("[user]\n\tname = t\n")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "PASSED\n", ""))
+
 
 def all_shell_functions(script):
     """Every top-level `name() {` ... `}` function of a build script, to drive a phase with stubs on top."""
@@ -1954,6 +2097,17 @@ class ScriptTests(unittest.TestCase):
                 with self.subTest(line=number):
                     self.assertIn("tools/bazel --batch ", line)
 
+    def test_the_suite_runs_the_export_tests_of_the_private_copy(self):
+        """The gate runs this file only; the export tests reach it through load_tests."""
+        if not (ROOT / "tests/test_export_public.py").is_file():
+            self.skipTest("no export tests in this copy")
+
+        def names(suite):
+            for test in suite:
+                yield from names(test) if isinstance(test, unittest.TestSuite) else [type(test).__name__]
+        loaded = set(names(load_tests(unittest.defaultTestLoader, unittest.TestSuite(), None)))
+        self.assertLessEqual({"ExportTests", "RealTreeTests"}, loaded)
+
     def test_every_repository_patch_is_used(self):
         scripts = (ROOT / "build-gki.sh").read_text() + (ROOT / "build-gki-6.6.sh").read_text()
         for patch in (ROOT / "patches").rglob("*.patch"):
@@ -2024,6 +2178,23 @@ class SusfsKallsymsDeclTests(Scratch):
         susfs = text.index('apply_patch_exact "$COMMON_DIR" "$COMMON_DIR/50_add_susfs_in_gki-android15-6.6.patch"')
         decl = text.index('tools/susfs_kallsyms_decl.py" "$COMMON_DIR/scripts/kallsyms.c"')
         self.assertLess(susfs, decl)
+
+
+class BakasuSusfsPatchTests(unittest.TestCase):
+    """The BakaSU/SUSFS patches add no global function that nothing calls."""
+
+    def test_every_added_global_function_has_a_caller(self):
+        for patch in ("patches/android12-5.10-bakasu-susfs.patch", "patches/android15-6.6-bakasu-susfs.patch"):
+            hunks = patch_hunks(patch)
+            self.assertEqual(len(hunks), (ROOT / patch).read_text().count("\n@@ "))
+            added = "".join(new for _, _, new in hunks)
+            names = re.findall(r"^(?:int|void|bool|u32) (ksu_\w+)\(", added, re.M)
+            self.assertTrue(names, patch)
+            for name in names:
+                with self.subTest(patch=patch, name=name):
+                    calls = [line for line in added.splitlines() if re.search(rf"\b{name}\(", line)
+                             and not re.match(rf"^(?:int|void|bool|u32|extern) ", line)]
+                    self.assertTrue(calls, f"{name} is defined but never called")
 
 
 def patch_new_file(patch, path):
@@ -4023,6 +4194,19 @@ class FuseBpfBackportTests(unittest.TestCase):
             flags[sign] = set(line.split("(flags & (", 1)[1].split(")", 1)[0].replace(" ", "").split("|"))
         self.assertIn("LOOKUP_RENAME_TARGET", flags["-"])
         self.assertEqual(flags["+"], flags["-"])
+
+
+def load_tests(loader, tests, pattern):
+    """Run the export tests of the private builder with these; the public copy has no such file."""
+    path = ROOT / "tests" / "test_export_public.py"
+    if path.is_file():
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("test_export_public", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tests.addTests(loader.loadTestsFromModule(module))
+    return tests
+
 
 if __name__ == "__main__":
     unittest.main()

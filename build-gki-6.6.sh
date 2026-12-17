@@ -280,7 +280,8 @@ PY
 reject_git_credentials() {
   local output status
   set +e
-  output="$(git config --show-origin --get-regexp '(^credential\..*helper$|^http\..*extraheader$|^includeif\.)' </dev/null)"
+  # Names and origins only: a value can be the credential itself (an Authorization header).
+  output="$(git config --show-origin --name-only --get-regexp '(^credential\..*helper$|^http\..*extraheader$|^includeif\.)' </dev/null)"
   status=$?
   set -e
   if (( status != 0 && status != 1 )); then
@@ -783,26 +784,26 @@ set_config CONFIG_BPF_SYSCALL y
 # Bazel protected-export handling from live WildKernels. ABI compare bypass remains disabled.
 rm -f "$COMMON_DIR"/android/abi_gki_protected_exports_*
 if compgen -G "$COMMON_DIR/android/abi_gki_protected_exports_*" >/dev/null; then
-  echo "Error: protected export files remain after removal" >&2
+  echo "ERROR: protected export files remain after removal" >&2
   exit 1
 fi
 if grep -q '"protected_exports_list"[[:space:]]*:[[:space:]]*"android/abi_gki_protected_exports_aarch64"' "$COMMON_DIR/BUILD.bazel"; then
   perl -pi -e 's/^\s*"protected_exports_list"\s*:\s*"android\/abi_gki_protected_exports_aarch64",\s*$//;' "$COMMON_DIR/BUILD.bazel"
 fi
 if grep -q '"protected_exports_list"[[:space:]]*:[[:space:]]*"android/abi_gki_protected_exports_aarch64"' "$COMMON_DIR/BUILD.bazel"; then
-  echo "Error: protected_exports_list reference remains in BUILD.bazel" >&2
+  echo "ERROR: protected_exports_list reference remains in BUILD.bazel" >&2
   exit 1
 fi
 sed -i 's/^\([[:blank:]]*protected_modules = \)\[.*\]$/\1[]/' "$COMMON_DIR/modules.bzl"
 if ! grep -q '^[[:blank:]]*protected_modules = \[\]$' "$COMMON_DIR/modules.bzl"; then
-  echo "Error: protected_modules was not set to [] in modules.bzl" >&2
+  echo "ERROR: protected_modules was not set to [] in modules.bzl" >&2
   exit 1
 fi
 
 if grep -q 'protected_module_names_list' "$COMMON_DIR/BUILD.bazel"; then
   perl -pi -e 's/^\s*protected_module_names_list\s*=\s*":[A-Za-z0-9_]*_protected_module_names",\s*$//;' "$COMMON_DIR/BUILD.bazel"
   if grep -q 'protected_module_names_list' "$COMMON_DIR/BUILD.bazel"; then
-    echo "Error: protected_module_names_list reference remains in BUILD.bazel" >&2
+    echo "ERROR: protected_module_names_list reference remains in BUILD.bazel" >&2
     exit 1
   fi
 fi
