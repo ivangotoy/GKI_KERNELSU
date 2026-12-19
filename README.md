@@ -78,7 +78,7 @@ GKI_SANDBOX_ROOT=<same directory> GKI_BUILD_OUTPUT_DIR=<directory> bash tools/ru
 | `GKI_KERNEL_CACHE` | 6.6 | Kernel source cache (a repo checkout with `.repo`). |
 | `GKI_BAZEL_CACHE` | 6.6 | Bazel disk cache. |
 
-An unset optional variable uses the runner's default path set at the top of the wrapper. The host needs `bwrap`, `pasta`, `findmnt`, `git` and `python3` (and `ccache` for 5.10); every directory the wrapper binds must be on ext4 or xfs, and 6.6 needs 120 GiB free in the home file system and its pinned ZyC 18 compiler extracted in the cache the wrapper names (checked against the pinned archive before `prepare`). The build scripts check the further tools they call and name a missing one.
+An unset optional variable uses the runner's default path set at the top of the wrapper. The host needs `bwrap`, `pasta`, `findmnt`, `git` and `python3` (and `ccache` for 5.10); every directory the wrapper binds must be on ext4 or xfs, and 6.6 needs 120 GiB free in the home file system and its pinned kernel.org LLVM 18.1.8 extracted in the cache the wrapper names (`tar -C ~/.cache/kernel-org-llvm-18.1.8 -xJf ~/.cache/kernel-org-llvm-18.1.8/llvm-18.1.8-x86_64.tar.xz`; checked against the pinned archive before `prepare`, which re-fetches a missing archive from cdn.kernel.org). The build scripts check the further tools they call and name a missing one.
 
 ## Tests
 

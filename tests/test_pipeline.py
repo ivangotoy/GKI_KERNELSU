@@ -22,7 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import components  # noqa: E402
 import forgejo_artifact_contract  # noqa: E402
-import zyc18_toolchain  # noqa: E402
+import llvm_toolchain  # noqa: E402
 
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "init.defaultBranch=main",
        "-c", "protocol.file.allow=always"]
@@ -406,10 +406,12 @@ class BakaSUIdentityTests(Scratch):
 
 GOOD_CONFIG = {name: "y" for name in __import__("verify_image").REQUIRED_Y}
 GOOD_CONFIG.update({"CONFIG_DEFAULT_TCP_CONG": '"cubic"', "CONFIG_LOCALVERSION": '"-4k"'})
+DM = b"".join(b"\0003" + m + b"\0" for m in __import__("verify_image").DYNAMIC_MANAGER_MARKERS)
+FORK = b"\0" + __import__("verify_image").FORK_MANAGER_HASH + b"\0"
 
 
-def image(config, banner="6.6.1-android15-Wild (b@h) (ZyC clang version 18.0.0git (x)) #1 SMP PREEMPT",
-          extra=b"v4.2.0-rc3-12345678\0SUSFS_BUILD_IDENTITY=v2.4.0\0"):
+def image(config, banner="6.6.1-android15-Wild (b@h) (ClangBuiltLinux clang version 18.1.8 (x)) #1 SMP PREEMPT",
+          extra=b"v4.2.0-rc3-12345678\0SUSFS_BUILD_IDENTITY=v2.4.0\0" + DM + FORK):
     text = "".join(f"CONFIG_{k[7:]}={v}\n" if v != "n" else f"# {k} is not set\n" for k, v in config.items())
     return b"\0" * 64 + b"IKCFG_ST" + gzip.compress(text.encode()) + b"IKCFG_ED" + \
         b"Linux version " + banner.encode() + b"\0" + extra
@@ -420,7 +422,7 @@ class VerifyImageTests(Scratch):
         path = self.tmp / "Image"
         path.write_bytes(raw)
         args = {"--family": "android15-6.6", "--image": str(path), "--kernel-release": "6.6.1-android15-Wild",
-                "--clang-version": "ZyC clang version 18.0.0git", "--kernelsu-full-version": "v4.2.0-rc3-12345678",
+                "--clang-version": "ClangBuiltLinux clang version 18.1.8", "--kernelsu-full-version": "v4.2.0-rc3-12345678",
                 "--susfs-version": "v2.4.0", "--output": str(self.tmp / "inv.json")}
         args.update(overrides)
         return subprocess.run([sys.executable, str(ROOT / "tools/verify_image.py"),
@@ -449,13 +451,31 @@ class VerifyImageTests(Scratch):
                 self.assertIn(next(iter(change)), result.stderr)
 
     def test_rejects_wrong_compiler_release_and_missing_identities(self):
-        self.assertIn("compiler", self.run_verify(image(GOOD_CONFIG), **{"--clang-version": "ZyC clang version 17"}).stderr)
+        self.assertIn("compiler", self.run_verify(image(GOOD_CONFIG), **{"--clang-version": "ClangBuiltLinux clang version 17"}).stderr)
         self.assertIn("release", self.run_verify(image(GOOD_CONFIG), **{"--kernel-release": "6.6.2-android15-Wild"}).stderr)
         self.assertIn("BakaSU", self.run_verify(image(GOOD_CONFIG, extra=b"SUSFS_BUILD_IDENTITY=v2.4.0\0")).stderr)
-        self.assertIn("SUSFS", self.run_verify(image(GOOD_CONFIG, extra=b"v4.2.0-rc3-12345678\0")).stderr)
+        self.assertIn("SUSFS", self.run_verify(image(GOOD_CONFIG, extra=b"v4.2.0-rc3-12345678\0" + DM)).stderr)
+
+    def test_rejects_an_image_without_the_dynamic_manager(self):
+        """A release once shipped without feature/dynamic_manager.o: the fork manager was not crowned."""
+        ids = b"v4.2.0-rc3-12345678\0SUSFS_BUILD_IDENTITY=v2.4.0\0"
+        for extra in (ids + b"SET_DYNAMIC_MANAGER\0do_dynamic_manager\0", ids + DM.split(b"\0\0")[0] + b"\0"):
+            with self.subTest(extra=extra):
+                result = self.run_verify(image(GOOD_CONFIG, extra=extra))
+                self.assertEqual((result.returncode, result.stderr),
+                                 (1, "ERROR: BakaSU dynamic manager code is absent from the Image\n"))
+
+    def test_rejects_an_image_without_the_fork_manager_signature(self):
+        """Without the built-in fork signature the manager is crowned only through ksud and the dynamic manager."""
+        ids = b"v4.2.0-rc3-12345678\0SUSFS_BUILD_IDENTITY=v2.4.0\0" + DM
+        for extra in (ids, ids + FORK[:-1] + b"0\0", ids + FORK[:40]):
+            with self.subTest(extra=extra):
+                result = self.run_verify(image(GOOD_CONFIG, extra=extra))
+                self.assertEqual((result.returncode, result.stderr),
+                                 (1, "ERROR: the fork manager signature is not a built-in manager signature in the Image\n"))
 
 
-    BANNER_510 = "5.10.9-android12-Wild (b@h) (ZyC clang version 17.0.0 (x)) #1 SMP PREEMPT Tue Dec 1 10:12:34 UTC 2026"
+    BANNER_510 = "5.10.9-android12-Wild (b@h) (ClangBuiltLinux clang version 17.0.6 (x)) #1 SMP PREEMPT Tue Dec 1 10:12:34 UTC 2026"
     EPOCH = "1796119954"  # Tue Dec  1 10:12:34 UTC 2026
 
     def test_build_timestamp_matches_either_day_padding(self):
@@ -463,13 +483,13 @@ class VerifyImageTests(Scratch):
             with self.subTest(banner=banner):
                 result = self.run_verify(image(GOOD_CONFIG, banner=banner), **{
                     "--family": "android12-5.10", "--kernel-release": "5.10.9-android12-Wild",
-                    "--clang-version": "ZyC clang version 17.0.0", "--build-epoch": self.EPOCH})
+                    "--clang-version": "ClangBuiltLinux clang version 17.0.6", "--build-epoch": self.EPOCH})
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_build_timestamp_of_another_time_is_rejected(self):
         result = self.run_verify(image(GOOD_CONFIG, banner=self.BANNER_510), **{
             "--family": "android12-5.10", "--kernel-release": "5.10.9-android12-Wild",
-            "--clang-version": "ZyC clang version 17.0.0", "--build-epoch": str(int(self.EPOCH) + 86400)})
+            "--clang-version": "ClangBuiltLinux clang version 17.0.6", "--build-epoch": str(int(self.EPOCH) + 86400)})
         self.assertEqual((result.returncode, result.stderr), (1, "ERROR: kernel banner build timestamp mismatch\n"))
 
     def verify_510_outputs(self, epoch):
@@ -485,7 +505,7 @@ class VerifyImageTests(Scratch):
         return subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env={
             **os.environ, "WORKSPACE": str(ROOT), "BUILD_DIR": str(build), "NORMAL_IMAGE": str(build / "Image"),
             "NORMAL_CONFIG": str(build / "config"), "EXPECTED_KERNEL_RELEASE": "5.10.9-android12-Wild",
-            "FAMILY": "android12-5.10", "TOOLCHAIN_CLANG_VERSION": "ZyC clang version 17.0.0",
+            "FAMILY": "android12-5.10", "TOOLCHAIN_CLANG_VERSION": "ClangBuiltLinux clang version 17.0.6",
             "KERNELSU_TAG": "v4.2.0-rc3", "KERNELSU_COMMIT": "12345678abcdef", "SUSFS_VERSION": "v2.4.0",
             "BBG_VERSION": "x", "SOURCE_DATE_EPOCH": epoch})
 
@@ -1076,24 +1096,24 @@ print(json.dumps({"report": report, "kills": kills}))
 class ToolchainArchiveTests(Scratch):
     def test_missing_archive_is_refetched_and_checksum_verified(self):
         payload = b"archive bytes"
-        archive = self.tmp / "zyc.tar.gz"
+        archive = self.tmp / "llvm.tar.xz"
 
         def serve(url, timeout):
             return io.BytesIO(payload)
-        expected = dict(zyc18_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
-        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(zyc18_toolchain, "EXPECTED", expected):
-            zyc18_toolchain.fetch_archive(archive)
+        expected = dict(llvm_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
+        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(llvm_toolchain, "EXPECTED", expected):
+            llvm_toolchain.fetch_archive(archive)
         self.assertEqual(archive.read_bytes(), payload)
         archive.unlink()
-        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(zyc18_toolchain.time, "sleep"), \
+        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(llvm_toolchain.time, "sleep"), \
                 self.assertRaisesRegex(ValueError, "checksum"):
-            zyc18_toolchain.fetch_archive(archive)
+            llvm_toolchain.fetch_archive(archive)
         self.assertFalse(archive.exists())
 
 
     def test_a_dropped_archive_download_is_retried_and_bounded(self):
         payload = b"archive bytes"
-        archive = self.tmp / "zyc.tar.gz"
+        archive = self.tmp / "llvm.tar.xz"
         calls = []
 
         def flaky(fails):
@@ -1103,24 +1123,24 @@ class ToolchainArchiveTests(Scratch):
                     raise OSError("connection reset")
                 return io.BytesIO(payload)
             return serve
-        expected = dict(zyc18_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
-        with mock.patch("urllib.request.urlopen", flaky(1)), mock.patch.object(zyc18_toolchain, "EXPECTED", expected), \
-                mock.patch.object(zyc18_toolchain.time, "sleep"):
-            zyc18_toolchain.fetch_archive(archive)
+        expected = dict(llvm_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
+        with mock.patch("urllib.request.urlopen", flaky(1)), mock.patch.object(llvm_toolchain, "EXPECTED", expected), \
+                mock.patch.object(llvm_toolchain.time, "sleep"):
+            llvm_toolchain.fetch_archive(archive)
         self.assertEqual((len(calls), archive.read_bytes()), (2, payload))
         archive.unlink()
         calls.clear()
-        with mock.patch("urllib.request.urlopen", flaky(99)), mock.patch.object(zyc18_toolchain.time, "sleep"), \
+        with mock.patch("urllib.request.urlopen", flaky(99)), mock.patch.object(llvm_toolchain.time, "sleep"), \
                 self.assertRaises(OSError):
-            zyc18_toolchain.fetch_archive(archive)
-        self.assertEqual(len(calls), zyc18_toolchain.FETCH_ATTEMPTS)
+            llvm_toolchain.fetch_archive(archive)
+        self.assertEqual(len(calls), llvm_toolchain.FETCH_ATTEMPTS)
         self.assertFalse(archive.exists() or archive.with_name(archive.name + ".part").exists())
 
 
     def test_a_download_cut_short_is_retried(self):
         import http.client
         payload = b"archive bytes"
-        archive = self.tmp / "zyc.tar.gz"
+        archive = self.tmp / "llvm.tar.xz"
         calls = []
 
         class Cut(io.BytesIO):
@@ -1130,32 +1150,32 @@ class ToolchainArchiveTests(Scratch):
         def serve(url, timeout):
             calls.append(url)
             return Cut() if len(calls) == 1 else io.BytesIO(payload)
-        expected = dict(zyc18_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
-        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(zyc18_toolchain, "EXPECTED", expected), \
-                mock.patch.object(zyc18_toolchain.time, "sleep"):
-            zyc18_toolchain.fetch_archive(archive)
+        expected = dict(llvm_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
+        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(llvm_toolchain, "EXPECTED", expected), \
+                mock.patch.object(llvm_toolchain.time, "sleep"):
+            llvm_toolchain.fetch_archive(archive)
         self.assertEqual((len(calls), archive.read_bytes()), (2, payload))
 
 
     def test_a_truncated_download_is_retried(self):
         """A connection closed early returns short data without an error: only the checksum shows it."""
         payload = b"archive bytes"
-        archive = self.tmp / "zyc.tar.gz"
+        archive = self.tmp / "llvm.tar.xz"
         calls = []
 
         def serve(url, timeout):
             calls.append(url)
             return io.BytesIO(payload[:4] if len(calls) == 1 else payload)
-        expected = dict(zyc18_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
-        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(zyc18_toolchain, "EXPECTED", expected), \
-                mock.patch.object(zyc18_toolchain.time, "sleep"):
-            zyc18_toolchain.fetch_archive(archive)
+        expected = dict(llvm_toolchain.EXPECTED, asset_sha256=hashlib.sha256(payload).hexdigest())
+        with mock.patch("urllib.request.urlopen", serve), mock.patch.object(llvm_toolchain, "EXPECTED", expected), \
+                mock.patch.object(llvm_toolchain.time, "sleep"):
+            llvm_toolchain.fetch_archive(archive)
         self.assertEqual((len(calls), archive.read_bytes()), (2, payload))
         self.assertFalse(archive.with_name(archive.name + ".part").exists())
 
 
 class ToolchainCacheTests(Scratch):
-    """zyc18_toolchain verify_cache/verify_payload/overlay on a stand-in archive with its own pinned hashes."""
+    """llvm_toolchain verify_cache/verify_payload/overlay on a stand-in archive with its own pinned hashes."""
     CLANG = "#!/bin/sh\necho 'clang stand-in 1'\n"
     LLD = "#!/bin/sh\necho 'lld stand-in 1'\n"
 
@@ -1168,67 +1188,70 @@ class ToolchainCacheTests(Scratch):
             (tree / name).write_text(text)
             (tree / name).chmod(mode)
         (tree / "lib/libc++.so").symlink_to("libc++.so.1")
-        self.archive = self.tmp / "zyc.tar.gz"
-        subprocess.run(["tar", "-czf", str(self.archive), "-C", str(tree), "bin", "lib"], check=True)
-        self.root = self.tmp / "extracted"
-        self.root.mkdir()
-        subprocess.run(["tar", "-xzf", str(self.archive), "-C", str(self.root)], check=True)
-        expected = dict(zyc18_toolchain.EXPECTED, asset_sha256=hashlib.sha256(self.archive.read_bytes()).hexdigest(),
+        top = self.tmp / llvm_toolchain.ARCHIVE_ROOT
+        tree.rename(top)
+        self.archive = self.tmp / "llvm.tar.xz"
+        subprocess.run(["tar", "-cJf", str(self.archive), "-C", str(self.tmp), top.name], check=True)
+        extracted = self.tmp / "extracted"
+        extracted.mkdir()
+        subprocess.run(["tar", "-xJf", str(self.archive), "-C", str(extracted)], check=True)
+        self.root = extracted / top.name
+        expected = dict(llvm_toolchain.EXPECTED, asset_sha256=hashlib.sha256(self.archive.read_bytes()).hexdigest(),
                         clang_sha256=hashlib.sha256(self.CLANG.encode()).hexdigest(),
                         lld_sha256=hashlib.sha256(self.LLD.encode()).hexdigest(),
                         clang_version="clang stand-in 1", lld_version="lld stand-in 1")
-        patch = mock.patch.object(zyc18_toolchain, "EXPECTED", expected)
+        patch = mock.patch.object(llvm_toolchain, "EXPECTED", expected)
         patch.start()
         self.addCleanup(patch.stop)
-        fetch = mock.patch.object(zyc18_toolchain, "fetch_archive", side_effect=AssertionError("network"))
+        fetch = mock.patch.object(llvm_toolchain, "fetch_archive", side_effect=AssertionError("network"))
         fetch.start()
         self.addCleanup(fetch.stop)
 
     def verify_cache(self):
-        zyc18_toolchain.verify_cache(self.root, self.archive)
+        llvm_toolchain.verify_cache(self.root, self.archive)
 
     def test_the_extracted_pinned_archive_passes(self):
         self.verify_cache()
 
     def test_a_changed_archive_is_rejected(self):
         self.archive.write_bytes(self.archive.read_bytes() + b"\0")
-        with self.assertRaisesRegex(ValueError, "ZyC18 pinned archive mismatch"):
+        with self.assertRaisesRegex(ValueError, "LLVM pinned archive mismatch"):
             self.verify_cache()
 
     def test_a_changed_support_file_is_rejected(self):
         (self.root / "lib/libc++.so.1").write_text("other\n")
-        with self.assertRaisesRegex(ValueError, r"ZyC18 cached archive member changed: lib/libc\+\+.so.1"):
+        with self.assertRaisesRegex(ValueError, r"LLVM cached archive member changed: lib/libc\+\+.so.1"):
             self.verify_cache()
 
     def test_a_retargeted_link_is_rejected(self):
         (self.root / "lib/libc++.so").unlink()
         (self.root / "lib/libc++.so").symlink_to("../bin/clang")
-        with self.assertRaisesRegex(ValueError, r"ZyC18 cached archive member changed: lib/libc\+\+.so$"):
+        with self.assertRaisesRegex(ValueError, r"LLVM cached archive member changed: lib/libc\+\+.so$"):
             self.verify_cache()
 
     def test_a_group_writable_file_is_rejected(self):
         (self.root / "lib/libc++.so.1").chmod(0o664)
-        with self.assertRaisesRegex(ValueError, "ZyC18 cached archive member changed"):
+        with self.assertRaisesRegex(ValueError, "LLVM cached archive member changed"):
             self.verify_cache()
 
     def test_an_extra_file_is_rejected(self):
         (self.root / "lib/extra.so").write_text("x\n")
-        with self.assertRaisesRegex(ValueError, "ZyC18 cached payload inventory changed"):
+        with self.assertRaisesRegex(ValueError, "LLVM cached payload inventory changed"):
             self.verify_cache()
 
     def test_a_link_out_of_the_payload_is_rejected(self):
-        (self.root / "lib/escape").symlink_to(self.tmp / "tree/lib/libc++.so.1")
-        with self.assertRaisesRegex(ValueError, "ZyC18 link escapes payload"):
+        (self.root / "lib/escape").symlink_to(self.tmp / llvm_toolchain.ARCHIVE_ROOT / "lib/libc++.so.1")
+        with self.assertRaisesRegex(ValueError, "LLVM link escapes payload"):
             self.verify_cache()
 
     def test_a_compiler_with_another_identity_is_rejected(self):
         (self.root / "bin/clang").write_text(self.CLANG.replace("1", "2"))
-        with self.assertRaisesRegex(ValueError, "ZyC18 executable identity mismatch: clang"):
+        with self.assertRaisesRegex(ValueError, "LLVM executable identity mismatch: clang"):
             self.verify_cache()
 
     def test_a_compiler_reporting_another_version_is_rejected(self):
-        with mock.patch.dict(zyc18_toolchain.EXPECTED, clang_version="clang stand-in 2"), \
-                self.assertRaisesRegex(ValueError, "ZyC18 executable version mismatch: clang"):
+        with mock.patch.dict(llvm_toolchain.EXPECTED, clang_version="clang stand-in 2"), \
+                self.assertRaisesRegex(ValueError, "LLVM executable version mismatch: clang"):
             self.verify_cache()
 
     def kleaf(self):
@@ -1242,7 +1265,7 @@ class ToolchainCacheTests(Scratch):
 
     def test_overlay_replaces_the_compiler_and_keeps_kleaf_files(self):
         destination = self.kleaf()
-        zyc18_toolchain.overlay(self.root, destination)
+        llvm_toolchain.overlay(self.root, destination)
         self.assertEqual((destination / "bin/clang").read_text(), self.CLANG)
         self.assertEqual((destination / "bin/ld.lld").read_text(), self.LLD)
         self.assertEqual((destination / "BUILD.bazel").read_text(), "filegroup()\n")
@@ -1252,21 +1275,21 @@ class ToolchainCacheTests(Scratch):
         destination = self.kleaf()
         (destination / "BUILD.bazel").unlink()
         with self.assertRaisesRegex(ValueError, "unsafe Kleaf toolchain destination"):
-            zyc18_toolchain.overlay(self.root, destination)
+            llvm_toolchain.overlay(self.root, destination)
         self.assertEqual((destination / "bin/clang").read_text(), "old\n")
 
     def test_the_command_line_names_a_compiler_that_is_not_the_pinned_one(self):
         destination = self.kleaf()
-        result = subprocess.run([sys.executable, "-I", str(ROOT / "tools/zyc18_toolchain.py"), "overlay",
+        result = subprocess.run([sys.executable, "-I", str(ROOT / "tools/llvm_toolchain.py"), "overlay",
                                  str(self.root), str(destination)], capture_output=True, text=True)
-        self.assertEqual((result.returncode, result.stderr), (1, "ERROR: ZyC18 executable identity mismatch: clang\n"))
+        self.assertEqual((result.returncode, result.stderr), (1, "ERROR: LLVM executable identity mismatch: clang\n"))
         self.assertEqual((destination / "bin/clang").read_text(), "old\n")
 
     def test_overlay_refuses_a_payload_carrying_python(self):
         destination = self.kleaf()
         (self.root / "bin/python3").write_text("py\n")
-        with self.assertRaisesRegex(ValueError, "unexpected metadata/Python in ZyC18 overlay"):
-            zyc18_toolchain.overlay(self.root, destination)
+        with self.assertRaisesRegex(ValueError, "unexpected metadata/Python in LLVM overlay"):
+            llvm_toolchain.overlay(self.root, destination)
 
 
 class BbrContextTests(Scratch):
@@ -1618,7 +1641,7 @@ while time.monotonic() < end:
 
 @unittest.skipUnless(all(shutil.which(c) for c in ("bwrap", "pasta"))
                      and pathlib.Path("/home/gki/Downloads/GKI-toolchain-cache").is_dir()
-                     and pathlib.Path("/home/gki/.cache/zyc-clang-18.0.0git-20240124/extracted").is_dir(),
+                     and pathlib.Path("/home/gki/.cache/kernel-org-llvm-18.1.8/llvm-18.1.8-x86_64").is_dir(),
                      "needs bwrap, pasta and the build host's toolchain caches")
 class SandboxNetworkTests(Scratch):
     """Third-party build code in either sandbox reaches the network but not the host's loopback services

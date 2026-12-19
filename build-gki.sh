@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Android 12 / 5.10 GKI from the pins in upstreams.json and manifests/.
 # prepare: sync the manifest, fetch every component and apply every patch.
-# compile: one ZyC Clang 17 Full LTO build, verify the Image, package one ZIP.
+# compile: one kernel.org LLVM 17 Full LTO build, verify the Image, package one ZIP.
 set -Eeuo pipefail
 
 WORKSPACE="${GITHUB_WORKSPACE:-$(pwd -P)}"
@@ -33,16 +33,16 @@ readonly PAHOLE_REPOSITORY="https://github.com/acmel/dwarves.git"
 readonly PAHOLE_TAG="v1.31"
 readonly PAHOLE_COMMIT="1f2805b6eef104df3125143c949b391f6122e5b9"
 readonly CACHE_DIR="${GKI_KERNEL_CACHE:-/home/gki/gki-kernel-cache/kernel}"
-readonly TOOLCHAIN_NAME="zyc-clang-17.0.0-20230725"
-readonly TOOLCHAIN_TREE_SHA256="e66fd7ded36750d7ecef55d7efee922e1b1c344fd8c9712a3dcfd3bd332f30fd"
-readonly TOOLCHAIN_ARCHIVE_SHA256="5ee4f40c6919e3e3fe0dfe8679876eb93c9748edf0b3c6e07cb3488f93efeada"
-readonly TOOLCHAIN_CLANG_SHA256="32d94bde42b9e477f2f52eccd02926ce7666fc8938ee3a595a7173b16cbc958a"
-readonly TOOLCHAIN_LLD_SHA256="e77be47e4b578fdf5c325c9368342840cc139bd444aa2f60aca96112ab29f660"
-readonly TOOLCHAIN_CLANG_VERSION="ZyC clang version 17.0.0 (https://github.com/llvm/llvm-project c669541c969c70190933b4a16384c60de80242c0)"
-readonly TOOLCHAIN_LLD_VERSION="LLD 17.0.0 (compatible with GNU linkers)"
-readonly TOOLCHAIN_CACHE_DIR="/home/gki/Downloads/GKI-toolchain-cache/zyc17"
-readonly TOOLCHAIN_ARCHIVE_NAME="Clang-17.0.0-20230725.tar.gz"
-readonly TOOLCHAIN_ARCHIVE_URL="https://github.com/ZyCromerZ/Clang/releases/download/17.0.0-20230725-release/Clang-17.0.0-20230725.tar.gz"
+readonly TOOLCHAIN_NAME="llvm-17.0.6-x86_64"
+readonly TOOLCHAIN_TREE_SHA256="ed1f40153ecf07d64802887ba9a43276876a8fdc0aa4f47624f06e454110c0b9"
+readonly TOOLCHAIN_ARCHIVE_SHA256="46d90a2bc7f89ecf97a9ca7bdb5268bef9076091ed6d422d41953259a0dd522b"
+readonly TOOLCHAIN_CLANG_SHA256="b02069bffbac33abe7728c8373d175f817d757d255028139bd2168a9a75eb373"
+readonly TOOLCHAIN_LLD_SHA256="818de1322bfba07c26220eeabf33b744fd12e033ec945a953980d662286185a6"
+readonly TOOLCHAIN_CLANG_VERSION="ClangBuiltLinux clang version 17.0.6 (https://github.com/llvm/llvm-project.git 6009708b4367171ccdbf4b5905cb6a803753fe18)"
+readonly TOOLCHAIN_LLD_VERSION="ClangBuiltLinux LLD 17.0.6 (compatible with GNU linkers)"
+readonly TOOLCHAIN_CACHE_DIR="/home/gki/Downloads/GKI-toolchain-cache/llvm-17.0.6"
+readonly TOOLCHAIN_ARCHIVE_NAME="${TOOLCHAIN_NAME}.tar.xz"
+readonly TOOLCHAIN_ARCHIVE_URL="https://cdn.kernel.org/pub/tools/llvm/files/${TOOLCHAIN_ARCHIVE_NAME}"
 readonly OUTPUT_NAME="gki-a12-${KERNEL_VERSION}.zip"
 readonly PROVENANCE_NAME="${OUTPUT_NAME%.zip}.provenance.json"
 readonly EXPECTED_KERNEL_RELEASE="${KERNEL_VERSION}-android12-Wild"
@@ -61,7 +61,7 @@ readonly HOST_CXX_COMMAND="env PATH=/usr/bin:/bin /usr/bin/clang++"
 readonly PINNED_MANIFEST="${WORKSPACE}/manifests/${FAMILY}.xml"
 RESOLVED_MANIFEST_PROJECT_COUNT="$(grep -c '<project ' "$PINNED_MANIFEST")"
 readonly RESOLVED_MANIFEST_PROJECT_COUNT
-readonly BUILD_DIR="/home/gki/gki-build-${KERNEL_VERSION}-lts-head-${COMMON_COMMIT:0:7}-zyc-clang17-fulllto"
+readonly BUILD_DIR="/home/gki/gki-build-${KERNEL_VERSION}-lts-head-${COMMON_COMMIT:0:7}-llvm17-fulllto"
 BUILD_LOCK="${BUILD_DIR}.lock"
 readonly BUILD_LOCK
 BUILD_DIR_OWNED="0"
@@ -722,7 +722,6 @@ setup_kernelsu() {
     sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' "$COMMON_DIR/drivers/Kconfig"
   set_config CONFIG_KSU y
   set_config CONFIG_KSU_MULTI_MANAGER_SUPPORT n
-  set_config CONFIG_KSU_TOOLKIT_SUPPORT y
 }
 
 setup_susfs() {
@@ -1169,7 +1168,7 @@ apply_performance_allowlist() {
 }
 
 apply_toolchain_compatibility() {
-  stage "preserve Android 12 global stack-protector KMI with ZyC Clang 17"
+  stage "preserve Android 12 global stack-protector KMI with LLVM 17"
   local compat_patch="$WORKSPACE/patches/clang-r487747c-global-stackprotector.patch"
 
   require_file "$compat_patch"
@@ -1370,7 +1369,7 @@ prepare_experimental_source_config() {
 }
 
 prepare_experimental_toolchain() {
-  stage "prepare pinned experimental ZyC Clang 17 toolchain"
+  stage "prepare pinned kernel.org LLVM 17 toolchain"
   local archive="${TOOLCHAIN_CACHE_DIR}/${TOOLCHAIN_ARCHIVE_NAME}"
   local archive_part="${archive}.part"
   local archive_source="$archive"
@@ -1408,14 +1407,16 @@ entries_path = pathlib.Path(sys.argv[2])
 toolchain_root = pathlib.Path(sys.argv[3]).resolve()
 expected_tree_sha256 = sys.argv[4]
 tree_digest_path = pathlib.Path(sys.argv[5])
+# The archive holds one top directory named like the toolchain; it is extracted beside it.
+top = toolchain_root.name
 entries = []
 records = []
 seen = set()
 members = []
-with tarfile.open(archive_path, "r:gz") as archive:
+with tarfile.open(archive_path, "r:xz") as archive:
     for member in archive:
         path = pathlib.PurePosixPath(member.name)
-        if path.is_absolute() or ".." in path.parts:
+        if path.is_absolute() or ".." in path.parts or path.parts[:1] != (top,):
             raise SystemExit(f"unsafe toolchain archive member: {member.name!r}")
         if member.name in seen:
             raise SystemExit(f"duplicate toolchain archive member: {member.name!r}")
@@ -1467,7 +1468,7 @@ with tarfile.open(archive_path, "r:gz") as archive:
             "experimental toolchain tree identity mismatch: "
             f"{observed_tree_sha256}"
         )
-    archive.extractall(path=toolchain_root, members=members, filter="data")
+    archive.extractall(path=toolchain_root.parent, members=members, filter="data")
 entries_path.write_text("\n".join(entries) + "\n")
 PY
   then
@@ -1550,7 +1551,7 @@ prepare_legacy_build() {
   stage "prepare legacy Full LTO build"
 
   local clang_entry="${KERNEL_DIR}/prebuilts-master/clang/host/linux-x86/${TOOLCHAIN_NAME}/bin/clang"
-  [[ -x "$clang_entry" ]] || die "ZyC ${TOOLCHAIN_NAME} is missing"
+  [[ -x "$clang_entry" ]] || die "${TOOLCHAIN_NAME} is missing"
   [[ "$(dirname "$(readlink -f "$clang_entry")")" == "$CLANG_BIN" ]] ||
     die "experimental clang path changed before build"
   [[ -x "$CLANG_BIN/clang" ]] || die "pinned clang executable is missing"

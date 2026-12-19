@@ -17,12 +17,12 @@
         "BAKASU": {
           "url": "https://git.digtvbg.com/ivangotoy/BakaSU.git",
           "ref": "refs/heads/main",
-          "pin": "b4da400e07e51beece33be88cef89093ee3dc53e"
+          "pin": "c14e0e179c2734ffc5867363303944bc5e272dc3"
         },
         "SUSFS": {
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
           "ref": "refs/heads/gki-android12-5.10",
-          "pin": "cfa08c385724de6a7c172a0e024b69ca3cd92953"
+          "pin": "6f9968f20f0afa11a21f40ed159262c3b3881c73"
         },
         "KERNEL_PATCHES": {
           "url": "https://github.com/WildKernels/kernel_patches.git",
@@ -67,12 +67,12 @@
         "BAKASU": {
           "url": "https://git.digtvbg.com/ivangotoy/BakaSU.git",
           "ref": "refs/heads/main",
-          "pin": "b4da400e07e51beece33be88cef89093ee3dc53e"
+          "pin": "c14e0e179c2734ffc5867363303944bc5e272dc3"
         },
         "SUSFS": {
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
           "ref": "refs/heads/gki-android15-6.6",
-          "pin": "d7351e7bafb92a4e4ada170c96311ddb7a9b1815"
+          "pin": "5391c3b97e52e2b3554893cec6ee57f9f921dd61"
         },
         "KERNEL_PATCHES": {
           "url": "https://github.com/WildKernels/kernel_patches.git",

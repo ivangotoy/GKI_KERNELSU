@@ -3,8 +3,9 @@
 
 Fails if the embedded config misses a required built-in feature, enables a
 KMI-changing option, is not Full LTO, or if the Image does not carry the
-expected kernel release, compiler, BakaSU version and SUSFS identity, or, with
---build-epoch, a banner build timestamp other than that time.
+expected kernel release, compiler, BakaSU version and SUSFS identity, or the
+BakaSU dynamic manager code, or, with --build-epoch, a banner build timestamp
+other than that time.
 """
 import argparse
 import gzip
@@ -35,7 +36,7 @@ REQUIRED_Y = (
     "CONFIG_UPROBES", "CONFIG_UPROBE_EVENTS", "CONFIG_OVERLAY_FS", "CONFIG_TMPFS",
     "CONFIG_TMPFS_XATTR", "CONFIG_TMPFS_POSIX_ACL", "CONFIG_UNICODE", "CONFIG_LTO_CLANG",
     "CONFIG_LTO_CLANG_FULL", "CONFIG_CGROUPS", "CONFIG_CGROUP_SCHED", "CONFIG_FAIR_GROUP_SCHED",
-    "CONFIG_ARM64_4K_PAGES", "CONFIG_KSU_TOOLKIT_SUPPORT", "CONFIG_IP6_NF_NAT",
+    "CONFIG_ARM64_4K_PAGES", "CONFIG_IP6_NF_NAT",
     "CONFIG_IP6_NF_TARGET_MASQUERADE", "CONFIG_IP_SET", "CONFIG_IP_SET_HASH_IP",
     "CONFIG_IP_SET_HASH_NET", "CONFIG_NETFILTER_XT_MATCH_RECENT", "CONFIG_NETFILTER_XT_SET",
     "CONFIG_NETFILTER_XT_TARGET_LOG", "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE",
@@ -48,6 +49,12 @@ REQUIRED_OFF = (
 )
 FAMILY_VALUES = {"android12-5.10": {}, "android15-6.6": {"CONFIG_LOCALVERSION": '"-4k"'}}
 REQUIRED_VALUES = {'CONFIG_DEFAULT_TCP_CONG': '"cubic"'}
+# Log strings of BakaSU feature/dynamic_manager.c. Without that object the kernel trusts only the
+# built-in manager key and the fork manager registered by "ksud kernel dynamic-manager" is not crowned.
+DYNAMIC_MANAGER_MARKERS = (b"KernelSU: dynamic manager updated: size=", b"KernelSU: dynamic_manager: copy_from_user failed")
+# SHA-256 of the ivangotoy/BakaSU manager certificate, a built-in manager signature of BakaSU
+# kernel/manager/apk_sign.c: the kernel crowns that manager at boot without ksud or a dynamic manager.
+FORK_MANAGER_HASH = b"572983b8a1be2134c6768f6505109ebe45f0796d78004a700c6d321c41e0efc8"
 
 
 def fail(message):
@@ -115,9 +122,13 @@ def main():
             fail("kernel banner build timestamp mismatch")
     if args.kernelsu_full_version.encode() + b"\0" not in image:
         fail(f"BakaSU version {args.kernelsu_full_version} is absent from the Image")
+    if not all(marker in image for marker in DYNAMIC_MANAGER_MARKERS):
+        fail("BakaSU dynamic manager code is absent from the Image")
     susfs = {m.group(1).decode() for m in re.finditer(rb"SUSFS_BUILD_IDENTITY=([A-Za-z0-9][A-Za-z0-9._+-]{0,63})\x00", image)}
     if susfs != {args.susfs_version}:
         fail(f"SUSFS identity in the Image is {sorted(susfs)}, expected {args.susfs_version}")
+    if b"\0" + FORK_MANAGER_HASH + b"\0" not in image:
+        fail("the fork manager signature is not a built-in manager signature in the Image")
     inventory = {
         "image": {"sha256": hashlib.sha256(image).hexdigest(), "size": len(image)},
         "config_sha256": hashlib.sha256(raw).hexdigest(),

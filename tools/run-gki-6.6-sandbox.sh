@@ -12,7 +12,7 @@ readonly WORKSPACE
 readonly SANDBOX_ROOT="${GKI_SANDBOX_ROOT:?GKI_SANDBOX_ROOT is required}"
 readonly KERNEL_CACHE="${GKI_KERNEL_CACHE:-/home/gki/gki-kernel-cache-np3/kernel}"
 readonly SANDBOX_KERNEL_CACHE="/home/gki/gki-kernel-cache-6.6/kernel"
-readonly ZYC_TOOLCHAIN_CACHE="/home/gki/.cache/zyc-clang-18.0.0git-20240124/extracted"
+readonly LLVM_TOOLCHAIN_CACHE="/home/gki/.cache/kernel-org-llvm-18.1.8/llvm-18.1.8-x86_64"
 readonly BAZEL_CACHE="${GKI_BAZEL_CACHE:-/home/gki/.cache/gki-bazel-android15-6.6}"
 readonly OUTPUT_DIR="${GKI_BUILD_OUTPUT_DIR:?GKI_BUILD_OUTPUT_DIR is required}"
 
@@ -25,7 +25,7 @@ case "$PHASE" in
   prepare)
     [[ ! -e "$SANDBOX_ROOT" ]] || fail "sandbox root already exists"
     [[ -d "$KERNEL_CACHE/.repo" ]] || fail "kernel source cache is missing: $KERNEL_CACHE"
-    python3 "$WORKSPACE/tools/zyc18_toolchain.py" verify-cache "$ZYC_TOOLCHAIN_CACHE"
+    python3 "$WORKSPACE/tools/llvm_toolchain.py" verify-cache "$LLVM_TOOLCHAIN_CACHE"
     ;;
   compile) [[ -d "$SANDBOX_ROOT/homes" ]] || fail "sandbox root is not prepared" ;;
   *) fail "unknown phase: $PHASE" ;;
@@ -37,7 +37,7 @@ if [[ "$PHASE" == prepare ]]; then
   printf 'gki-sandbox-disk-v1\n' > "$SANDBOX_ROOT/trust/disk-attestation"
 fi
 install -d -m 700 "$OUTPUT_DIR" "$BAZEL_CACHE"
-for path in "$WORKSPACE" "$SANDBOX_ROOT" "$OUTPUT_DIR" "$BAZEL_CACHE" "$KERNEL_CACHE" "$ZYC_TOOLCHAIN_CACHE"; do disk "$path"; done
+for path in "$WORKSPACE" "$SANDBOX_ROOT" "$OUTPUT_DIR" "$BAZEL_CACHE" "$KERNEL_CACHE" "$LLVM_TOOLCHAIN_CACHE"; do disk "$path"; done
 for command in bwrap pasta findmnt git python3; do command -v "$command" >/dev/null || fail "$command is required"; done
 
 ETC_ARGS=(--dir /etc)
@@ -62,7 +62,7 @@ bwrap --die-with-parent --new-session --unshare-all --share-net --uid "$HOST_UID
   --bind "$BAZEL_CACHE" /review/bazel-cache \
   --ro-bind "$SANDBOX_ROOT/trust/disk-attestation" /review/disk-attestation \
   --ro-bind "$KERNEL_CACHE" "$SANDBOX_KERNEL_CACHE" \
-  --ro-bind "$ZYC_TOOLCHAIN_CACHE" /review/zyc-toolchain \
+  --ro-bind "$LLVM_TOOLCHAIN_CACHE" /review/llvm-toolchain \
   --bind "$SANDBOX_ROOT/tmp" /tmp --proc /proc --dev /dev \
   --clearenv --setenv HOME /home/gki --setenv TMPDIR /tmp \
   --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/bin:/bin \

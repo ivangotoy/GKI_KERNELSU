@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Android 15 / 6.6 GKI from the pins in upstreams.json and manifests/.
 # prepare: sync the manifest, fetch every component and apply every patch.
-# compile: one ZyC Clang 18 Full LTO Kleaf build, verify the Image, package one ZIP.
+# compile: one kernel.org LLVM 18 Full LTO Kleaf build, verify the Image, package one ZIP.
 set -Eeuo pipefail
 
 REPO_ROOT="${GITHUB_WORKSPACE:-$(pwd -P)}"
@@ -27,9 +27,9 @@ readonly REPO_LAUNCHER_SHA256=6cba294d6218bbd4a1500598207b3979c752c7a122aef9429e
 readonly ARTIFACT="gki-a15-$KERNEL_VERSION"
 readonly KERNEL_RELEASE="$KERNEL_VERSION-android15-Wild"
 readonly BBG_COMMIT="$BASEBAND_GUARD_COMMIT"
-readarray -t TOOLCHAIN < <(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from zyc18_toolchain import EXPECTED as e; print(e["name"]); print(e["clang_version"]); print(e["lld_version"])' "$REPO_ROOT/tools")
+readarray -t TOOLCHAIN < <(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from llvm_toolchain import EXPECTED as e; print(e["name"]); print(e["clang_version"]); print(e["lld_version"])' "$REPO_ROOT/tools")
 readonly TOOLCHAIN_NAME="${TOOLCHAIN[0]}" TOOLCHAIN_CLANG_VERSION="${TOOLCHAIN[1]}" TOOLCHAIN_LLD_VERSION="${TOOLCHAIN[2]}"
-BUILD_ROOT="/home/gki/gki-6.6-${KERNEL_VERSION}-lts-head-${COMMON_COMMIT:0:7}-zyc18-fulllto"
+BUILD_ROOT="/home/gki/gki-6.6-${KERNEL_VERSION}-lts-head-${COMMON_COMMIT:0:7}-llvm18-fulllto"
 LOCK_DIR="/home/gki/.cache/gki-locks"
 LOCK_FILE="$LOCK_DIR/android15-6.6.lock"
 BAZEL_CACHE="${GKI_BAZEL_CACHE:-/home/gki/.cache/gki-bazel-android15-6.6}"
@@ -44,7 +44,7 @@ OUTPUT_DIR="${GKI_OUTPUT_DIR:-$REPO_ROOT}"
 OUTPUT_ZIP="$OUTPUT_DIR/$ARTIFACT.zip"
 OUTPUT_PROVENANCE="$OUTPUT_DIR/$ARTIFACT.provenance.json"
 BUILD_OWNED=0
-readonly ZYC_TOOLCHAIN_ROOT="/review/zyc-toolchain"
+readonly LLVM_TOOLCHAIN_ROOT="/review/llvm-toolchain"
 readonly MAX_NETWORK_ATTEMPTS="5"
 readonly NETWORK_RETRY_DELAY="5"
 # repo sync keeps its 50 min ceiling; 2 attempts plus both compiles fit the 150 min job limit.
@@ -477,16 +477,16 @@ verify_resolved_manifest() {
 }
 
 
-prepare_frozen_zyc_toolchain() {
+prepare_frozen_llvm_toolchain() {
   local toolchain_parent="$KERNEL_DIR/prebuilts/clang/host/linux-x86"
   local toolchain_root="$toolchain_parent/clang-r510928"
-  require_disk_backed "$ZYC_TOOLCHAIN_ROOT"
+  require_disk_backed "$LLVM_TOOLCHAIN_ROOT"
   [[ -z "$(git -C "$toolchain_parent" status --porcelain --untracked-files=all -- clang-r510928 kleaf/versions.bzl)" ]] || { echo "ERROR: Kleaf compiler support is modified" >&2; exit 1; }
-  resolve_official_tool "$ZYC_TOOLCHAIN_ROOT" "$ZYC_TOOLCHAIN_ROOT/bin/clang" >/dev/null || exit 1
-  resolve_official_tool "$ZYC_TOOLCHAIN_ROOT" "$ZYC_TOOLCHAIN_ROOT/bin/ld.lld" >/dev/null || exit 1
+  resolve_official_tool "$LLVM_TOOLCHAIN_ROOT" "$LLVM_TOOLCHAIN_ROOT/bin/clang" >/dev/null || exit 1
+  resolve_official_tool "$LLVM_TOOLCHAIN_ROOT" "$LLVM_TOOLCHAIN_ROOT/bin/ld.lld" >/dev/null || exit 1
   grep -qxF 'CLANG_VERSION=r510928' "$COMMON_DIR/build.config.constants" || { echo "ERROR: compiler overlay selector changed" >&2; exit 1; }
   grep -qxF '    "r510928",' "$toolchain_parent/kleaf/versions.bzl" || { echo "ERROR: compiler overlay registration changed" >&2; exit 1; }
-  python3 "$REPO_ROOT/tools/zyc18_toolchain.py" overlay "$ZYC_TOOLCHAIN_ROOT" "$toolchain_root"
+  python3 "$REPO_ROOT/tools/llvm_toolchain.py" overlay "$LLVM_TOOLCHAIN_ROOT" "$toolchain_root"
 }
 freshness() {
   python3 "$REPO_ROOT/tools/components.py" fresh "$1" --family "$FAMILY" --workspace "$REPO_ROOT"
@@ -563,7 +563,7 @@ fi
   echo "ERROR: synced kernel/common does not equal the snapshot commit" >&2
   exit 1
 }
-prepare_frozen_zyc_toolchain
+prepare_frozen_llvm_toolchain
 grep -q '^VERSION = 6$' "$COMMON_DIR/Makefile" || { echo "ERROR: kernel/common is not VERSION 6" >&2; exit 1; }
 grep -q '^PATCHLEVEL = 6$' "$COMMON_DIR/Makefile" || { echo "ERROR: kernel/common is not PATCHLEVEL 6" >&2; exit 1; }
 grep -q "^SUBLEVEL = ${KERNEL_SUBLEVEL}$" "$COMMON_DIR/Makefile" || { echo "ERROR: kernel/common is not SUBLEVEL $KERNEL_SUBLEVEL" >&2; exit 1; }
@@ -602,7 +602,6 @@ grep -Fq "$ksu_make_line" "$COMMON_DIR/drivers/Makefile" || printf '\n%s\n' "$ks
 grep -q 'source "drivers/kernelsu/Kconfig"' "$COMMON_DIR/drivers/Kconfig" || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' "$COMMON_DIR/drivers/Kconfig"
 set_config CONFIG_KSU y
 set_config CONFIG_KSU_MULTI_MANAGER_SUPPORT n
-set_config CONFIG_KSU_TOOLKIT_SUPPORT y
 
 # BakaSU consumes the retained simonpunk SUSFS source without Next-only patches.
 cp "$BUILD_ROOT/susfs4ksu/kernel_patches/fs/"* "$COMMON_DIR/fs/"

@@ -12,8 +12,8 @@ That grant does **not** relicense third-party material. Files copied from, deriv
 |---|---|---|
 | WildKernels GKI KernelSU SUSFS | https://github.com/WildKernels/GKI_KernelSU_SUSFS | Upstream baseline and build logic; no repository-wide license was declared upstream when this repository was prepared. |
 | WildKernels kernel patches | https://github.com/WildKernels/kernel_patches | Kernel patch set fetched at the pinned commit. |
-| Android Clang prebuilts | https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 | Manifest-pinned `clang-r510928` checkout for Android 15; the GKI 6.6 build replaces its compiler with ZyC Clang 18 at that path. Upstream toolchain terms apply. |
-| ZyC Clang | https://github.com/ZyCromerZ/Clang | Prebuilt compilers: `17.0.0-20230725` for GKI 5.10 and `18.0.0git-20240124` for GKI 6.6. Upstream toolchain terms apply. |
+| Android Clang prebuilts | https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 | Manifest-pinned `clang-r510928` checkout for Android 15; the GKI 6.6 build overlays kernel.org LLVM 18.1.8 at that path; files LLVM does not ship (libc++, extra LLVM tools) stay from this checkout. Upstream toolchain terms apply. |
+| kernel.org LLVM | https://cdn.kernel.org/pub/tools/llvm/ | Prebuilt LLVM `17.0.6` (`llvm-17.0.6-x86_64.tar.xz`) for GKI 5.10 and `18.1.8` (`llvm-18.1.8-x86_64.tar.xz`) for GKI 6.6. Upstream LLVM terms (Apache-2.0 with LLVM exceptions) apply. |
 | Android Common Kernel | https://android.googlesource.com/kernel/common | GKI 5.10 and 6.6 kernel source selected by the pinned manifests. |
 | BakaSU | https://github.com/Baka-SU/BakaSU | Kernel root integration, fetched from the fork https://git.digtvbg.com/ivangotoy/BakaSU.git. |
 | SUSFS | https://gitlab.com/simonpunk/susfs4ksu | Kernel filesystem-hiding integration. |
