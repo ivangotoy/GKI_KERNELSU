@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Verify one built kernel Image against the build policy and print its inventory.
+"""Verify one built kernel Image against the build policy and write its inventory to --output.
 
 Fails if the embedded config misses a required built-in feature, enables a
 KMI-changing option, is not Full LTO, or if the Image does not carry the
 expected kernel release, compiler, BakaSU version and SUSFS identity, or the
-BakaSU dynamic manager code, or, with --build-epoch, a banner build timestamp
-other than that time.
+BakaSU dynamic manager code or the built-in fork manager signature, or, with
+--build-epoch, a banner build timestamp other than that time.
 """
 import argparse
 import gzip

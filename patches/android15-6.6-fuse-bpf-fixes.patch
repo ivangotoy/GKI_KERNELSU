@@ -39,6 +39,8 @@ repository tests can compile them from this file; an upstream edit inside
 one of them makes the patch reject. Every backing.c hunk carries at least
 as much trailing as leading context: GNU patch places a hunk with less
 trailing context only at the end of the file.
+The fuse_i.h hunk therefore starts by replacing the #define line with itself:
+since 6.6.166 more code follows the macro.
 
 ---
 
@@ -1306,8 +1308,9 @@ diff --git a/fs/fuse/file.c b/fs/fuse/file.c
 diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
 --- a/fs/fuse/fuse_i.h
 +++ b/fs/fuse/fuse_i.h
-@@ -2015,129 +2015,131 @@
- #define fuse_bpf_backing(inode, io, initialize, backing, finalize,	\
+@@ -2028,126 +2028,128 @@
+-#define fuse_bpf_backing(inode, io, initialize, backing, finalize,	\
++#define fuse_bpf_backing(inode, io, initialize, backing, finalize,	\
  			 args...)					\
  ({									\
  	struct fuse_err_ret fer = {0};					\
@@ -1436,9 +1439,6 @@ diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
  	fer;								\
  })
  
- #endif /* CONFIG_FUSE_BPF */
- 
- #endif /* _FS_FUSE_I_H */
 diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
 --- a/fs/fuse/inode.c
 +++ b/fs/fuse/inode.c

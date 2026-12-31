@@ -7,7 +7,7 @@
         "COMMON": {
           "url": "https://android.googlesource.com/kernel/common",
           "ref": "refs/heads/android12-5.10-lts",
-          "pin": "d5c0b800f887a6b039cdd63a165cfc1806b872fa"
+          "pin": "5d61024e7d2e8ef69dfa5406dd20dc91c28b7f95"
         },
         "MANIFEST": {
           "url": "https://android.googlesource.com/kernel/manifest",
@@ -17,17 +17,17 @@
         "BAKASU": {
           "url": "https://git.digtvbg.com/ivangotoy/BakaSU.git",
           "ref": "refs/heads/main",
-          "pin": "c14e0e179c2734ffc5867363303944bc5e272dc3"
+          "pin": "5afa81279b78c9bd50498fb8ae49d4b7c8317af7"
         },
         "SUSFS": {
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
           "ref": "refs/heads/gki-android12-5.10",
-          "pin": "6f9968f20f0afa11a21f40ed159262c3b3881c73"
+          "pin": "fecbf967f1aa60b90adc8237ab79a615f603f578"
         },
         "KERNEL_PATCHES": {
           "url": "https://github.com/WildKernels/kernel_patches.git",
           "ref": "refs/heads/main",
-          "pin": "14baf6a7b405cb60405cbbed4dfa6909003cca33"
+          "pin": "1a078026cad1df8d7fa958272821d969257ccfbe"
         },
         "ANYKERNEL": {
           "url": "https://github.com/WildKernels/AnyKernel3.git",
@@ -42,22 +42,22 @@
         "DROIDSPACES": {
           "url": "https://github.com/ravindu644/Droidspaces-OSS.git",
           "ref": "refs/heads/main",
-          "pin": "0595f961392fe755ef0da6dacc592064d41cc3a7"
+          "pin": "0fd9cc57c4f87491b045b8089ea73e35a244ba6f"
         },
         "NOMOUNT": {
           "url": "https://git.digtvbg.com/ivangotoy/nomount.git",
           "ref": "refs/heads/main",
-          "pin": "f5c59c3f6fc2c4080135c59c969e2fc70422c62a"
+          "pin": "c79b4b0f0407e40b5f9a2deebb8ae56f3c91e35e"
         }
       }
     },
     "android15-6.6": {
-      "kernel_version": "6.6.165",
+      "kernel_version": "6.6.166",
       "components": {
         "COMMON": {
           "url": "https://android.googlesource.com/kernel/common",
           "ref": "refs/heads/android15-6.6-lts",
-          "pin": "212c9ae8e217ddecb897bcd3d994c564b3103e97"
+          "pin": "560b5a4e0cc57d85e49216df185fb0e9c273b748"
         },
         "MANIFEST": {
           "url": "https://android.googlesource.com/kernel/manifest",
@@ -67,17 +67,17 @@
         "BAKASU": {
           "url": "https://git.digtvbg.com/ivangotoy/BakaSU.git",
           "ref": "refs/heads/main",
-          "pin": "c14e0e179c2734ffc5867363303944bc5e272dc3"
+          "pin": "5afa81279b78c9bd50498fb8ae49d4b7c8317af7"
         },
         "SUSFS": {
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
           "ref": "refs/heads/gki-android15-6.6",
-          "pin": "5391c3b97e52e2b3554893cec6ee57f9f921dd61"
+          "pin": "aa6ebdc5fc46559de160561f25f4b0be6e8c465d"
         },
         "KERNEL_PATCHES": {
           "url": "https://github.com/WildKernels/kernel_patches.git",
           "ref": "refs/heads/main",
-          "pin": "14baf6a7b405cb60405cbbed4dfa6909003cca33"
+          "pin": "1a078026cad1df8d7fa958272821d969257ccfbe"
         },
         "ANYKERNEL": {
           "url": "https://github.com/WildKernels/AnyKernel3.git",
@@ -92,12 +92,12 @@
         "DROIDSPACES": {
           "url": "https://github.com/ravindu644/Droidspaces-OSS.git",
           "ref": "refs/heads/main",
-          "pin": "0595f961392fe755ef0da6dacc592064d41cc3a7"
+          "pin": "0fd9cc57c4f87491b045b8089ea73e35a244ba6f"
         },
         "NOMOUNT": {
           "url": "https://git.digtvbg.com/ivangotoy/nomount.git",
           "ref": "refs/heads/main",
-          "pin": "f5c59c3f6fc2c4080135c59c969e2fc70422c62a"
+          "pin": "c79b4b0f0407e40b5f9a2deebb8ae56f3c91e35e"
         }
       }
     }

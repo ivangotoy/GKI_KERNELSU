@@ -24,7 +24,7 @@ That grant does **not** relicense third-party material. Files copied from, deriv
 | DroidSpaces | https://github.com/ravindu644/Droidspaces-OSS | Namespace and container feature integration. |
 | Android 12 FUSE-BPF reference | https://github.com/Anything-at-25-00/android_kernel_common_android12-5.10 | GKI 5.10 FUSE-BPF backport provenance. |
 
-Exact source commits and manifest revisions are pinned in `upstreams.json` and `manifests/`. Bundled patch files retain their own authorship headers where supplied.
+Exact source commits and manifest revisions are pinned in `upstreams.json` and `manifests/`; the LLVM archives are pinned by sha256 in `build-gki.sh` and `tools/llvm_toolchain.py`. Bundled patch files retain their own authorship headers where supplied.
 
 Because the WildKernels upstream baseline did not declare a repository-wide license, users must independently verify that they have the rights needed for any use beyond reading, reviewing, or exercising rights granted by the licenses of individual components. This notice makes no representation that Ivan Angelov can grant rights in third-party material.
 
