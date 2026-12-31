@@ -113,6 +113,7 @@ readonly BTF_RESOLVER_PATCH="${BTF_PATCH_DIR}/0002-resolve_btfids-inherit-host-l
 readonly BTF_HOST_COMPAT_PATCH="${WORKSPACE}/patches/android12-5.10-resolve-btfids-host-cflags.patch"
 readonly BBR3_CTX_OWNERSHIP_PATCH="${WORKSPACE}/patches/android12-5.10-bbr3-ctx-ownership.patch"
 readonly NFT_PERNET_GENCURSOR_PATCH="${WORKSPACE}/patches/android12-5.10-nf-tables-pernet-gencursor.patch"
+readonly MASS_STORAGE_DVD_PATCH="${WORKSPACE}/patches/android12-5.10-mass-storage-dvd.patch"
 readonly AMNEZIAWG_PATCH="${WORKSPACE}/patches/amneziawg-v3.1.20260906-in-tree.patch"
 readonly USERNS_CAP_PATCH="${WORKSPACE}/patches/android12-5.10-userns-require-cap-sys-admin.patch"
 readonly NTSYNC_PERM_RETRY_PATCH="${WORKSPACE}/patches/ntsync-dev-node-permission-retry.patch"
@@ -1103,6 +1104,14 @@ setup_ntsync() {
   set_config CONFIG_NTSYNC y
 }
 
+setup_mass_storage_dvd() {
+  stage "USB CD/DVD gadget: an image over 2.36 GB is a DVD, not a truncated CD"
+  (
+    cd "$COMMON_DIR"
+    apply_patch_required "$MASS_STORAGE_DVD_PATCH" -p1
+  )
+}
+
 setup_fuse_bpf() {
   stage "Wild FULL FUSE-BPF v1.1 runtime for android12-5.10"
   (
@@ -1272,6 +1281,7 @@ setup_btf() {
 }
 
 enforce_official_config_oracle() {
+  local cfg
   stage "enforce official artifact config oracle with upstream BTF"
   set_config CONFIG_USER_NS y
   set_config CONFIG_NOMOUNT y
@@ -1290,6 +1300,9 @@ enforce_official_config_oracle() {
   set_config CONFIG_KSU_SUSFS y
   set_config CONFIG_KSU_SUSFS_OPEN_REDIRECT y
   set_config CONFIG_BBG y
+  # USB serial (ttyUSB; ttyACM is built in already) and ISO images on the phone.
+  # BLK_DEV_SR stays off: it selects CDROM, which changes struct gendisk.
+  for cfg in CONFIG_USB_SERIAL CONFIG_USB_SERIAL_FTDI_SIO CONFIG_USB_SERIAL_CP210X CONFIG_USB_SERIAL_CH341 CONFIG_ISO9660_FS CONFIG_JOLIET CONFIG_UDF_FS; do set_config "$cfg" y; done
   assert_config_oracle "$COMMON_DIR/arch/arm64/configs/gki_defconfig"
 }
 
@@ -1903,6 +1916,7 @@ main() {
     setup_networking
     setup_droidspaces
     setup_ntsync
+    setup_mass_storage_dvd
     setup_fuse_bpf
     apply_ptrace_patch
     apply_unicode_fix

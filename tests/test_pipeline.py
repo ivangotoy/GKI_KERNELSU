@@ -441,6 +441,15 @@ class VerifyImageTests(Scratch):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(next(iter(change)), result.stderr)
 
+    def test_rejects_usb_and_iso_options_that_are_not_built_in(self):
+        """USB serial, the USB drive gadget and ISO images are built in; CDROM would change struct gendisk."""
+        for change in ({"CONFIG_USB_SERIAL_CP210X": "m"}, {"CONFIG_USB_ACM": "m"}, {"CONFIG_USB_SERIAL_CH341": "n"},
+                       {"CONFIG_USB_CONFIGFS_MASS_STORAGE": "n"}, {"CONFIG_UDF_FS": "n"}, {"CONFIG_CDROM": "y"}):
+            with self.subTest(change=change):
+                result = self.run_verify(image({**GOOD_CONFIG, **change}))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(next(iter(change)), result.stderr)
+
     def test_rejects_a_default_tcp_congestion_control_other_than_cubic(self):
         """bbr and bbr3 stay built in; a compiled config that makes either one the default must fail."""
         for change in ({"CONFIG_DEFAULT_BBR3": "y"}, {"CONFIG_DEFAULT_BBR": "y"}, {"CONFIG_DEFAULT_CUBIC": "n"},
@@ -2130,6 +2139,29 @@ class ScriptTests(unittest.TestCase):
                 yield from names(test) if isinstance(test, unittest.TestSuite) else [type(test).__name__]
         loaded = set(names(load_tests(unittest.defaultTestLoader, unittest.TestSuite(), None)))
         self.assertLessEqual({"ExportTests", "RealTreeTests"}, loaded)
+
+    def test_both_scripts_build_usb_serial_and_iso_support_in(self):
+        """6.6 also drops these drivers from the Kleaf module list, or the build looks for .ko files it does not make."""
+        built_in = ("CONFIG_USB_SERIAL", "CONFIG_USB_SERIAL_FTDI_SIO", "CONFIG_USB_SERIAL_CP210X",
+                    "CONFIG_USB_SERIAL_CH341", "CONFIG_ISO9660_FS", "CONFIG_JOLIET", "CONFIG_UDF_FS")
+        for script, extra in (("build-gki.sh", ()), ("build-gki-6.6.sh", ("CONFIG_USB_ACM",))):
+            text = (ROOT / script).read_text()
+            loop = re.search(r"^ *for cfg in (CONFIG_USB_SERIAL .*); do set_config \"\$cfg\" y; done$", text, re.M)
+            self.assertIsNotNone(loop, script)
+            self.assertEqual(set(loop.group(1).split()), {*built_in, *extra}, script)
+        block = text[text.index("for module in drivers/usb/class/cdc-acm.ko"):]
+        block = block[:block.index("\ndone\n") + 6]
+        with tempfile.TemporaryDirectory() as tmp:
+            bzl = pathlib.Path(tmp) / "modules.bzl"
+            keep = '_COMMON_GKI_MODULES_LIST = [\n    "drivers/net/usb/usbnet.ko",\n]\n'
+            names = "".join(f'    "drivers/usb/{name}.ko",\n' for name in ("class/cdc-acm", "serial/ftdi_sio", "serial/usbserial"))
+            run = ["bash", "-euo", "pipefail", "-c", block]
+            bzl.write_text(keep.replace("]", names + "]"))
+            self.assertEqual(subprocess.run(run, env={**os.environ, "COMMON_DIR": tmp}).returncode, 0)
+            self.assertEqual(bzl.read_text(), keep)
+            again = subprocess.run(run, env={**os.environ, "COMMON_DIR": tmp}, capture_output=True, text=True)
+            self.assertNotEqual(again.returncode, 0)
+            self.assertIn("cdc-acm.ko is not listed exactly once", again.stderr)
 
     def test_every_repository_patch_is_used(self):
         scripts = (ROOT / "build-gki.sh").read_text() + (ROOT / "build-gki-6.6.sh").read_text()

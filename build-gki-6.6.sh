@@ -776,9 +776,24 @@ grep -Fq '.p2align 4' "$COMMON_DIR/arch/arm64/lib/clear_page.S" || { echo "ERROR
 # FUSE-BPF runtime fixes (the same bugs the 5.10 backport fixes).
 apply_repo_patch_exact "$COMMON_DIR" patches/android15-6.6-fuse-bpf-fixes.patch
 
+# The phone as USB CD/DVD drive: an image over 2.36 GB is a DVD, not a truncated CD.
+apply_repo_patch_exact "$COMMON_DIR" patches/android15-6.6-mass-storage-dvd.patch
+
 # Wild miscellaneous and BTF configs.
 for cfg in CONFIG_OVERLAY_FS CONFIG_TMPFS_XATTR CONFIG_TMPFS_POSIX_ACL CONFIG_KALLSYMS CONFIG_KALLSYMS_ALL CONFIG_BPF_EVENTS CONFIG_KPROBE_EVENTS CONFIG_UPROBES CONFIG_UPROBE_EVENTS CONFIG_FUSE_FS CONFIG_FUSE_BPF CONFIG_DEBUG_INFO_BTF; do set_config "$cfg" y; done
 set_config CONFIG_BPF_SYSCALL y
+
+# USB serial (ttyUSB, ttyACM) built in: the stock usbserial.ko and cdc-acm.ko do not load since 6.6.160
+# (__tty_port_tty_hangup is gone), and the stock set has no CP210x or CH341 driver. ISO images open on the phone.
+# BLK_DEV_SR stays off: it selects CDROM, which changes struct gendisk.
+for cfg in CONFIG_USB_SERIAL CONFIG_USB_SERIAL_FTDI_SIO CONFIG_USB_SERIAL_CP210X CONFIG_USB_SERIAL_CH341 CONFIG_USB_ACM CONFIG_ISO9660_FS CONFIG_JOLIET CONFIG_UDF_FS; do set_config "$cfg" y; done
+for module in drivers/usb/class/cdc-acm.ko drivers/usb/serial/ftdi_sio.ko drivers/usb/serial/usbserial.ko; do
+  if [[ "$(grep -cF "\"$module\"," "$COMMON_DIR/modules.bzl")" != 1 ]]; then
+    echo "ERROR: $module is not listed exactly once in modules.bzl" >&2
+    exit 1
+  fi
+  sed -i "\|^[[:blank:]]*\"$module\",\$|d" "$COMMON_DIR/modules.bzl"
+done
 
 # Bazel protected-export handling from live WildKernels. ABI compare bypass remains disabled.
 rm -f "$COMMON_DIR"/android/abi_gki_protected_exports_*

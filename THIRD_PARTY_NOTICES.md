@@ -20,6 +20,7 @@ That grant does **not** relicense third-party material. Files copied from, deriv
 | NoMount | https://github.com/maxsteeel/nomount | Built-in NoMount integration, fetched from the fork https://git.digtvbg.com/ivangotoy/nomount.git. |
 | AmneziaWG | https://github.com/amnezia-vpn/amneziawg-linux-kernel-module | In-tree driver patch `patches/amneziawg-v3.1.20260906-in-tree.patch`; GPL-2.0, `COPYING` is part of the patch. |
 | AnyKernel3 | https://github.com/osm0sis/AnyKernel3 | Flashable package framework, fetched from the WildKernels fork https://github.com/WildKernels/AnyKernel3. |
+| USB mass storage DVD support | https://github.com/ravindu644/USB-Arsenal | Patches `patches/android*-mass-storage-dvd.patch`: PiKVM DVD emulation by Maxim Devaev in the GKI port of USB-Arsenal; the 5.10 patch also has `forced_eject` as backported in https://github.com/nikakvo/GKI_Kernel_SukiSU; GPL-2.0. |
 | Baseband Guard | https://github.com/vc-teahouse/Baseband-guard | Baseband protection integration. |
 | DroidSpaces | https://github.com/ravindu644/Droidspaces-OSS | Namespace and container feature integration. |
 | Android 12 FUSE-BPF reference | https://github.com/Anything-at-25-00/android_kernel_common_android12-5.10 | GKI 5.10 FUSE-BPF backport provenance. |

@@ -20,6 +20,8 @@ Generic Kernel Image builds. Compatibility is determined by the Android/GKI kern
 | nftables | Built-in nf_tables (inet, IPv4, IPv6, ARP and netdev families; NAT, masquerade, redirect, conntrack, FIB, reject, socket, TPROXY, `nft_compat` for iptables-nft). `struct net` keeps the stock layout; the bridge family stays off because it would change it. |
 | More TCP congestion control | BIC, Westwood and H-TCP, built in and selectable at runtime. |
 | Advanced networking | IPSet, netfilter extras, IPv6 NAT and MASQUERADE, REJECT, TTL/hop-limit, MACVLAN, FQ, FQ-CoDel, CAKE, PIE and FQ-PIE. |
+| USB serial | FTDI, CP210x, CH341 and CDC-ACM drivers built in: `/dev/ttyUSB*` and `/dev/ttyACM*` for root tools and containers. |
+| USB drive and CD/DVD | The phone as USB drive or optical drive (configfs mass storage); a CD-ROM image over 2.2 GB is shown as a DVD instead of being cut. ISO9660, Joliet and UDF images can be mounted on the phone. |
 | CIFS | SMB network filesystems with xattr and POSIX support. |
 | NFSv4 client | NFS 4.0, 4.1 and 4.2 client built in (no NFS server, no NFSv2/v3); BakaSU lets the kernel bind the reserved source port the client needs. |
 | Namespaces | User, PID, IPC, and related namespace support. Creating a user namespace requires CAP_SYS_ADMIN, so root container launchers keep working while unprivileged processes cannot create one. |
@@ -48,6 +50,8 @@ Generic Kernel Image builds. Compatibility is determined by the Android/GKI kern
 | nftables | Built-in nf_tables (inet, IPv4, IPv6, ARP and netdev families; NAT, masquerade, redirect, conntrack, FIB, reject, socket, TPROXY, `nft_compat` for iptables-nft). `struct net` keeps the stock layout; the bridge family stays off because it would change it. |
 | More TCP congestion control | BIC, Westwood and H-TCP, built in and selectable at runtime. |
 | Advanced networking | IPSet, netfilter extras, IPv6 NAT and MASQUERADE, REJECT, TTL/hop-limit, MACVLAN, FQ, FQ-CoDel, CAKE, PIE and FQ-PIE. |
+| USB serial | FTDI, CP210x, CH341 and CDC-ACM drivers built in: `/dev/ttyUSB*` and `/dev/ttyACM*` for root tools and containers. |
+| USB drive and CD/DVD | The phone as USB drive or optical drive (configfs mass storage); a CD-ROM image over 2.2 GB is shown as a DVD instead of being cut. ISO9660, Joliet and UDF images can be mounted on the phone. |
 | CIFS | SMB network filesystems with xattr and POSIX support. |
 | NFSv4 client | NFS 4.0, 4.1 and 4.2 client built in (no NFS server, no NFSv2/v3); BakaSU lets the kernel bind the reserved source port the client needs. |
 | Namespaces | User and DroidSpaces-required namespace support. Creating a user namespace requires CAP_SYS_ADMIN, so root container launchers keep working while unprivileged processes cannot create one. |
